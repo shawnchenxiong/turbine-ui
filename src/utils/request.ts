@@ -1,0 +1,137 @@
+/**
+ * Axios 请求封装
+ */
+import axios from 'axios'
+import type { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios'
+import { ElMessage } from 'element-plus'
+
+// 是否正在处理 token 失效跳转，防止多个请求同时失败导致多次弹窗
+let isTokenExpired = false
+
+const handleTokenExpired = () => {
+  if (isTokenExpired) return
+  isTokenExpired = true
+  ElMessage.error('登录已失效，请重新登录')
+  localStorage.removeItem('token')
+  localStorage.removeItem('Access-Token')
+  localStorage.removeItem('isLoggedIn')
+  
+  setTimeout(() => {
+    isTokenExpired = false
+    window.location.href = '#/login'
+  }, 1500)
+}
+
+// 创建 axios 实例
+const service: AxiosInstance = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
+  timeout: 15000,
+  headers: {
+    'Content-Type': 'application/json;charset=UTF-8',
+  },
+})
+
+// 请求拦截器
+service.interceptors.request.use(
+  (config) => {
+    const isLogin = config.url && config.url.includes('/sys/login')
+
+    if (!isLogin) {
+      // 添加 Token（优先从 localStorage 获取）
+      const token = localStorage.getItem('token') || localStorage.getItem('Access-Token')
+      if (token && config.headers) {
+        config.headers.Authorization = `Bearer ${token}`
+        // jeecg-boot 可能还需要 X-Access-Token
+        config.headers['X-Access-Token'] = token
+      }
+    }
+
+    // 登录接口由于涉及到取所有的租户体系，必须传入租户ID为0
+    // 此外对于普通接口，如果本地还未选定租户，也传0作为默认
+    let tenantId = localStorage.getItem('tenant_id')
+    if (isLogin || !tenantId) {
+      tenantId = '0'
+    }
+
+    if (config.headers) {
+      config.headers['tenant-id'] = tenantId
+    }
+
+    return config
+  },
+  (error) => {
+    console.error('Request error:', error)
+    return Promise.reject(error)
+  }
+)
+
+// 响应拦截器
+service.interceptors.response.use(
+  (response: AxiosResponse) => {
+    const { data } = response
+    
+    // 处理 token 失效 (通常后端返回特定 code, 例如 401 或某些特定的 token 失效 code)
+    if (data && (data.code === 401 || data.code === 403 || data.message?.includes('token失效') || data.message?.includes('未登录'))) {
+      handleTokenExpired()
+      return Promise.reject(new Error(data.message || '登录失效'))
+    }
+
+    // 如果返回 code 为 200, 0 或者 success 为 true 视为成功
+    if (data && (data.code === 200 || data.code === 0 || data.code === '200' || data.success)) {
+      return data
+    }
+    
+    // 如果没有显示 token 失效，但是有错误，这里可以加个全局错误提示 (可选)
+    // ElMessage.error(data.message || 'Error')
+
+    // 拦截特定后端错误并抛出
+    return Promise.reject(new Error(data.message || 'Error'))
+  },
+  (error) => {
+    console.error('Response error:', error)
+    
+    // HTTP 状态码 401 统一处理 token 失效
+    if (error.response && error.response.status === 401) {
+      handleTokenExpired()
+    } else if (error.response && error.response.status === 403) {
+      handleTokenExpired()
+    } else {
+      // 网络错误等其他错误，可选给个提示
+      // ElMessage.error(error.message || '请求失败')
+    }
+    
+    return Promise.reject(error)
+  }
+)
+
+// 导出请求方法
+export const request = {
+  get<T = any>(url: string, config?: AxiosRequestConfig): Promise<T> {
+    return service.get(url, config)
+  },
+
+  post<T = any>(url: string, data?: any, config?: AxiosRequestConfig): Promise<T> {
+    return service.post(url, data, config)
+  },
+
+  put<T = any>(url: string, data?: any, config?: AxiosRequestConfig): Promise<T> {
+    return service.put(url, data, config)
+  },
+
+  delete<T = any>(url: string, config?: AxiosRequestConfig): Promise<T> {
+    return service.delete(url, config)
+  },
+
+  upload<T = any>(url: string, formData: FormData, config?: AxiosRequestConfig): Promise<T> {
+    return service.post(url, formData, {
+      ...config,
+      headers: {
+        'Content-Type': 'multipart/form-data',
+        ...config?.headers,
+      },
+    })
+  },
+}
+
+export default service
+
