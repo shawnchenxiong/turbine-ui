@@ -515,10 +515,10 @@ const menuList = computed(() => {
   // 深拷贝，避免修改原始数据
   const finalMenu = JSON.parse(JSON.stringify(baseList))
   
-  // === 二期系统：注入后端返回的设备数据动态菜单到「工艺流程→设备数据」===
+  // === 二期系统：注入后端返回的设备数据动态菜单到「趋势分析→设备数据」===
   if (systemStore.isESSystem && esMonitorMenus.value.length > 0) {
     for (const menu of finalMenu) {
-      if (menu.id === 'es-monitor' && menu.children) {
+      if (menu.id === 'es-analysis' && menu.children) {
         // 查找「设备数据」子项，注入后端数据
         for (const child of menu.children) {
           if (child.id === 'es-device-data') {
@@ -530,25 +530,39 @@ const menuList = computed(() => {
       }
     }
   }
-  
-  // === 一期系统：追加 SCADA 组态菜单（逻辑不变） ===
-  if (systemStore.isPVSystem && scadaMenus.value.length > 0) {
-    for (const menu of finalMenu) {
-      if (menu.id === 'pv-monitor') {
-        if (!menu.children) menu.children = []
-        scadaMenus.value.forEach((scada: any) => {
-          menu.children.push({
-            id: `scada-${scada.id}`,
-            name: scada.name,
-            path: `/pv/monitor/scada/${scada.id}?templeteId=${scada.templeteId || ''}&title=${encodeURIComponent(scada.name)}`
+
+  // === 一期和二期系统：统一追加 SCADA 组态菜单 ===
+  if (scadaMenus.value.length > 0) {
+    if (systemStore.isPVSystem) {
+      for (const menu of finalMenu) {
+        if (menu.id === 'pv-monitor') {
+          if (!menu.children) menu.children = []
+          scadaMenus.value.forEach((scada: any) => {
+            menu.children.push({
+              id: `scada-${scada.id}`,
+              name: scada.name,
+              path: `/pv/monitor/scada/${scada.id}?templeteId=${scada.templeteId || ''}&title=${encodeURIComponent(scada.name)}`
+            })
           })
-        })
-        break
+          break
+        }
+      }
+    } else if (systemStore.isESSystem) {
+      for (const menu of finalMenu) {
+        if (menu.id === 'es-monitor') {
+          if (!menu.children) menu.children = []
+          scadaMenus.value.forEach((scada: any) => {
+            menu.children.push({
+              id: `scada-${scada.id}`,
+              name: scada.name,
+              path: `/es/monitor/scada/${scada.id}?templeteId=${scada.templeteId || ''}&title=${encodeURIComponent(scada.name)}`
+            })
+          })
+          break
+        }
       }
     }
   }
-  
-  // removed scada addition for es system
   
   return finalMenu
 })

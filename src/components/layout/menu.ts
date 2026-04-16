@@ -88,12 +88,6 @@ export const esMenuList = [
       { id: 'es-process-dosing-system', name: '加药系统', path: '/es/monitor/dosing-system' },
       { id: 'es-process-stage2-aao', name: 'II段AAO', path: '/es/monitor/stage2-aao' },
       { id: 'es-process-blower-room', name: '鼓风机房', path: '/es/monitor/blower-room' },
-      {
-        id: 'es-device-data',
-        name: '设备数据',
-        // children 在运行时由 LayoutHeader 调用 monitorApi 动态填充
-        children: [] as any[]
-      },
     ],
   },
   {
@@ -102,6 +96,12 @@ export const esMenuList = [
     children: [
       { id: 'es-data-trend-query', name: '数据趋势查询', path: '/es/analysis/data-trend-query' },
       { id: 'es-energy-consumption', name: '能耗数据分析', path: '/es/analysis/energy-consumption' },
+      {
+        id: 'es-device-data',
+        name: '设备数据',
+        // children 在运行时由 LayoutHeader 调用 monitorApi 动态填充
+        children: [] as any[]
+      },
     ],
   },
   {
