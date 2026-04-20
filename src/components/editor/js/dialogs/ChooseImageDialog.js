@@ -21,6 +21,7 @@ ChooseImageDialog.prototype.init = function () {
         {key: 'text', title: '上传图片', panel: new UploadImagePanel(this.editorUi, this.sureCallBack, this.cancelCallBack)},
         {key: 'style', title: '系统图库', panel: new SystemImagePanel(this.editorUi, this.sureCallBack, this.cancelCallBack)},
         {key: 'style', title: '我的收藏', panel: new CollectImagePanel(this.editorUi, this.sureCallBack, this.cancelCallBack)},
+        {key: 'style', title: '自定义图库', panel: new CustomImagePanel(this.editorUi, this.sureCallBack, this.cancelCallBack)},
     ];
     const titleTabDiv = this.createDiv('rcui-tab2');
     titleTabDiv.style.position = 'relative';
@@ -42,6 +43,10 @@ ChooseImageDialog.prototype.init = function () {
     this.titleTabDiv = titleTabDiv;
     titleTabDiv.appendChild(setwin);
     mxEvent.addListener(setwin.querySelector('div.rcui-layer-close-outer'), 'click', mxUtils.bind(this, function (evt) {
+        if (this.isBusy()) {
+            mxUtils.alert('图片上传中，请稍候');
+            return;
+        }
         this.editorUi.hideDialog(true, false);
     }));
     this.changeTab(0);
@@ -49,6 +54,10 @@ ChooseImageDialog.prototype.init = function () {
 
 
 ChooseImageDialog.prototype.changeTab = function (index) {
+    if (this.isBusy()) {
+        mxUtils.alert('图片上传中，请稍候');
+        return;
+    }
     if (this.currentIndex === index) return;
     this.currentIndex = index;
     for (let i = 0; i < this.tabs.length; i++) {
@@ -61,6 +70,15 @@ ChooseImageDialog.prototype.changeTab = function (index) {
             this.tabs[i].panel.container.style.display = 'none';
         }
     }
+};
+
+ChooseImageDialog.prototype.isBusy = function () {
+    for (let i = 0; i < this.tabs.length; i++) {
+        if (this.tabs[i].panel && this.tabs[i].panel.isBusy) {
+            return true;
+        }
+    }
+    return false;
 };
 
 
@@ -176,8 +194,12 @@ function UploadImagePanel(editorUi, sureCallBack, cancelCallBack) {
 mxUtils.extend(UploadImagePanel, BaseDialog);
 UploadImagePanel.prototype.init = function () {
     this.uploadImg = null;
+    this.isBusy = false;
+    this.realWidth = 0;
+    this.realHeight = 0;
     const content = this.createTag('div', 'rcui-dialog-panel-content rcui-dialog-panel-content-center');
     const localTemporaryDiv = this.createTag('div', 'rcui-choose-img-local-temporary');
+    this.container.style.position = 'relative';
     localTemporaryDiv.innerHTML =
     `<input type="file" class="rcui-hide fileInput" accept="image/*"/>
     <div class="rcui-choose-img-local-temporary-img-outer rcui-hide"><img class="rcui-choose-img-local-temporary-img"/></div>
@@ -188,26 +210,84 @@ UploadImagePanel.prototype.init = function () {
         <i class="rcui-icon rcui-icon-delete" style="font-size: 50px;"></i>
     </div>`;
     content.appendChild(localTemporaryDiv);
+    const uploadMask = this.createTag('div');
+    uploadMask.style.cssText = 'display:none;position:absolute;inset:0;background:rgba(255,255,255,0.72);z-index:10;align-items:center;justify-content:center;pointer-events:auto;';
+    uploadMask.innerHTML = `<div style="min-width:240px;padding:20px 24px;background:rgba(255,255,255,0.96);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,0.12);text-align:center;color:#333;line-height:1.8;">
+        <div style="font-size:18px;font-weight:600;">图片上传中</div>
+        <div class="uploadProgressText" style="font-size:14px;color:#666;">正在准备上传...</div>
+        <div style="font-size:13px;color:#999;">上传完成前将暂时禁止操作</div>
+    </div>`;
+    this.container.appendChild(uploadMask);
 
     const imgOuter = localTemporaryDiv.querySelector('div.rcui-choose-img-local-temporary-img-outer');
     const temporaryImg = localTemporaryDiv.querySelector('img.rcui-choose-img-local-temporary-img');
     const addBtn = localTemporaryDiv.querySelector('div.rcui-choose-img-local-temporary-add');
     const deleteBtn = localTemporaryDiv.querySelector('div.rcui-choose-img-local-temporary-delete');
     const fileInput = localTemporaryDiv.querySelector('input.fileInput');
+    const uploadProgressText = uploadMask.querySelector('div.uploadProgressText');
+    const setUploadingState = mxUtils.bind(this, function (uploading, progressText) {
+        this.isBusy = uploading;
+        uploadMask.style.display = uploading ? 'flex' : 'none';
+        if (progressText) {
+            uploadProgressText.innerText = progressText;
+        } else if (!uploading) {
+            uploadProgressText.innerText = '正在准备上传...';
+        }
+    });
+    const getUploadErrorMessage = function (error) {
+        if (!error) return '上传失败，请稍后重试';
+        if (error.code === 'ECONNABORTED' || (error.message && error.message.indexOf('timeout') !== -1)) {
+            return '上传超时，请检查网络或压缩图片后重试';
+        }
+        if (error.__CANCEL__ || (error.message && error.message.indexOf('canceled') !== -1)) {
+            return '上传已被取消，请重新选择图片';
+        }
+        const responseData = error.response && error.response.data ? error.response.data : null;
+        return (responseData && (responseData.msg || responseData.message)) || error.msg || error.message || '上传失败，请稍后重试';
+    };
     mxEvent.addListener(addBtn, 'click', mxUtils.bind(this, function (evt) {
+        if (this.isBusy) return;
         fileInput.click();
     }));
     mxEvent.addListener(deleteBtn, 'click', mxUtils.bind(this, function (evt) {
+        if (this.isBusy) return;
         temporaryImg.removeAttribute('src');
         this.uploadImg = null;
+        this.realWidth = 0;
+        this.realHeight = 0;
         mxUtils.addStyleClass(imgOuter, 'rcui-hide');
         mxUtils.addStyleClass(deleteBtn, 'rcui-hide');
         mxUtils.removeStyleClass(addBtn, 'rcui-hide');
     }));
     mxEvent.addListener(fileInput, 'change', mxUtils.bind(this, function (evt) {
-        api.uploadFile(fileInput.files[0]).then(res => {
+        const file = fileInput.files && fileInput.files[0];
+        if (!file || this.isBusy) {
+            fileInput.value = '';
+            return;
+        }
+        if (file.type && file.type.indexOf('image/') !== 0) {
+            mxUtils.alert('请选择图片文件');
+            fileInput.value = '';
+            return;
+        }
+        setUploadingState(true, '上传中 0%');
+        api.uploadFile(file, {
+            onUploadProgress: (progressEvent) => {
+                if (!progressEvent) return;
+                if (progressEvent.total) {
+                    const percent = Math.min(100, Math.max(0, Math.round((progressEvent.loaded / progressEvent.total) * 100)));
+                    if (percent === 100) {
+                        setUploadingState(true, '上传中 100% (正在处理，请稍候...)');
+                    } else {
+                        setUploadingState(true, `上传中 ${percent}%`);
+                    }
+                } else {
+                    setUploadingState(true, '上传中...');
+                }
+            }
+        }).then(res => {
             if(res.code === 200){
-                mxUtils.alert(res.msg);
+                mxUtils.alert(res.msg || '上传成功');
                 temporaryImg.src = mxUtils.remoteImg(res.data);
                 this.uploadImg = res.data;
                 let img = new Image();
@@ -230,12 +310,14 @@ UploadImagePanel.prototype.init = function () {
                 mxUtils.removeStyleClass(imgOuter, 'rcui-hide');
                 mxUtils.removeStyleClass(deleteBtn, 'rcui-hide');
                 mxUtils.addStyleClass(addBtn, 'rcui-hide');
+            } else {
+                mxUtils.alert(res.msg || res.message || '上传失败');
             }
         }).catch(e => {
-            mxUtils.alert(e.msg);
+            mxUtils.alert(getUploadErrorMessage(e));
             console.log(e);
         }).finally(()=>{
-            fileInput.files = null;
+            setUploadingState(false);
             fileInput.value = '';
         })
     }));
@@ -250,6 +332,10 @@ UploadImagePanel.prototype.init = function () {
     this.container.appendChild(bottom);
 
     mxEvent.addListener(bottom.querySelector('div.closeBtn'), 'click', mxUtils.bind(this, function (evt) {
+        if (this.isBusy) {
+            mxUtils.alert('图片上传中，请稍候');
+            return;
+        }
         if(this.cancelCallBack){
             this.cancelCallBack();
         }
@@ -258,6 +344,10 @@ UploadImagePanel.prototype.init = function () {
         },1);
     }));
     mxEvent.addListener(bottom.querySelector('div.saveBtn'), 'click', mxUtils.bind(this, function (evt) {
+        if (this.isBusy) {
+            mxUtils.alert('图片上传中，请稍候');
+            return;
+        }
         if(!this.uploadImg){
             mxUtils.alert('请上传图片');
             return;
@@ -352,7 +442,7 @@ SystemImagePanel.prototype.checkMenu = function (index) {
         let imageItemDiv = this.createTag('div', `rcui-dialog-panel-content-right-imgs-item imageItem${i}`);
         let imageItem = this.createTag('img');
         imageItemDiv.appendChild(imageItem);
-        imageItem.src = mxUtils.staticImg(item);
+        imageItem.src = mxUtils.fixImg(item);
         this.rightImagesDiv.appendChild(imageItemDiv);
         if(mxUtils.isNotNullOrUndefined(this.selectImg) && this.selectImgMenuIndex === this.checkMenuIndex){
             if(this.selectImg == item){
@@ -370,7 +460,7 @@ SystemImagePanel.prototype.checkMenu = function (index) {
                 this.selectImg = item;
                 this.selectImgMenuIndex = this.checkMenuIndex;
                 let img = new Image();
-                img.src = mxUtils.staticImg(item);
+                img.src = mxUtils.fixImg(item);
                 img.onload = mxUtils.bind(this, function () {
                     this.realWidth = img.naturalWidth;
                     this.realHeight = img.naturalHeight;
@@ -548,5 +638,138 @@ SystemImagePanel.prototype.loadMenu = function () {
         children: names
     });
 }
+
+function CustomImagePanel(editorUi, sureCallBack, cancelCallBack) {
+    BaseDialog.call(this, editorUi, this.createTag('div', 'rcui-choose-img-sys-root'));
+    this.sureCallBack = sureCallBack;
+    this.cancelCallBack = cancelCallBack;
+    this.init();
+}
+mxUtils.extend(CustomImagePanel, BaseDialog);
+
+CustomImagePanel.prototype.init = function () {
+    this.menuList = [];
+    
+    const content = this.createTag('div', 'rcui-dialog-panel-content');
+    content.innerHTML = `
+    <div class="rcui-dialog-panel-content-left">
+    <div class="rcui-dialog-panel-content-left-menu"></div>
+</div>
+    <div class="rcui-dialog-panel-content-right">
+    <div class="rcui-dialog-panel-content-right-imgs"></div>
+</div>
+`;
+    this.container.appendChild(content);
+    this.leftMenuDiv = content.querySelector('div.rcui-dialog-panel-content-left-menu');
+    this.rightImagesDiv = content.querySelector('div.rcui-dialog-panel-content-right-imgs');
+    this.checkMenuIndex = -1;
+    this.selectImg = null;
+    this.selectImgMenuIndex = -1;
+    
+    const bottom = this.createTag('div', 'rcui-dialog-panel-footer');
+    bottom.innerHTML = `
+<div class="rcui-btn rcui-btn-primary rcui-border closeBtn" style="margin-right: 10px;width: 60px;">取消</div>
+<div class="rcui-btn saveBtn" style="margin-right: 20px;width: 60px;">确定</div>
+`;
+    this.container.appendChild(bottom);
+
+    mxEvent.addListener(bottom.querySelector('div.closeBtn'), 'click', mxUtils.bind(this, function (evt) {
+        if(this.cancelCallBack){
+            this.cancelCallBack();
+        }
+        setTimeout(()=>{
+            this.editorUi.hideDialog(true, false);
+        },1);
+    }));
+    mxEvent.addListener(bottom.querySelector('div.saveBtn'), 'click', mxUtils.bind(this, function (evt) {
+        if(!this.selectImg){
+            mxUtils.alert('请选择图片');
+            return;
+        }
+        if(this.sureCallBack){
+            this.sureCallBack(this.selectImg, this.realWidth, this.realHeight);
+        }
+        setTimeout(()=>{
+            this.editorUi.hideDialog(true, false);
+        },1);
+    }));
+
+    this.loadMenu();
+}
+
+CustomImagePanel.prototype.checkMenu = function (index) {
+    if(this.checkMenuIndex === index) return;
+    if(this.checkMenuIndex > -1){
+        mxUtils.removeStyleClass(this.leftMenuDiv.querySelector(`div.menuItem${this.checkMenuIndex}`), 'rcui-dialog-panel-content-left-menu-item-select');
+    }
+    mxUtils.addStyleClass(this.leftMenuDiv.querySelector(`div.menuItem${index}`), 'rcui-dialog-panel-content-left-menu-item-select');
+    this.checkMenuIndex = index;
+    this.rightImagesDiv.innerHTML = '';
+    this.menuList[index].children.map((item, i) => {
+        let imageItemDiv = this.createTag('div', `rcui-dialog-panel-content-right-imgs-item imageItem${i}`);
+        let imageItem = this.createTag('img');
+        imageItemDiv.appendChild(imageItem);
+        imageItem.src = mxUtils.fixImg(item);
+        this.rightImagesDiv.appendChild(imageItemDiv);
+        if(mxUtils.isNotNullOrUndefined(this.selectImg) && this.selectImgMenuIndex === this.checkMenuIndex){
+            if(this.selectImg == item){
+                mxUtils.addStyleClass(imageItemDiv, 'rcui-dialog-panel-content-right-imgs-item-select');
+            }
+        }
+        mxEvent.addListener(imageItemDiv, 'click', mxUtils.bind(this, function (evt) {
+            if(this.selectImg != item){
+                if(this.selectImgMenuIndex === this.checkMenuIndex){
+                    for (let j = 0; j < this.menuList[this.checkMenuIndex].children.length; j++) {
+                        mxUtils.removeStyleClass(this.rightImagesDiv.children.item(j), 'rcui-dialog-panel-content-right-imgs-item-select');
+                    }
+                }
+                mxUtils.addStyleClass(imageItemDiv, 'rcui-dialog-panel-content-right-imgs-item-select');
+                this.selectImg = item;
+                this.selectImgMenuIndex = this.checkMenuIndex;
+                let img = new Image();
+                img.src = mxUtils.fixImg(item);
+                img.onload = mxUtils.bind(this, function () {
+                    this.realWidth = img.naturalWidth;
+                    this.realHeight = img.naturalHeight;
+                });
+            }
+        }));
+    });
+};
+
+CustomImagePanel.prototype.loadMenu = function () {
+    api.getFolderList().then(res => {
+        if (res && res.result) {
+            res.result.forEach(folder => {
+                if (folder.children && folder.children.length > 0) {
+                    folder.children.forEach(subFolder => {
+                        if (subFolder.photo && subFolder.photo.length > 0) {
+                            this.menuList.push({
+                                title: folder.name + '-' + subFolder.name,
+                                children: subFolder.photo.map(p => p.path)
+                            });
+                        }
+                    });
+                }
+            });
+            
+            // 渲染左侧菜单
+            for (let i = 0; i < this.menuList.length; i++) {
+                let menuItemDiv = this.createTag('div', `rcui-dialog-panel-content-left-menu-item menuItem${i}`);
+                menuItemDiv.innerText = this.menuList[i].title;
+                this.leftMenuDiv.appendChild(menuItemDiv);
+                mxEvent.addListener(menuItemDiv, 'click', mxUtils.bind(this, function (evt) {
+                    this.checkMenu(i);
+                }));
+            }
+            
+            if (this.menuList.length > 0) {
+                this.checkMenu(0);
+            }
+        }
+    }).catch(err => {
+        console.error('加载自定义图库失败:', err);
+    });
+};
 
 

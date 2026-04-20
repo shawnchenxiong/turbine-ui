@@ -26,30 +26,13 @@ ElementRegexControlPanel.prototype.init = function () {
     // 标题
     const titleRow = document.createElement('div');
     titleRow.className = 'rcui-format-panel-title';
-    titleRow.innerHTML = '正则规则控制面板配置';
+    titleRow.innerHTML = '正则规则模板配置';
     titleRow.style.padding = '10px';
     titleRow.style.fontWeight = 'bold';
     titleRow.style.borderBottom = '1px solid #eee';
     this.container.appendChild(titleRow);
 
-    // 模板名称配置
-    const templateNameRow = this.createLabelCellRowInput('模板名称', {
-        type: 'text',
-        required: false,
-    }, mxUtils.bind(this, function () {
-        return mxUtils.getValue(cellStyle, 'templateName', '');
-    }), mxUtils.bind(this, function (value) {
-        graph.stopEditing(false);
-        graph.getModel().beginUpdate();
-        try {
-            graph.setCellStyles('templateName', value, ss.cells);
-            ui.fireEvent(new mxEventObject('styleChanged', 'keys', ['templateName'], 'values', [value], 'cells', ss.cells));
-        } finally {
-            graph.getModel().endUpdate();
-        }
-    }));
-    this.container.appendChild(templateNameRow.root);
-
+    // [重构] regexSn 输入已移除，改为说明文本
     // ============================================
     // 提示文本
     // ============================================
@@ -60,7 +43,7 @@ ElementRegexControlPanel.prototype.init = function () {
     helpText.style.lineHeight = '1.5';
     helpText.style.marginTop = '10px';
     helpText.style.borderTop = '1px solid #eee';
-    helpText.innerHTML = '提示：<br>运行时不区分设备，系统会遍历所有设备点位，并按触发控件名称 + "_" + 正则字段来匹配点位的 remark 属性，以完成动态自动绑定。';
+    helpText.innerHTML = '提示：<br>运行时系统会自动读取触发该面板的组件的<b>控件名称</b>作为 regexSn，不再需要手动输入。<br><br>绑定匹配规则：<br>• regexSn = 触发组件的控件名称<br>• regexFunction = 面板内组件配置的正则功能字段<br><br>系统通过 findMonitorByRegex 接口直接查询匹配的点位，根据点位的 regexSn 和 regexFunction 进行双字段精确匹配，完成动态自动绑定。';
     this.container.appendChild(helpText);
 };
 

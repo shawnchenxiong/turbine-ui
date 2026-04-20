@@ -6,6 +6,7 @@ import { Graph } from "../../../Graph";
 import api from '../../../utils/api';
 import CustomDynamicConditionCompareBody from "./CustomDynamicConditionCompareBody";
 import ControlPanelSelectDialog from "../../../dialogs/ControlPanelSelectDialog";
+import { StaticPointPropMap } from "../StaticPropMap";
 
 export default CustomDynamicEventClickBody;
 
@@ -224,6 +225,29 @@ CustomDynamicEventClickBody.prototype.init = function () {
     }
     this.container.appendChild(this.setControlPanelRow.root);
 
+    // 下发前确认复选框（clickType 0 或 1 时显示）
+    this.setConfirmBeforeSendRow = this.createLabelCellRowSwitch('下发前确认', {
+        checked: !!this.prop.confirmBeforeSend,
+        trueLabel: '是',
+        falseLabel: '否'
+    }, mxUtils.bind(this, function () {
+        return !!this.prop.confirmBeforeSend;
+    }), mxUtils.bind(this, function (val) {
+        this.prop.confirmBeforeSend = !!val;
+        if (this.format && this.format.autoSaveDynamicData) {
+            this.format.autoSaveDynamicData(this.prop);
+        }
+    }));
+    // 在行末增加提示文字
+    var confirmHint = this.setConfirmBeforeSendRow.root.querySelector('.rcui-line-row-after');
+    if (confirmHint) {
+        var hintSpan = document.createElement('span');
+        hintSpan.style.cssText = 'font-size: 10px; color: #999; margin-left: 6px; white-space: nowrap;';
+        hintSpan.textContent = '勾选后下发时弹出确认窗口';
+        confirmHint.appendChild(hintSpan);
+    }
+    this.container.appendChild(this.setConfirmBeforeSendRow.root);
+
     this.showHideRowView();
 };
 CustomDynamicEventClickBody.prototype.showHideRowView = function () {
@@ -237,10 +261,12 @@ CustomDynamicEventClickBody.prototype.showHideRowView = function () {
     mxUtils.hideElement(this.setChangePageRoow.root);
     mxUtils.hideElement(this.setOuterLinkRow.root);
     mxUtils.hideElement(this.setControlPanelRow.root);
+    mxUtils.hideElement(this.setConfirmBeforeSendRow.root);
 
     if (this.prop.clickType === 0) {
         mxUtils.showElement(this.setChooseDataPoints.root);
         mxUtils.showElement(this.setCtrlTypeRow.root);
+        mxUtils.showElement(this.setConfirmBeforeSendRow.root);
         if (this.prop.ctrlType === 0) {
             mxUtils.showElement(this.setPointValueDirectInputRow.root);
         } else if (this.prop.ctrlType === 1) {
@@ -251,6 +277,7 @@ CustomDynamicEventClickBody.prototype.showHideRowView = function () {
         }
     } else if (this.prop.clickType === 1) {
         mxUtils.showElement(this.setCommandContentRow.root);
+        mxUtils.showElement(this.setConfirmBeforeSendRow.root);
     } else if (this.prop.clickType === 2) {
         mxUtils.showElement(this.setChangePageRoow.root);
     } else if (this.prop.clickType === 3) {
@@ -333,7 +360,7 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
         }
     }
 
-    // 解析面板 XML 获取 regexField 组件列表
+    // [重构] 不再从面板 XML 中解析 regexSn，直接使用触发组件的控件名称
     var regexFields = [];
     if (panel.content) {
         try {
@@ -352,9 +379,156 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
             for (var id in allCells) {
                 var cell = allCells[id];
                 if (!tempGraph.getModel().isRoot(cell)) {
-                    var rf = getStylePropFromCell(cell, tempGraph, 'regexField', '');
-                    if (rf) {
-                        regexFields.push(rf);
+                    var cellRegexField = getStylePropFromCell(cell, tempGraph, 'regexFunction', '') || getStylePropFromCell(cell, tempGraph, 'regexField', '');
+                    var rcDpropStr = getStylePropFromCell(cell, tempGraph, 'rcDprop', '');
+                    
+                    var propKeysArr = rcDpropStr ? rcDpropStr.split(',').filter(k => k) : [];
+                    // 补充有实际属性值的 StaticPointPropMap 条目
+                    if (StaticPointPropMap) {
+                        Object.keys(StaticPointPropMap).forEach(k => {
+                            if (!propKeysArr.includes(k) && getStylePropFromCell(cell, tempGraph, k, '')) {
+                                propKeysArr.push(k);
+                            }
+                        });
+                    }
+                    // 补充通用数据接口（与数据面板 rcCommonDprops 逻辑一致，尊重 igDprop）
+                    if (cellRegexField) {
+                        var commonRegexProps = ['commonTextValues', 'commonVisible', 'commonStrokeColor', 'commonFontColor', 'commonRotateAnim', 'commonTwinkleAnim'];
+                        var igDpropStr = getStylePropFromCell(cell, tempGraph, 'igDprop', '');
+                        var ignoreArr = igDpropStr ? igDpropStr.split(',') : [];
+                        for (var cri = 0; cri < commonRegexProps.length; cri++) {
+                            if (!propKeysArr.includes(commonRegexProps[cri]) && ignoreArr.indexOf(commonRegexProps[cri]) === -1) {
+                                propKeysArr.push(commonRegexProps[cri]);
+                            }
+                        }
+                    }
+                    
+                    if (propKeysArr.length > 0) {
+                        for (var k = 0; k < propKeysArr.length; k++) {
+                            var propKey = propKeysArr[k];
+                            var propStr = getStylePropFromCell(cell, tempGraph, propKey, '');
+                            var propObj = null;
+                            if (propStr) {
+                                try { propObj = JSON.parse(decodeURIComponent(propStr)); } catch(e) {}
+                            }
+
+                            // 获取组件标题
+                            var cTitle = getStylePropFromCell(cell, tempGraph, 'title', '') || getStylePropFromCell(cell, tempGraph, 'defaultTitle', '');
+                            if (!cTitle && cell.value) {
+                                var titleDiv = document.createElement('div');
+                                titleDiv.innerHTML = cell.value;
+                                cTitle = titleDiv.textContent || titleDiv.innerText || '';
+                            }
+
+                            // 属性值为空但有组件级正则功能时，仍然生成扫描条目
+                            if (!propStr || !propObj) {
+                                if (cellRegexField) {
+                                    var propName = StaticPointPropMap && StaticPointPropMap[propKey] ? StaticPointPropMap[propKey].name : propKey;
+                                    regexFields.push({
+                                        cellId: cell.id,
+                                        cellTitle: cTitle,
+                                        propKey: propKey,
+                                        propName: propName,
+                                        field: cellRegexField,
+                                        isOverride: false
+                                    });
+                                }
+                                continue;
+                            }
+
+                            // ── 公式计算器特殊处理：每个变量独立提取 regexFunction（带 fallback） ──
+                            if (propKey === 'formulaCalculatorValues' && propObj && Array.isArray(propObj.variables)) {
+                                for (var fvi = 0; fvi < propObj.variables.length; fvi++) {
+                                    var fv = propObj.variables[fvi];
+                                    var fvField = (fv && fv.regexFunction) ? fv.regexFunction : cellRegexField;
+                                    if (fvField) {
+                                        regexFields.push({
+                                            cellId: cell.id,
+                                            cellTitle: cTitle,
+                                            propKey: propKey,
+                                            propName: (StaticPointPropMap && StaticPointPropMap[propKey] ? StaticPointPropMap[propKey].name : propKey) + '.' + fv.name,
+                                            field: fvField,
+                                            isOverride: !!(fv && fv.regexFunction),
+                                            variableName: fv.name
+                                        });
+                                    }
+                                }
+                                continue; // 跳过标准的单字段处理
+                            }
+
+                            // ── 多变量状态图片特殊处理 ──
+                            if (propKey === 'multiVarStateImageValues' && propObj) {
+                                if (propObj.logicMode && Array.isArray(propObj.variables)) {
+                                    // 逻辑模式：每个变量独立
+                                    for (var mvi = 0; mvi < propObj.variables.length; mvi++) {
+                                        var mv = propObj.variables[mvi];
+                                        var mvField = (mv && mv.regexFunction) ? mv.regexFunction : cellRegexField;
+                                        if (mvField) {
+                                            regexFields.push({
+                                                cellId: cell.id,
+                                                cellTitle: cTitle,
+                                                propKey: propKey,
+                                                propName: (StaticPointPropMap && StaticPointPropMap[propKey] ? StaticPointPropMap[propKey].name : propKey) + '.' + (mv.name || 'X' + (mvi + 1)),
+                                                field: mvField,
+                                                isOverride: !!(mv && mv.regexFunction),
+                                                variableName: mv.name
+                                            });
+                                        }
+                                    }
+                                } else if (Array.isArray(propObj.cons)) {
+                                    // 条件匹配模式：每个条件独立
+                                    for (var mci = 0; mci < propObj.cons.length; mci++) {
+                                        var mc = propObj.cons[mci];
+                                        var mcField = (mc && mc.regexFunction) ? mc.regexFunction : cellRegexField;
+                                        if (mcField) {
+                                            regexFields.push({
+                                                cellId: cell.id,
+                                                cellTitle: cTitle,
+                                                propKey: propKey,
+                                                propName: (StaticPointPropMap && StaticPointPropMap[propKey] ? StaticPointPropMap[propKey].name : propKey) + '.' + (mc.label || ('状态' + (mci + 1))),
+                                                field: mcField,
+                                                isOverride: !!(mc && mc.regexFunction),
+                                                conditionIndex: mci
+                                            });
+                                        }
+                                    }
+                                }
+                                continue; // 跳过标准的单字段处理
+                            }
+
+                            // ── 标准属性处理 ──
+                            var propRegexFunc = (propObj && propObj.regexFunction) ? propObj.regexFunction : '';
+                            var finalRegexField = propRegexFunc || cellRegexField;
+                            if (finalRegexField) {
+                                // 提取属性展示名称
+                                var propName = StaticPointPropMap && StaticPointPropMap[propKey] ? StaticPointPropMap[propKey].name : propKey;
+
+                                regexFields.push({
+                                    cellId: cell.id,
+                                    cellTitle: cTitle,
+                                    propKey: propKey,
+                                    propName: propName,
+                                    field: finalRegexField,
+                                    isOverride: !!propRegexFunc
+                                });
+                            }
+                        }
+                    } else if (cellRegexField) {
+                        var cTitle = getStylePropFromCell(cell, tempGraph, 'title', '') || getStylePropFromCell(cell, tempGraph, 'defaultTitle', '');
+                        if (!cTitle && cell.value) {
+                            var div = document.createElement('div');
+                            div.innerHTML = cell.value;
+                            cTitle = div.textContent || div.innerText || '';
+                        }
+                        
+                        regexFields.push({
+                            cellId: cell.id,
+                            cellTitle: cTitle,
+                            propKey: 'unknown',
+                            propName: '组件整体',
+                            field: cellRegexField,
+                            isOverride: false
+                        });
                     }
                 }
             }
@@ -365,6 +539,9 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
             console.error('解析控制面板XML失败:', e);
         }
     }
+
+    // [重构] 直接使用触发组件的控件名称作为 activeRegexSn
+    const activeRegexSn = triggerControlName;
 
     // 如果面板内没有任何 regexField 组件（即普通面板），无需弹窗，直接默认绑定并输出原值
     if (regexFields.length === 0) {
@@ -379,60 +556,130 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
     }
 
     // 获取所有设备的点位列表 (针对有正则匹配需求的面板)
+    var loadingMask = document.createElement('div');
+    loadingMask.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.4);z-index:999999;display:flex;flex-direction:column;align-items:center;justify-content:center;';
+    loadingMask.innerHTML = '<div style="width:36px;height:36px;border:3px solid rgba(255,255,255,0.3);border-top-color:#1890ff;border-radius:50%;animation:rcPanelMatchSpin 0.8s linear infinite;"></div>' +
+                            '<div style="color:#fff;margin-top:12px;font-size:14px;text-shadow:0 1px 2px rgba(0,0,0,0.5);">正在匹配点位数据，请稍候...</div>';
+    
+    if (!document.getElementById('rc-panel-match-spin-style')) {
+        var styleEl = document.createElement('style');
+        styleEl.id = 'rc-panel-match-spin-style';
+        styleEl.textContent = '@keyframes rcPanelMatchSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }';
+        document.head.appendChild(styleEl);
+    }
+    document.body.appendChild(loadingMask);
+
     var allPoints = [];
     try {
-        var deviceRes = await api.getDeviceList({
-            page: 1, pageSize: 9999,
-            deviceName: '', snSerial: '', sn: '',
-            online: 0, active: 0, alarm: 0
+        // [重构] 使用 findMonitorByRegex 接口替代全量设备遍历
+        // 旧方案：getDeviceList → 批量 getMonitorList → 客户端过滤
+        // 新方案：直接调用 findMonitorByRegex，由服务端返回匹配结果
+        var regexRes = await api.findMonitorByRegex({
+            regexSn: activeRegexSn || '',
+            regexFunction: ''
         });
-        var deviceList = normalizeListResponse(deviceRes);
-        for (var i = 0; i < deviceList.length; i++) {
-            var device = deviceList[i];
-            if (!device || !device.id) continue;
-            try {
-                var pointRes = await api.getMonitorList({ deviceId: device.id, pageNo: 1, page: 1, pageSize: 9999 });
-                var pointList = normalizeListResponse(pointRes);
-                pointList.forEach(function (point) {
-                    if (point) allPoints.push(point);
+        allPoints = normalizeListResponse(regexRes);
+        console.log('[绑定预览] findMonitorByRegex 返回点位数:', allPoints.length);
+
+        // 构建绑定预览信息
+        var bindingInfoList = [];
+        for (var j = 0; j < regexFields.length; j++) {
+            var item = regexFields[j];
+            var field = item.field;
+            var targetRemark = activeRegexSn ? (activeRegexSn + ' / ' + field) : '(未知正则规则sn) / ' + field;
+            var matchedPoint = null;
+            if (activeRegexSn && allPoints.length > 0) {
+                matchedPoint = allPoints.find(function (p) { 
+                    if (!p) return false;
+                    var pRegexSn = p.regexSn || p.regex_sn;
+                    var pRegexFunc = p.regexFunction || p.regex_function;
+                    if (pRegexSn === activeRegexSn && pRegexFunc === field) return true;
+                    if (p.remark === (activeRegexSn + '_' + field)) return true;
+                    return false;
                 });
-            } catch (e) {
-                console.error('获取设备点位失败:', device.id, e);
             }
+            
+            var pointKeyStr = '';
+            if (matchedPoint) {
+                pointKeyStr = matchedPoint.dwkey || matchedPoint.key || matchedPoint.dataKey;
+                if (typeof pointKeyStr === 'string' && (pointKeyStr.trim() === '' || pointKeyStr === '-')) {
+                    pointKeyStr = '';
+                }
+                var hasDataType = matchedPoint.dataType !== undefined && matchedPoint.dataType !== null && matchedPoint.dataType !== '';
+                var hasAddress = matchedPoint.address !== undefined && matchedPoint.address !== null && matchedPoint.address !== '';
+                
+                if (!pointKeyStr && matchedPoint.deviceSn && hasDataType && hasAddress) {
+                    pointKeyStr = 't_' + matchedPoint.deviceSn + '_' + matchedPoint.dataType + matchedPoint.address;
+                } else if (!pointKeyStr && matchedPoint.deviceSn && hasAddress) {
+                    pointKeyStr = 't_' + matchedPoint.deviceSn + '_' + matchedPoint.address;
+                }
+                if (!pointKeyStr) {
+                    pointKeyStr = String(matchedPoint.id);
+                }
+            }
+
+            bindingInfoList.push({
+                item: item,
+                regexFunction: field,
+                targetRemark: targetRemark,
+                matched: !!matchedPoint,
+                pointName: matchedPoint ? (matchedPoint.name || matchedPoint.remark || '') : '',
+                pointKey: pointKeyStr,
+                // 为了运行时直接挂载点位，不进行二次匹配，保留点位构建需要的元数据
+                rawPoint: matchedPoint ? {
+                    id: String(matchedPoint.id),
+                    name: matchedPoint.name || targetRemark,
+                    remark: matchedPoint.remark || targetRemark,
+                    valueType: matchedPoint.valueType != null ? matchedPoint.valueType : 2,
+                    defaultValue: matchedPoint.defaultValue != null ? matchedPoint.defaultValue : '',
+                    deviceId: matchedPoint.deviceId,
+                    pointKey: pointKeyStr,
+                    dwkey: matchedPoint.dwkey,
+                    key: matchedPoint.key,
+                    dataKey: matchedPoint.dataKey,
+                    deviceSn: matchedPoint.deviceSn,
+                    dataType: matchedPoint.dataType,
+                    address: matchedPoint.address,
+                    pointType: matchedPoint.pointType,
+                    rwType: matchedPoint.rwType,
+                    readAndWrite: matchedPoint.readAndWrite,
+                    writable: matchedPoint.writable
+                } : null
+            });
         }
     } catch (e) {
         console.error('获取设备列表失败:', e);
-    }
-
-    // 构建绑定预览信息
-    var bindingInfoList = [];
-    for (var j = 0; j < regexFields.length; j++) {
-        var field = regexFields[j];
-        var targetRemark = triggerControlName ? (triggerControlName + '_' + field) : '(未知控件名)_' + field;
-        var matchedPoint = null;
-        if (triggerControlName && allPoints.length > 0) {
-            matchedPoint = allPoints.find(function (p) { return p && p.remark === targetRemark; });
+    } finally {
+        if (document.body.contains(loadingMask)) {
+            document.body.removeChild(loadingMask);
         }
-        bindingInfoList.push({
-            regexField: field,
-            targetRemark: targetRemark,
-            matched: !!matchedPoint,
-            pointName: matchedPoint ? (matchedPoint.name || matchedPoint.remark || '') : '',
-            pointKey: matchedPoint ? (matchedPoint.dwkey || matchedPoint.key || '') : ''
-        });
     }
 
     // 显示确认弹窗
-    var confirmed = await this.showBindingConfirmDialog(panel, bindingInfoList, {
-        triggerControlName: triggerControlName,
+    var confirmed = await this.showBindingConfirmDialog(panel, bindingInfoList || [], {
+        triggerControlName: activeRegexSn,
         totalPoints: allPoints.length,
         regexCellCount: regexFields.length
     });
 
     if (confirmed) {
-        // 用户确认，保存控制面板选择
+        // 用户确认，保存控制面板选择和静态绑定映射表
         this.prop.controlPanelId = panel.id;
         this.prop.controlPanelName = panel.name;
+        // 核心修改：将确定好的点位映射一次性保存进事件配置对象，供运行时直接加载不进行网络计算
+        this.prop.controlPanelBindings = bindingInfoList.map(function(info) {
+            return {
+                cellId: info.item.cellId,
+                cellTitle: info.item.cellTitle,
+                propKey: info.item.propKey,
+                regexFunction: info.regexFunction,
+                matched: info.matched,
+                pointKey: info.pointKey,
+                rawPoint: info.rawPoint,
+                variableName: info.item.variableName || null
+            };
+        });
+        
         cpInput.value = panel.name;
         if (this.format && this.format.autoSaveDynamicData) {
             this.format.autoSaveDynamicData(this.prop);
@@ -509,7 +756,7 @@ CustomDynamicEventClickBody.prototype.showBindingConfirmDialog = function (panel
         var diagDiv = document.createElement('div');
         diagDiv.style.cssText = 'padding:10px 20px;background:#f6f8fa;border-bottom:1px solid #e8e8e8;font-size:12px;color:#555;line-height:1.8;';
         diagDiv.innerHTML = '<b>选择的面板：</b>' + escapeHtml(panel.name) + ' (ID: ' + escapeHtml(panel.id) + ')'
-            + '<br><b>当前组件点位名称：</b>' + (diagnosticInfo.triggerControlName ? escapeHtml(diagnosticInfo.triggerControlName) : '<span style="color:#ff4d4f;">(未绑定点位)</span>')
+            + '<br><b>当前控件名称(regexSn)：</b>' + (diagnosticInfo.triggerControlName ? escapeHtml(diagnosticInfo.triggerControlName) : '<span style="color:#ff4d4f;">（未获取到控件名称）</span>')
             + '<br><b>面板内正则组件数：</b>' + diagnosticInfo.regexCellCount
             + '<br><b>系统点位总数：</b>' + diagnosticInfo.totalPoints;
         dialog.appendChild(diagDiv);
@@ -522,7 +769,7 @@ CustomDynamicEventClickBody.prototype.showBindingConfirmDialog = function (panel
             var emptyTip = document.createElement('div');
             emptyTip.style.cssText = 'color:#999;font-size:13px;text-align:center;padding:20px 0;white-space:pre-line;';
             if (diagnosticInfo.regexCellCount === 0) {
-                emptyTip.innerText = '该控制面板内没有配置 regexField 的组件。\n这是一个普通控制面板，无需正则匹配。';
+                emptyTip.innerText = '该控制面板内没有配置 regexFunction (或 regexField) 的组件。\n这是一个普通控制面板，无需正则匹配。';
             } else if (!diagnosticInfo.triggerControlName) {
                 emptyTip.innerText = '当前组件尚未绑定点位，无法预览正则匹配结果。\n运行时将根据实际绑定的点位名称进行匹配。';
             } else {
@@ -545,8 +792,10 @@ CustomDynamicEventClickBody.prototype.showBindingConfirmDialog = function (panel
 
             var thead = document.createElement('thead');
             thead.innerHTML = '<tr style="background:#fafafa;">'
-                + '<th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e8e8e8;color:#666;">组件字段 (regexField)</th>'
-                + '<th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e8e8e8;color:#666;">匹配规则 (remark)</th>'
+                + '<th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e8e8e8;color:#666;width:100px;">所属控件</th>'
+                + '<th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e8e8e8;color:#666;width:100px;">数据栏属性</th>'
+                + '<th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e8e8e8;color:#666;width:120px;">正则功能字段</th>'
+                + '<th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e8e8e8;color:#666;">匹配规则 (SN / 功能)</th>'
                 + '<th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e8e8e8;color:#666;">匹配点位</th>'
                 + '<th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e8e8e8;color:#666;">点位Key</th>'
                 + '</tr>';
@@ -560,14 +809,70 @@ CustomDynamicEventClickBody.prototype.showBindingConfirmDialog = function (panel
                 if (i % 2 === 1) tr.style.background = '#fafafa';
 
                 var statusColor = info.matched ? '#52c41a' : '#ff4d4f';
+                var propNameHtml = info.item && info.item.propName ? escapeHtml(info.item.propName) : '未知属性';
+                
+                var cellNameHtml = '';
+                if (info.item) {
+                    var cName = info.item.cellTitle || '';
+                    if (cName) {
+                        cellNameHtml = escapeHtml(cName) + ' <span style="color:#999;font-size:11px;">(ID:' + info.item.cellId + ')</span>';
+                    } else {
+                        cellNameHtml = '控件 ' + info.item.cellId;
+                    }
+                } else {
+                    cellNameHtml = '-';
+                }
 
-                tr.innerHTML = '<td style="padding:7px 10px;font-weight:bold;">' + escapeHtml(info.regexField) + '</td>'
-                    + '<td style="padding:7px 10px;">' + escapeHtml(info.targetRemark) + '</td>'
-                    + '<td style="padding:7px 10px;"><span style="color:' + statusColor + ';">' + (info.matched ? escapeHtml(info.pointName) : '未匹配') + '</span></td>'
-                    + '<td style="padding:7px 10px;">' + escapeHtml(info.pointKey || '-') + '</td>';
+                // 给独立配置的字段加个小标记
+                var regexFuncHtml = escapeHtml(info.regexFunction);
+                if (info.item && info.item.isOverride) {
+                    regexFuncHtml += ' <span style="font-size:10px;color:#fa8c16;background:#fff7e6;border:1px solid #ffd591;padding:1px 4px;border-radius:2px;margin-left:4px;" title="数据栏独立配置">独立</span>';
+                }
+
+                var pointHtml = '';
+                if (info.matched) {
+                    var safeName = escapeHtml(info.pointName);
+                    var deviceId = info.rawPoint && info.rawPoint.deviceId ? info.rawPoint.deviceId : '';
+                    var pointId = info.rawPoint && info.rawPoint.id ? info.rawPoint.id : '';
+                    pointHtml = '<a href="javascript:void(0);" style="color:' + statusColor + '; text-decoration:underline;" class="jump-point-btn" data-device-id="' + deviceId + '" data-point-id="' + pointId + '" data-point-key="' + escapeHtml(info.pointKey || '') + '" title="点击跳转至设备管理配置">' + safeName + '</a>';
+                } else {
+                    pointHtml = '<span style="color:' + statusColor + ';">未匹配</span>';
+                }
+
+                tr.innerHTML = '<td style="padding:7px 10px;color:#333;">' + cellNameHtml + '</td>'
+                    + '<td style="padding:7px 10px;color:#333;">' + propNameHtml + '</td>'
+                    + '<td style="padding:7px 10px;font-weight:bold;">' + regexFuncHtml + '</td>'
+                    + '<td style="padding:7px 10px;color:#666;">' + escapeHtml(info.targetRemark) + '</td>'
+                    + '<td style="padding:7px 10px;">' + pointHtml + '</td>'
+                    + '<td style="padding:7px 10px;color:#666;">' + escapeHtml(info.pointKey || '-') + '</td>';
                 tbody.appendChild(tr);
             }
             table.appendChild(tbody);
+            
+            // Attach click listeners for "jump" functionality
+            var jumpBtns = table.querySelectorAll('.jump-point-btn');
+            for (var btnIndex = 0; btnIndex < jumpBtns.length; btnIndex++) {
+                jumpBtns[btnIndex].addEventListener('click', function (e) {
+                    e.preventDefault();
+                    var dataDeviceId = this.getAttribute('data-device-id');
+                    var dataPointId = this.getAttribute('data-point-id');
+                    var dataPointKey = this.getAttribute('data-point-key');
+                    
+                    var jeecgBaseUrl = 'http://localhost:3000';
+                    try {
+                        if (window.opener && window.opener.location && window.opener.location.origin) {
+                            // If it's a valid origin string, use it (might be the same host but different port)
+                            jeecgBaseUrl = window.opener.location.origin;
+                        }
+                    } catch (err) {}
+                    
+                    var targetUrl = jeecgBaseUrl + '/#/program/Device?action=editDevice&deviceId=' + dataDeviceId;
+                    if (dataPointId) targetUrl += '&pointId=' + dataPointId;
+                    if (dataPointKey) targetUrl += '&pointKey=' + dataPointKey;
+                    
+                    window.open(targetUrl, '_blank');
+                });
+            }
             body.appendChild(table);
         }
         dialog.appendChild(body);

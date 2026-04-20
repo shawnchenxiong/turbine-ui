@@ -11,7 +11,15 @@
           default-expand-all
           highlight-current
           style="background: transparent; color: #fff;"
-        />
+        >
+          <template #default="{ node, data }">
+            <AutoTooltip :content="node.label || data.name || data.label || data.regionName" placement="top-start" effect="dark" :show-after="200" :enterable="false">
+              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; display: inline-block;">
+                {{ node.label || data.name || data.label || data.regionName }}
+              </span>
+            </AutoTooltip>
+          </template>
+        </el-tree>
       </div>
     </template>
 

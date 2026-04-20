@@ -18,11 +18,13 @@ import {Sidebar} from "../Sidebar";
           type = 'valve';
       }
       
-      let s = `shape=mxgraph.rc.singleImage;igDprop=commonStrokeColor;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;title=${title}${i};imgUrl=${imgUrl};opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+      let s = `shape=mxgraph.rc.singleImage;igDprop=commonStrokeColor;rcSprop=commonOpacity;rcDprop=stateImageValues;stateImage=;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;title=${title}${i};imgUrl=${imgUrl};opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
       
       let label = '';
       if (withConfig) {
-        s += `rcDprop=erchenchiValues;erchenchiType=${type};`;
+        // 二沉池组件需同时绑定 stateImageValues 和 erchenchiValues，合并到一个 rcDprop 中
+        s = s.replace('rcDprop=stateImageValues', 'rcDprop=stateImageValues,erchenchiValues');
+        s += `erchenchiType=${type};`;
         label = title + i;
       }
       

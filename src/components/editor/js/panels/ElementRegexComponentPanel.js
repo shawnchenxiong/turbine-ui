@@ -52,24 +52,26 @@ ElementRegexComponentPanel.prototype.init = function () {
     // 标题
     const titleRow = document.createElement('div');
     titleRow.className = 'rcui-format-panel-title';
-    titleRow.innerHTML = '正则规则字段配置';
+    titleRow.innerHTML = '正则功能配置';
     titleRow.style.padding = '10px';
     titleRow.style.fontWeight = 'bold';
     titleRow.style.borderBottom = '1px solid #eee';
     this.container.appendChild(titleRow);
 
     // 正则字段输入框
-    const regexFieldRow = this.createLabelCellRowInput('正则字段', {
+    const regexFieldRow = this.createLabelCellRowInput('正则功能', {
         type: 'text',
         required: false,
     }, mxUtils.bind(this, function () {
-        return getStyleProp(cell, graph, 'regexField', '');
+        let val = getStyleProp(cell, graph, 'regexFunction', '');
+        if (!val) val = getStyleProp(cell, graph, 'regexField', '');
+        return val;
     }), mxUtils.bind(this, function (value) {
         graph.stopEditing(false);
         graph.getModel().beginUpdate();
         try {
-            graph.setCellStyles('regexField', value, ss.cells);
-            ui.fireEvent(new mxEventObject('styleChanged', 'keys', ['regexField'], 'values', [value], 'cells', ss.cells));
+            graph.setCellStyles('regexFunction', value, ss.cells);
+            ui.fireEvent(new mxEventObject('styleChanged', 'keys', ['regexFunction'], 'values', [value], 'cells', ss.cells));
         } finally {
             graph.getModel().endUpdate();
         }
@@ -83,6 +85,6 @@ ElementRegexComponentPanel.prototype.init = function () {
     helpText.style.color = '#888';
     helpText.style.fontSize = '12px';
     helpText.style.lineHeight = '1.5';
-    helpText.innerHTML = '配置该组件属于哪个测点字段。<br>运行时会读取触发该面板的控件名称（来源于 hasUsedPointJson 的 name），并按 "控件名称_正则字段" 匹配点位 remark。';
+    helpText.innerHTML = '配置该组件属于哪个测点字段。<br>运行时系统会自动读取触发该面板的组件的<b>控件名称</b>作为 regexSn，并与点位的 regexSn 和 regexFunction 两个字段进行双重匹配（regexSn=控件名称, regexFunction=正则功能）。';
     this.container.appendChild(helpText);
 };

@@ -8,8 +8,7 @@ import ControlPanelDisplayDialog from "../dialogs/ControlPanelDisplayDialog";
         // 添加背景调色板
         this.addBackgroundPalette(expand);
 
-        // 添加组件调色板
-        this.addComponentPalette(expand);
+        // 注意：「控制面板-组件」已合并到「变量控制」栏，此处不再单独注册
 
         // 添加已存控制面板调色板
         this.addStoredControlPanelPalette(expand);
@@ -155,7 +154,8 @@ import ControlPanelDisplayDialog from "../dialogs/ControlPanelDisplayDialog";
         fns.push(sb.createVertexTemplateEntry(s3, 280, 400, '面板标题', '黑色面板', null, null, '黑色面板'));
 
         // 4. 正则规则控制面板 (特殊类型，默认深色背景)
-        var sRegex = baseStyle + 'fillColor=#ffffff;fontColor=#000000;swimlaneFillColor=#0a1a3c;strokeColor=#1890ff;fontSize=14;fontStyle=1;ctrlPanel=1;ctrlPanelType=regex;templateName=;connectable=0;';
+        // [重构] 移除 regexSn=; —— regexSn 改为运行时从触发组件的控件名称自动读取
+        var sRegex = baseStyle + 'fillColor=#ffffff;fontColor=#000000;swimlaneFillColor=#0a1a3c;strokeColor=#1890ff;fontSize=14;fontStyle=1;ctrlPanel=1;ctrlPanelType=regex;connectable=0;';
         fns.push(sb.createVertexTemplateEntry(sRegex, 280, 400, '正则规则模板', '正则面板', null, null, '正则面板'));
 
         this.addPaletteFunctions('controlPanelBackground', '控制面板-背景', expand, fns);
@@ -385,7 +385,6 @@ import ControlPanelDisplayDialog from "../dialogs/ControlPanelDisplayDialog";
             'trendBgColor=#1a1a2e;trendBorderColor=#16213e;trendBorderRadius=8;' +
             'trendTitleColor=#ffffff;trendTextColor=#aaaaaa;trendGridColor=#2a2a4a;' +
             'trendShowLegend=1;trendShowTitle=1;trendShowTooltip=1;trendShowArea=1;' +
-            'trendRefreshInterval=0;' +
             'rcDprop=trendChartValues;';
         fns.push(sb.createVertexTemplateEntry(sTrendChart, 400, 250, '', '趋势图', null, null, '趋势图 TrendChart 历史数据 时序'));
 

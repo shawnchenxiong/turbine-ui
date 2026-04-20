@@ -268,7 +268,7 @@ mxRc_basicBoxplot.prototype.renderChart = function (divId, data) {
                 const event = d3.event;
                 timeId && clearTimeout(timeId)
                 timeId = setTimeout(function(){
-                    // d3.event = event;
+                    d3.event = event;
                     fn.apply(context, arguments);
                 }, time);
             }

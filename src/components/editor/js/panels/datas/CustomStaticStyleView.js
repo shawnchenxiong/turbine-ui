@@ -53,6 +53,9 @@ CustomStaticStyleView.prototype.init = function () {
                 'flowPipDashWidth','flowPipColor','flowDirection',
                 'pipRound', 'flowRound'
             ]);
+            if(cellStyle.enableGlow == '1'){
+                rcCommonSprops.push('glowSpeed');
+            }
         }
         if(mxUtils.isNotNullOrUndefined(cellStyle.igSprop)){
             const ignoreArr = cellStyle.igSprop.split(',');
@@ -188,6 +191,9 @@ CustomStaticStyleView.prototype.genCellWithProp = function (prop) {
                 this.editorUi.fireEvent(new mxEventObject('styleChanged', 'keys', [prop.key], 'values', [value], 'cells', ss.cells));
             } finally {
                 graph.getModel().endUpdate();
+            }
+            if (this.editorUi && this.editorUi.updateHasUsedPointJson) {
+                this.editorUi.updateHasUsedPointJson();
             }
         }));
         this.container.appendChild(row.root);

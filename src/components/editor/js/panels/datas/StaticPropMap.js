@@ -176,6 +176,28 @@ export const StaticPointPropMap = {
         props: [],
         category: 'data',
     },
+    'multiVarStateImageValues': {// 多变量状态图片 - 每个条件行可绑定不同变量
+        hasSaveClear: true,
+        hasVirvar: false,
+        dpropKey: 'multiVarStateImageValues',
+        virvarId: null,
+        virvarIds: [],
+        name: '多变量状态',
+        remark: '多变量条件列表',
+        valType: 'image',
+        key: 'style:stateImage',
+        fixed: false,
+        consType: 5,
+        hasLabelCol: true,
+        labelKeyword: '状态',
+        valDisable: false,
+        logicMode: false,
+        cons: [
+            { virvarId: null, cot: 0, min: 0, max: null, val: null },
+        ],
+        props: [],
+        category: 'data',
+    },
     'stateTextValues': {// 状态值文字
         hasSaveClear: true,
         hasVirvar: true,
@@ -352,6 +374,7 @@ export const StaticPointPropMap = {
         commandContent: null,
         changePageId: null,
         outerLink: null,
+        confirmBeforeSend: false, // 下发前弹出确认框
     },
     'doubleClickEvent': { // 双击事件
         hasSaveClear: true,
@@ -377,6 +400,7 @@ export const StaticPointPropMap = {
         commandContent: null,
         changePageId: null,
         outerLink: null,
+        confirmBeforeSend: false, // 下发前弹出确认框
     },
     'globalScript': { // 全局脚本
         hasSaveClear: true,
@@ -446,6 +470,25 @@ export const StaticPointPropMap = {
         prefix: null,
         suffix: null,
         props: ['inputMode'],
+        category: 'data',
+    },
+    'formulaCalculatorValues': {
+        hasSaveClear: true,
+        hasVirvar: false,
+        dpropKey: 'formulaCalculatorValues',
+        virvarId: null,
+        name: '公式计算',
+        outputType: 0,
+        key: 'style:formulaResult',
+        consType: 4,
+        prefix: null,
+        suffix: null,
+        formula: '',
+        variables: [],
+        virvarIds: [],
+        precision: 2,
+        logicMode: false,
+        props: [],
         category: 'data',
     },
     'tableViewListValues': {
@@ -531,7 +574,7 @@ export const StaticPointPropMap = {
         consType: 4,
         prefix: null,
         suffix: null,
-        props: ['dataLabelHeader', 'dataTitle', 'dataTitleFontSize', 'dataTitleFontColor', 'dataTitleSpacing', 'dataControlHeader', 'dataValueFontSize', 'dataValueFontColor', 'dataValueSpacing'],
+        props: ['dataLabelHeader', 'dataTitle', 'dataTitleFontSize', 'dataTitleFontColor', 'dataTitleSpacing', 'dataTitleUnit', 'dataControlHeader', 'dataValueFontSize', 'dataValueFontColor', 'dataValueSpacing'],
         category: 'data',
     },
     // 数据详情面板 (dataDetailDisplay) 的弹窗绑定配置
@@ -625,10 +668,12 @@ export const StaticPointPropMap = {
             'trendStartTime',
             'trendEndTime',
             'trendSnList',
-            'trendRefreshInterval',
+            'trendShowLegend',
+            'trendInterpolationMode',
+            'trendShowDataZoom',
+            'trendEnablePlayback',
             'trendStyleHeader',
             'trendShowTitle',
-            'trendShowLegend',
             'trendShowTooltip',
             'trendShowArea',
             'trendBgColor',
@@ -657,6 +702,7 @@ export const StaticPointPropMap = {
             'pulseDelay',
             'pulseOutputType'
         ],
+        pulseConfirmEnabled: false,
         category: 'data',
     },
     'pulseControlStyleValues': { // 脉冲控制组件样式配置（显示在样式栏）
@@ -1035,6 +1081,20 @@ export const StaticStylePropMap = {
             unit: 'px',
         },
     },
+    /**
+     * 单位文字：显示在数值后面的单位字符串（如 m、℃、m³/h）
+     * 直接写入组件 style 属性 dataTitleUnit，Graph.getLabel 读取并追加渲染
+     */
+    'dataTitleUnit': {
+        name: '单位',
+        type: 'input',
+        key: 'dataTitleUnit',
+        defVal: '',
+        config: {
+            type: 'text',
+            placeholder: '如：m、℃、m³/h（留空不显示）',
+        },
+    },
     'dataControlHeader': {
         name: '显示控制',
         type: 'header',
@@ -1260,6 +1320,21 @@ export const StaticStylePropMap = {
         config: {
             trueLabel: '开启',
             falseLabel: '关闭'
+        },
+    },
+    'glowSpeed': {
+        name: '发光频率',
+        type: 'input',
+        key: 'glowSpeed',
+        config: {
+            type: 'number',
+            min: 0.1,
+            max: 10,
+            step: 0.1,
+            hideStep: false,
+            decimal: true,
+            required: false,
+            unit: '次/秒',
         },
     },
     'troughBubbles': {
@@ -1942,22 +2017,33 @@ export const StaticStylePropMap = {
             placeholder: '点击选择监控变量'
         },
     },
-    'trendRefreshInterval': {
-        name: '刷新间隔',
+    'trendInterpolationMode': {
+        name: '数据插值',
         type: 'select',
-        key: 'trendRefreshInterval',
-        defVal: '0',
+        key: 'trendInterpolationMode',
+        defVal: 'linear',
         config: {
             options: [
-                { key: '0', title: '不自动刷新' },
-                { key: '1', title: '1秒' },
-                { key: '5', title: '5秒' },
-                { key: '10', title: '10秒' },
-                { key: '30', title: '30秒' },
-                { key: '60', title: '1分钟' },
-                { key: '300', title: '5分钟' }
+                { key: 'linear', title: '折线(断线连接)' },
+                { key: 'step', title: '阶梯线(保持上一值)' },
+                { key: 'smooth', title: '曲线(平滑过渡)' },
+                { key: 'none', title: '不连线(中间断开)' }
             ]
         },
+    },
+    'trendShowDataZoom': {
+        name: '时间缩放',
+        type: 'switch',
+        key: 'trendShowDataZoom',
+        defVal: '0',
+        config: { trueLabel: '开启', falseLabel: '关闭' },
+    },
+    'trendEnablePlayback': {
+        name: '时间回放',
+        type: 'switch',
+        key: 'trendEnablePlayback',
+        defVal: '0',
+        config: { trueLabel: '开启', falseLabel: '关闭' },
     },
     'trendStyleHeader': {
         name: '外观设置',
@@ -2156,6 +2242,19 @@ export const StaticStylePropMap = {
         name: '填充透明度',
         type: 'input',
         key: 'fillOpacity',
+        defVal: '100',
+        config: {
+            type: 'number',
+            min: 0,
+            max: 100,
+            step: 1,
+            unit: '%',
+        },
+    },
+    'commonOpacity': {
+        name: '透明度',
+        type: 'input',
+        key: 'opacity',
         defVal: '100',
         config: {
             type: 'number',

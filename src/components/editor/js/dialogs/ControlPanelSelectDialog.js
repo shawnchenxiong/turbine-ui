@@ -10,9 +10,9 @@ import api from "../utils/api.js";
 function ControlPanelSelectDialog(editorUi, config = {}) {
     BaseDialog.call(this, editorUi);
     this.config = config;
-    this.allPanels = { local: [], remote: [] };
+    this.allPanels = { project: [], global: [] };
     this.displayList = [];
-    this.currentTab = 'remote';
+    this.currentTab = 'project';
     this.searchTerm = '';
     this.init();
     this.loadData();
@@ -32,8 +32,8 @@ ControlPanelSelectDialog.prototype.init = function () {
         <div style="padding: 15px; flex: 1; display: flex; flex-direction: column; background: #f0f2f5; overflow: hidden;">
             <!-- Tab Switcher -->
             <div style="display: flex; margin-bottom: 15px; background: #fff; border-radius: 4px; padding: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); flex-shrink: 0;">
-                <div class="tab-item" data-tab="local" style="flex: 1; text-align: center; padding: 8px; cursor: pointer; border-radius: 4px; transition: all 0.3s; font-weight: bold;">本地存储 [本]</div>
-                <div class="tab-item active" data-tab="remote" style="flex: 1; text-align: center; padding: 8px; cursor: pointer; border-radius: 4px; transition: all 0.3s;">后端存储 [后]</div>
+                <div class="tab-item active" data-tab="project" style="flex: 1; text-align: center; padding: 8px; cursor: pointer; border-radius: 4px; transition: all 0.3s; font-weight: bold;">本项目控制面板 [本]</div>
+                <div class="tab-item" data-tab="global" style="flex: 1; text-align: center; padding: 8px; cursor: pointer; border-radius: 4px; transition: all 0.3s;">全局控制面板 [全]</div>
             </div>
             
             <!-- Search Bar -->
@@ -154,27 +154,18 @@ ControlPanelSelectDialog.prototype.loadData = function () {
         scadaId = this.editorUi.GLOBAL_CONFIG.device.id || this.editorUi.GLOBAL_CONFIG.device.deviceId;
     }
 
-    const loadLocal = api.getControlPanelList().then(res => {
-        return res.data.code === 200 ? res.data.data.map(p => ({ ...p, source: 'local' })) : [];
-    });
-
-    // 修复：为了同时拉取全局(无scadaId)和本项目的面板，移除对 scadaId 的强依赖，并允许获取不传 scadaId 的全局数据
-    // 或者在后端支持的情况下，不传 scadaId 会返回全部（全局+个人）或者需要传特定参数。
-    // 这里我们先获取本项目的，再获取全局的。由于后端可能是用 mybatis-plus 动态拼接 SQL，如果不传 scadaId 并且没传 isGlobal，可能导致返回所有项目数据。
-    // 因此在前端处理返回数据时，严格按照 scadaId 匹配和空 scadaId (全局) 进行过滤。
-    
     let remotePromises = [];
     if (scadaId) {
         // 1. 获取本项目的控制面板
         remotePromises.push(api.getControlPanelListRemote({ pageNo: 1, pageSize: 1000, scadaId: scadaId }));
     }
-    // 2. 尝试获取全局的控制面板。这里传 scadaId 为空字符串或利用其他参数，具体取决于后端支持。
-    // 为了防止后端无条件返回所有项目，我们在收到数据后强制进行前端过滤。
+    // 2. 尝试获取全局的控制面板
     remotePromises.push(api.getControlPanelListRemote({ pageNo: 1, pageSize: 1000, scadaId: '' }));
 
-    const loadRemote = Promise.all(remotePromises.map(p => p.catch(e => null))).then(results => {
-        let allRemoteList = [];
-        let idSet = new Set(); // 用于去重
+    Promise.all(remotePromises.map(p => p.catch(e => null))).then(results => {
+        let projectList = [];
+        let globalList = [];
+        let idSet = new Set(); // 用于全局去重
         
         results.forEach(res => {
             let list = [];
@@ -188,23 +179,35 @@ ControlPanelSelectDialog.prototype.loadData = function () {
                 }
             }
             list.forEach(p => {
-                // 严格过滤逻辑：只允许本项目的面板，或者没有归属(scadaId 为空)的全局面板。
-                // 排除掉那些属于其他项目的面板 (p.scadaId 存在且不等于当前 scadaId)。
                 const isCurrentProject = p.scadaId === scadaId || p.scadaId === Number(scadaId);
                 const isGlobal = !p.scadaId || String(p.scadaId).trim() === '' || p.scadaId === 'null';
                 
-                if ((isCurrentProject || isGlobal) && !idSet.has(p.id)) {
-                    idSet.add(p.id);
-                    allRemoteList.push({ ...p, source: 'remote', id: String(p.id) });
+                // 简单正则判断: 检查是否为正则控制面板
+                const content = p.content || '';
+                const isRegex = content.includes('ctrlPanelType=regex') || 
+                                content.includes('ctrlPanelType="regex"') || 
+                                content.includes('ctrlPanelType=&quot;regex&quot;') || 
+                                /regexFunction=([^;"\s&>]+)/.test(content) || 
+                                /regexFunction="([^"]+)"/.test(content) || 
+                                /regexField=([^;"\s&>]+)/.test(content) || 
+                                /regexField="([^"]+)"/.test(content) || 
+                                /regexSn=([^;"\s&>]+)/.test(content) || 
+                                /regexSn="([^"]+)"/.test(content);
+
+                if (!idSet.has(p.id)) {
+                    if (isCurrentProject) {
+                        idSet.add(p.id);
+                        projectList.push({ ...p, source: 'project', id: String(p.id), isRegex: !!isRegex });
+                    } else if (isGlobal) {
+                        idSet.add(p.id);
+                        globalList.push({ ...p, source: 'global', id: String(p.id), isRegex: !!isRegex });
+                    }
                 }
             });
         });
-        return allRemoteList;
-    });
-
-    Promise.all([loadLocal, loadRemote]).then(results => {
-        this.allPanels.local = results[0];
-        this.allPanels.remote = results[1];
+        
+        this.allPanels.project = projectList;
+        this.allPanels.global = globalList;
         this.loadingPanel.style.display = 'none';
         this.updateDisplayList();
     });
@@ -231,7 +234,14 @@ ControlPanelSelectDialog.prototype.updateDisplayList = function () {
 
             const metaSpan = document.createElement('span');
             metaSpan.className = 'panel-meta';
-            metaSpan.innerText = panel.source === 'remote' ? '后端' : '本地';
+            metaSpan.innerText = panel.source === 'project' ? '项目' : '全局';
+
+            if (panel.isRegex) {
+                const regexTag = document.createElement('span');
+                regexTag.innerText = '[正则]';
+                regexTag.style.cssText = 'color: #ff4d4f; font-size: 12px; margin-left: 5px; font-weight: bold; border: 1px solid #ff4d4f; padding: 0 4px; border-radius: 2px;';
+                metaSpan.appendChild(regexTag);
+            }
 
             const tag = document.createElement('span');
             tag.className = 'select-tag';

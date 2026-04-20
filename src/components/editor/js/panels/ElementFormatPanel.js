@@ -5,7 +5,7 @@ import BaseFormatPanel from "./BaseFormatPanel";
 import ElementStylePanel from "./ElementStylePanel";
 import ElementTextPanel from "./ElementTextPanel";
 import ElementDataPanel from "./ElementDataPanel";
-import ElementRegexControlPanel from "./ElementRegexControlPanel";
+// [重构] regexSn 输入面板已移除 —— regexSn 改为运行时从触发组件的控件名称自动读取
 import ElementRegexComponentPanel from "./ElementRegexComponentPanel";
 
 // 安全提取样式属性，兼容对象和字符串格式
@@ -124,14 +124,13 @@ ElementFormatPanel.prototype.init = function () {
                     }
                 }
 
-                // 判断是否是正则规则控制面板背景
+                // [重构] 正则规则模板面板不再展示 regexSn 输入 tab
+                // regexSn 改为运行时从触发组件的控件名称自动读取
                 if (ctrlPanelType === 'regex') {
-                    this.tabs.push({ key: 'regexControl', title: '正则模板', panel: ElementRegexControlPanel });
-                }
-
-                // 只要图元被置入正则控制面板内，就一律显示正则字段配置（忽略图元类型）
-                if (isInsideRegexPanel) {
-                    this.tabs.push({ key: 'regexComponent', title: '正则字段', panel: ElementRegexComponentPanel });
+                    // 不再添加 regexControl tab
+                } else if (isInsideRegexPanel) {
+                    // 只要图元被置入正则控制面板内，就一律显示正则字段配置（忽略图元类型）
+                    this.tabs.push({ key: 'regexComponent', title: '正则功能', panel: ElementRegexComponentPanel });
                 }
             }
         } else {

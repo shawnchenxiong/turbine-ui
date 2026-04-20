@@ -106,19 +106,6 @@ Start.home = function (root, option) {
             spinner.stop();
             App.main(root, option, function (ui) {
                 ui.loadTemplate();
-
-                // 自动保存逻辑：解决新创建组态未保存时模板功能无法使用的问题 syzz
-                if (!option.chromeless) {
-                    // 编辑模式下，延迟执行保存以确保编辑器完全初始化
-                    setTimeout(() => {
-                        try {
-                            // 调用保存按钮的完整功能，包括上传文件和保存记录
-                            ui.actions.get('save').funct();
-                        } catch (error) {
-                            console.log('编辑器初始化完成后自动保存失败:', error);
-                        }
-                    }, 1000);
-                }
             });
         })
         .catch((e) => {

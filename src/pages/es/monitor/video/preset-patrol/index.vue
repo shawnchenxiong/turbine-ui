@@ -22,13 +22,15 @@
           @node-click="handleNodeClick"
         >
           <template #default="{ node, data }">
-            <span class="custom-tree-node">
+          <AutoTooltip :content="node.label" placement="top-start" effect="dark" :show-after="200" :enterable="false">
+            <span class="custom-tree-node" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; display: inline-block;">
               <span>{{ node.label }}</span>
               <span v-if="data.type === 'camera'" :class="['device-status', data.status]">
                 {{ data.status === 'online' ? '在线' : '离线' }}
               </span>
             </span>
-          </template>
+          </AutoTooltip>
+        </template>
         </el-tree>
       </div>
     </template>

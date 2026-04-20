@@ -73,7 +73,6 @@ export default {
     }
   },
   mounted() {
-    this.loadScadaStyles();
     Start.home(this.$refs.graphContainer, this.initOptions)
     if (this.initOptions.isShow != undefined && this.initOptions.isShow){
       this.observeDOMChanges();
@@ -99,50 +98,12 @@ export default {
 
     // 关闭WebSocket连接
     this.disconnectWebSocket();
-    this.removeScadaStyles();
   },
   methods: {
-    loadScadaStyles() {
-      const cssFiles = [
-        "/static/rcscada/common.css",
-        "/static/rcscada/grapheditor.css",
-        "/static/rcscada/mystyle.css",
-        "/static/rcscada/animation.css",
-        "/static/rcscada/datav.css",
-        "/static/rcscada/panel.css",
-        "/static/rcscada/colorpicker.css",
-        "/static/rcscada/codemirror.css",
-        "/static/rcscada/codetheme/monokai.css",
-        "/static/rcscada/spin.css",
-        "/static/rcscada/xgplayer.css",
-        "/static/rcscada/custom.css"
-      ];
-      this.styleLinks = cssFiles.map(file => {
-        let link = document.querySelector(`link[href="${file}"]`);
-        if (!link) {
-            link = document.createElement("link");
-            link.rel = "stylesheet";
-            link.href = file;
-            link.className = "rcscada-style-link";
-            document.head.appendChild(link);
-        }
-        return link;
-      });
-    },
-    removeScadaStyles() {
-      if (this.styleLinks) {
-        this.styleLinks.forEach(link => {
-          if (link && link.parentNode) {
-            link.parentNode.removeChild(link);
-          }
-        });
-      }
-    },
     // 连接WebSocket
      connectWebSocket() {
        // 获取租户ID
-       const urlParams = window.location.hash.split('?')[1] ? new URLSearchParams(window.location.hash.split('?')[1]) : new URLSearchParams();
-       this.tenantId = localStorage.getItem('TENANT_ID') || localStorage.getItem('tenantId') || localStorage.getItem('tenant_id') || urlParams.get('tenantId') || '0';
+       this.tenantId = localStorage.getItem('TENANT_ID');
        if (!this.tenantId) {
          console.error('未找到租户ID');
          return;

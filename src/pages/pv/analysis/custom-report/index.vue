@@ -188,7 +188,15 @@
             node-key="id"
             show-checkbox
             @check="handleObjectCheck"
-          />
+          >
+          <template #default="{ node, data }">
+            <AutoTooltip :content="node.label || data.name || data.label || data.regionName" placement="top-start" effect="dark" :show-after="200" :enterable="false">
+              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; display: inline-block;">
+                {{ node.label || data.name || data.label || data.regionName }}
+              </span>
+            </AutoTooltip>
+          </template>
+        </el-tree>
         </div>
 
         <!-- 中：已选对象 -->
@@ -221,7 +229,15 @@
             node-key="id"
             show-checkbox
             @check="handleIndicatorCheck"
-          />
+          >
+          <template #default="{ node, data }">
+            <AutoTooltip :content="node.label || data.name || data.label || data.regionName" placement="top-start" effect="dark" :show-after="200" :enterable="false">
+              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; display: inline-block;">
+                {{ node.label || data.name || data.label || data.regionName }}
+              </span>
+            </AutoTooltip>
+          </template>
+        </el-tree>
         </div>
       </div>
       
@@ -239,7 +255,15 @@
               node-key="id"
               show-checkbox
               @check="handleObjectCheck"
-            />
+            >
+          <template #default="{ node, data }">
+            <AutoTooltip :content="node.label || data.name || data.label || data.regionName" placement="top-start" effect="dark" :show-after="200" :enterable="false">
+              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; display: inline-block;">
+                {{ node.label || data.name || data.label || data.regionName }}
+              </span>
+            </AutoTooltip>
+          </template>
+        </el-tree>
           </el-tab-pane>
           
           <el-tab-pane name="selected">
@@ -271,7 +295,15 @@
               node-key="id"
               show-checkbox
               @check="handleIndicatorCheck"
-            />
+            >
+          <template #default="{ node, data }">
+            <AutoTooltip :content="node.label || data.name || data.label || data.regionName" placement="top-start" effect="dark" :show-after="200" :enterable="false">
+              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; display: inline-block;">
+                {{ node.label || data.name || data.label || data.regionName }}
+              </span>
+            </AutoTooltip>
+          </template>
+        </el-tree>
           </el-tab-pane>
         </el-tabs>
       </div>

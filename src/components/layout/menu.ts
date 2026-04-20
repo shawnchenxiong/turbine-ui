@@ -78,17 +78,7 @@ export const esMenuList = [
   {
     id: 'es-monitor',
     name: '工艺流程',
-    children: [
-      { id: 'es-process-pre-treatment', name: '预处理', path: '/es/monitor/pre-treatment' },
-      { id: 'es-process-stage1-aao', name: 'I段AAO', path: '/es/monitor/stage1-aao' },
-      { id: 'es-process-secondary-clarifier', name: '二沉池及出水', path: '/es/monitor/secondary-clarifier' },
-      { id: 'es-process-sludge-dewatering', name: '污泥脱水', path: '/es/monitor/sludge-dewatering' },
-      { id: 'es-process-high-eff-sedimentation', name: '高效沉淀池', path: '/es/monitor/high-eff-sedimentation' },
-      { id: 'es-process-denitrification-filter', name: '反硝化深床滤池', path: '/es/monitor/denitrification-filter' },
-      { id: 'es-process-dosing-system', name: '加药系统', path: '/es/monitor/dosing-system' },
-      { id: 'es-process-stage2-aao', name: 'II段AAO', path: '/es/monitor/stage2-aao' },
-      { id: 'es-process-blower-room', name: '鼓风机房', path: '/es/monitor/blower-room' },
-    ],
+    children: [], // 前半段演示前端已移除，仅保留实时由后端加载的工艺段
   },
   {
     id: 'es-analysis',

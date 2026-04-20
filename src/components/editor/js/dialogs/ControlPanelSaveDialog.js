@@ -1,7 +1,7 @@
 /* eslint-disable */
 import { mxUtils, mxResources } from '../../core/mxgraph';
 
-export default function ControlPanelSaveDialog(ui, defaultName, title, fn, isUpdate) {
+export default function ControlPanelSaveDialog(ui, defaultName, title, fn, isUpdate, panelSource) {
     var div = document.createElement('div');
     // div.style.padding = '10px';  // Optional padding
 
@@ -46,24 +46,39 @@ export default function ControlPanelSaveDialog(ui, defaultName, title, fn, isUpd
     td.style.display = 'flex';           // Use flex for alignment
     td.style.alignItems = 'center';
 
-    var localRadio = document.createElement('input');
-    localRadio.setAttribute('type', 'radio');
-    localRadio.setAttribute('name', 'storageType');
-    localRadio.setAttribute('value', 'project');
-    localRadio.setAttribute('id', 'cp_save_project');
-    localRadio.checked = true; // 默认保存到本项目
-
-    var localLabel = document.createElement('label');
-    localLabel.setAttribute('for', 'cp_save_project');
-    mxUtils.write(localLabel, '本项目');
-    localLabel.style.marginRight = '15px';
-    localLabel.style.marginLeft = '5px';
+    var lastStorageType = localStorage.getItem('rc_cp_storage_type');
 
     var remoteRadio = document.createElement('input');
     remoteRadio.setAttribute('type', 'radio');
     remoteRadio.setAttribute('name', 'storageType');
     remoteRadio.setAttribute('value', 'global');
     remoteRadio.setAttribute('id', 'cp_save_global');
+
+    var localRadio = document.createElement('input');
+    localRadio.setAttribute('type', 'radio');
+    localRadio.setAttribute('name', 'storageType');
+    localRadio.setAttribute('value', 'project');
+    localRadio.setAttribute('id', 'cp_save_project');
+
+    // 优先使用传递进来的 panelSource，如果是旧版的 'remote' 或 'local' 则映射
+    var currentSource = panelSource;
+    if (currentSource === 'remote') currentSource = 'global';
+    if (currentSource === 'local') currentSource = 'project';
+    
+    // 如果没有现有的 source，则回退到 localStorage 记忆
+    var targetSource = currentSource || lastStorageType;
+
+    if (targetSource === 'global') {
+        remoteRadio.checked = true;
+    } else {
+        localRadio.checked = true; // 默认保存到本项目
+    }
+
+    var localLabel = document.createElement('label');
+    localLabel.setAttribute('for', 'cp_save_project');
+    mxUtils.write(localLabel, '本项目');
+    localLabel.style.marginRight = '15px';
+    localLabel.style.marginLeft = '5px';
 
     var remoteLabel = document.createElement('label');
     remoteLabel.setAttribute('for', 'cp_save_global');
@@ -91,6 +106,7 @@ export default function ControlPanelSaveDialog(ui, defaultName, title, fn, isUpd
             name = defaultName || '';
         }
         var type = localRadio.checked ? 'project' : 'global';
+        localStorage.setItem('rc_cp_storage_type', type);
 
         // Hide dialog first
         ui.hideDialog();
@@ -108,6 +124,7 @@ export default function ControlPanelSaveDialog(ui, defaultName, title, fn, isUpd
                 name = defaultName || '';
             }
             var type = localRadio.checked ? 'project' : 'global';
+            localStorage.setItem('rc_cp_storage_type', type);
             ui.hideDialog();
             fn(name, type, 'saveAs');
         });

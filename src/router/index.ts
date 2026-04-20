@@ -47,6 +47,15 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/map',
+    name: 'SimCityMap',
+    component: () => import('@/pages/map/index.vue'),
+    meta: {
+      title: '三维地图',
+      requiresAuth: false,
+    },
+  },
+  {
     path: '/:pathMatch(.*)*',
     redirect: '/404',
   },
@@ -68,7 +77,7 @@ router.beforeEach((to, _from, next) => {
   const requiresAuth = to.meta.requiresAuth !== false
 
   // 白名单：不需要登录的页面
-  const whiteList = ['/login', '/404', '/scada/editor', '/scada/preview']
+  const whiteList = ['/login', '/404', '/scada/editor', '/scada/preview', '/map']
 
   if (whiteList.includes(to.path)) {
     // 白名单页面，直接通过

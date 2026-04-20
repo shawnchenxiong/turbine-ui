@@ -77,6 +77,7 @@ Toolbar.prototype.init = function () {
 	toolbarRight.className = 'toolbar-right';
 	this.container.appendChild(toolbarRight);
 	this.addItem('geSprite-point-set', 'pointSet', toolbarRight, true, true);
+	this.addItem('geSprite-regex-bind', 'regexBind', toolbarRight, false, true);
 	this.addItem('geSprite-save', 'saveContent', toolbarRight, false, true);
 	if (this.editorUi.GLOBAL_CONFIG.deviceId) {
 		this.addItem('geSprite-preview', 'preview', toolbarRight, false, true);

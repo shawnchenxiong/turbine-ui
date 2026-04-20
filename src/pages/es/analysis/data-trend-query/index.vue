@@ -24,7 +24,7 @@
           @check="handleTreeCheck"
           highlight-current
           :expand-on-click-node="true"
-          style="background: transparent; color: #fff; flex: 1; overflow-y: auto; margin-bottom: 10px;"
+          style="background: transparent; color: #fff; flex: 1; overflow: auto; margin-bottom: 10px;"
         >
           <template #default="{ data }">
             <span class="tree-node-label">

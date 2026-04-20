@@ -117,6 +117,12 @@ DataDetailPanelDialog.prototype._sendCommand = function (pointKey, value) {
 DataDetailPanelDialog.prototype.show = function () {
     var self = this;
 
+    // 防止连续点击导致弹出多个面板，要求只有第一个点击生效
+    if (document.getElementById('ddp-overlay-singleton')) {
+        // 如果页面上已经存在弹窗，则直接 return，不执行后续的创建逻辑
+        return;
+    }
+
     // ① 读取组件样式属性
     var style = this.graph.getCellStyle(this.cell);
     var cellValue = this.graph.getModel().getValue(this.cell);
@@ -161,7 +167,7 @@ DataDetailPanelDialog.prototype.show = function () {
         'display:flex;align-items:center;justify-content:center;',
         'backdrop-filter:blur(2px);'
     ].join('');
-    overlay.id = 'ddp-overlay-' + Date.now();
+    overlay.id = 'ddp-overlay-singleton'; // 固定的单例 ID
 
     // ④ 创建面板主体
     var panel = document.createElement('div');
@@ -370,6 +376,78 @@ DataDetailPanelDialog.prototype.show = function () {
         paramSection.appendChild(rowDiv);
     });
 
+    // 异步获取接口告警规则数据，并绑定到输入框
+    if (cfg.virvarId) {
+        var alarmInputs = paramSection.querySelectorAll('.ddp-alarm-input');
+        
+        // 尝试将 virvarId 转换为后端的点位 ID (monitorId)
+        var targetMonitorId = cfg.virvarId;
+        var pointKey = self._getPointKey(cfg.virvarId);
+        if (pointKey && self.app.getPointMetadata) {
+            var metadata = self.app.getPointMetadata(pointKey);
+            if (metadata && metadata.pointId) {
+                targetMonitorId = metadata.pointId;
+            }
+        }
+        
+        // 添加分页参数，防止后端因为缺少分页参数而返回空数组 (data: [])
+        api.getWarnList({ monitorId: targetMonitorId, pageNo: 1, pageSize: 1000, page: 1 }).then(function (res) {
+            console.log('[DataDetailPanel] getWarnList 返回数据 (查询 monitorId=' + targetMonitorId + '):', res);
+            var records = [];
+            if (res && res.result && res.result.records) {
+                records = res.result.records;
+            } else if (res && res.data && Array.isArray(res.data)) {
+                records = res.data;
+            } else if (res && res.data && res.data.records) {
+                records = res.data.records;
+            } else if (Array.isArray(res)) {
+                records = res;
+            } else if (res && res.result && Array.isArray(res.result)) {
+                records = res.result;
+            } else if (res && res.data && typeof res.data === 'object') {
+                records = [res.data];
+            } else if (res && res.result && typeof res.result === 'object') {
+                records = [res.result];
+            } else if (res && typeof res === 'object' && res.level !== undefined) {
+                records = [res];
+            }
+            
+            if (records.length > 0) {
+                // 兜底过滤：确保只处理当前 monitorId 的告警规则（防止后端未做过滤返回全部数据）
+                var matchedRecords = records.filter(function (r) {
+                    // 后端可能返回 monitorId: 0 这种特殊全局规则，如果遇到这种脏数据，我们也要严格将其剔除。
+                    return r.monitorId !== 0 && (!r.monitorId || String(r.monitorId) === String(targetMonitorId));
+                });
+
+                if (matchedRecords.length === 0) {
+                    console.warn('[DataDetailPanel] 接口返回了数据，但没有匹配当前 monitorId:', targetMonitorId, '的告警规则', records);
+                }
+
+                matchedRecords.forEach(function (rule) {
+                    var level = rule.level;
+                    var val = rule.numerical;
+                    if (val !== undefined && val !== null) {
+                        var inputIndex = -1;
+                        if (level == 3 || String(level) === '3') inputIndex = 0; // 高高报警
+                        else if (level == 2 || String(level) === '2') inputIndex = 1; // 高报警
+                        else if (level == 1 || String(level) === '1') inputIndex = 2; // 低报警
+                        else if (level == 0 || String(level) === '0') inputIndex = 3; // 低低报警
+                        
+                        if (inputIndex !== -1 && alarmInputs[inputIndex]) {
+                            // 强制使用接口返回的真实告警阈值，忽略本地可能绑定的其他变量
+                            alarmInputs[inputIndex].value = val;
+                            // 标记此输入框的数据来源于 API
+                            alarmInputs[inputIndex].dataset.apiValue = 'true';
+                            console.log('[DataDetailPanel] 成功渲染告警阈值, 级别(level)=' + level + ', 值=' + val);
+                        }
+                    }
+                });
+            }
+        }).catch(function (e) {
+            console.error('[DataDetailPanel] 获取点位告警规则失败', e);
+        });
+    }
+
     // ⑪ 提示文字
     var tipBar = document.createElement('div');
     tipBar.style.cssText = [
@@ -440,9 +518,17 @@ DataDetailPanelDialog.prototype.show = function () {
         // 刷新报警值（只刷只读框，可写框不覆盖用户输入）
         var inputs = paramSection.querySelectorAll('.ddp-alarm-input[readonly]');
         var readonlyRows = alarmRows.filter(function (r){ return !r.writable; });
-        inputs.forEach(function (inp, idx) {
-            if (readonlyRows[idx]) {
-                inp.value = self._getVirvarValue(readonlyRows[idx].virvarId);
+        Array.prototype.forEach.call(inputs, function (inp, idx) {
+            // 如果此输入框已经加载了真实的 API 告警阈值，则不再用本地绑定的虚拟变量实时值去覆盖
+            if (inp.dataset.apiValue === 'true') {
+                return;
+            }
+            if (readonlyRows[idx] && readonlyRows[idx].virvarId) {
+                var alarmVal = self._getVirvarValue(readonlyRows[idx].virvarId);
+                // 只有在真的获取到值的情况下才覆盖，避免将接口拉取的阈值覆盖为 '--'
+                if (alarmVal !== '--') {
+                    inp.value = alarmVal;
+                }
             }
         });
     });

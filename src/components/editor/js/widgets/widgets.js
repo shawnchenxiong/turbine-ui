@@ -1,6 +1,7 @@
 /* eslint-disable */
 
 import { mxEvent, mxUtils } from '../../core/mxgraph';
+import api from "../utils/api.js";
 import ColorPickerUI from "../utils/colorpicker.min";
 import CodeMirror from "../plugins/code/lib/codemirror";
 import javascript from "../plugins/code/mod/javascript/javascript";
@@ -513,10 +514,10 @@ InputCell.prototype.init = function () {
             // 整数验证：允许空字符串、单个0、或者非0开头的数字
             if (this.config.min < 0) {
                 // 允许负数：空、负号、0、正整数、负整数
-                regex = /^$|^-$|^0$|^-?[1-9]d*$/;
+                regex = /^$|^-$|^0$|^-?[1-9]\d*$/;
             } else {
                 // 只允许非负整数：空、0、或非0开头的正整数
-                regex = /^$|^0$|^[1-9]d*$/;
+                regex = /^$|^0$|^[1-9]\d*$/;
             }
         } else {
             let a = this.config.accuracy;
@@ -1121,7 +1122,7 @@ RCTransferBoxCell.prototype.renderLeftList = function () {
         let li = this.createTag('li', 'itemLi');
         li.setAttribute('data-itemkey', item.key);
         li.innerHTML = `<div class="rcui-unselect rcui-form-checkbox" lay-skin="primary" style="padding-left: 0px;">
-                        <div>${item.title}</div>
+                        <div title="${item.title}">${item.title}</div>
                     </div>`;
         this.leftListPanel.appendChild(li);
     });
@@ -1175,7 +1176,7 @@ RCTransferBoxCell.prototype.renderRightList = function (search) {
         let li = this.createTag('li', 'itemLi');
         li.setAttribute('data-itemkey', item.key);
         li.innerHTML = `<div class="rcui-unselect rcui-form-checkbox" lay-skin="primary" style="padding-left: 0px;">
-                        <div>${item.title}</div>
+                        <div title="${item.title}">${item.title}</div>
                     </div>`;
         this.rightListPanel.appendChild(li);
     });
@@ -1395,11 +1396,21 @@ function ChooseVirvarCell(editorUi, config = {}, getValueFn, setValueFn) {
 mxUtils.extend(ChooseVirvarCell, BaseWidget);
 
 ChooseVirvarCell.prototype.init = function () {
+    // [重构] 检测是否在正则模板内部
     let inRegexTemplate = false;
-    let templateRegexSn = '';
+    // 获取当前组件已配置的 regexFunction（用于自动填入正则功能输入框）
+    let currentRegexFunction = '';
     const graph = this.editorUi.editor.graph;
     const cell = graph.getSelectionCell();
     if (cell) {
+        // 读取当前组件的 regexFunction（来自"正则功能"tab 的配置）
+        let cellStyleStr = graph.getModel().getStyle(cell);
+        let currentCellStyle = mxUtils.getCellStyleWithStr(cellStyleStr);
+        currentRegexFunction = mxUtils.getValue(currentCellStyle, 'regexFunction', '');
+        if (!currentRegexFunction) {
+            currentRegexFunction = mxUtils.getValue(currentCellStyle, 'regexField', '');
+        }
+
         let parent = cell;
         while (parent && !graph.getModel().isRoot(parent)) {
             let styleStr = graph.getModel().getStyle(parent);
@@ -1407,7 +1418,6 @@ ChooseVirvarCell.prototype.init = function () {
             let type = mxUtils.getValue(cellStyle, 'ctrlPanelType', '');
             if (type === 'regex') {
                 inRegexTemplate = true;
-                templateRegexSn = mxUtils.getValue(cellStyle, 'regexSn', '');
                 break;
             }
             parent = graph.getModel().getParent(parent);
@@ -1422,6 +1432,9 @@ ChooseVirvarCell.prototype.init = function () {
     rowBlockDiv.style.gap = '8px';
     rowBlockDiv.style.justifyContent = 'center';
 
+    // ========================================================
+    // UI 布局：保留手动/正则切换，正则模板内简化 SN 行和匹配按钮
+    // ========================================================
     rowBlockDiv.innerHTML = `
     <style>
         .rcui-switch-mode { position: relative; display: inline-block; width: 32px; height: 16px; margin: 0 6px; vertical-align: middle; }
@@ -1446,7 +1459,10 @@ ChooseVirvarCell.prototype.init = function () {
         </div>
         
         <div class="rcui-regex-mode-row1" style="display: none; flex: 1; min-width: 0;">
-            ${!inRegexTemplate ? `<input class="rcui-input regex-sn-input" type="text" placeholder="请输入正则SN" style="width:100%;box-sizing:border-box;" />` : `<div style="font-size:12px;color:#999;border:1px solid #eee;padding:4px 8px;border-radius:2px;background:#f9f9f9;line-height:normal;width:100%;box-sizing:border-box;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="模板SN: ${templateRegexSn || '-'}">模板SN: ${templateRegexSn || '-'}</div>`}
+            ${inRegexTemplate
+                ? `<div style="font-size:12px;color:#52c41a;border:1px solid #b7eb8f;padding:4px 8px;border-radius:2px;background:#f6ffed;line-height:normal;width:100%;box-sizing:border-box;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="SN 在运行时自动从触发组件的控件名称读取">SN: 运行时自动读取控件名称</div>`
+                : `<div style="font-size:12px;color:#1890ff;border:1px solid #91d5ff;padding:4px 8px;border-radius:2px;background:#e6f7ff;line-height:normal;width:100%;box-sizing:border-box;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">正则SN：${cell ? (mxUtils.getValue(graph.getCellStyle(cell), 'title', '') || cell.value || '（未设置控件名称）') : '（未设置控件名称）'}</div>`
+            }
         </div>
 
         <div class="rcui-mode-switch-wrap" style="flex-shrink: 0;">
@@ -1460,26 +1476,32 @@ ChooseVirvarCell.prototype.init = function () {
     </div>
     
     <div class="rcui-regex-mode-row2" style="display: none; width: 100%;">
-        <input class="rcui-input regex-func-input" type="text" placeholder="请输入正则功能" style="width:100%;box-sizing:border-box;" />
+        <input class="rcui-input regex-func-input" type="text" placeholder="请输入正则功能（留空则使用正则功能tab的配置）" style="width:100%;box-sizing:border-box;" />
     </div>
     
-    <div class="rcui-regex-mode-row3" style="display: none; width: 100%;">
-        <button class="rcui-btn rcui-btn-primary match-btn" style="height: 32px; line-height: 32px; padding: 0 12px; cursor: pointer; z-index: 20; position: relative; width: 100%; box-sizing: border-box;">匹配点位</button>
+    ${!inRegexTemplate ? `<div class="rcui-regex-mode-row3" style="display: none; width: 100%;">
+        <div style="font-size:11px;color:#fa8c16;padding:4px 0;">请使用右上角"正则绑定"按钮进行统一匹配</div>
+    </div>` : ''}
+    <div class="rcui-regex-bound-info" style="display: none; width: 100%;">
+        <div class="regex-bound-text" style="font-size:11px;padding:4px 8px;border-radius:2px;line-height:1.4;word-break:break-all;"></div>
     </div>`;
 
     setTimeout(() => {
-        if (rowBlockDiv.parentElement) {
-            rowBlockDiv.parentElement.style.height = 'auto';
-            rowBlockDiv.parentElement.style.minHeight = '36px';
-            rowBlockDiv.parentElement.style.alignItems = 'flex-start';
-            rowBlockDiv.parentElement.style.paddingTop = '6px';
-            rowBlockDiv.parentElement.style.paddingBottom = '6px';
-            rowBlockDiv.parentElement.style.overflow = 'visible';
-        }
-        if (rowBlockDiv.parentElement && rowBlockDiv.parentElement.parentElement) {
-            rowBlockDiv.parentElement.parentElement.style.height = 'auto';
-            rowBlockDiv.parentElement.parentElement.style.minHeight = '40px';
-            rowBlockDiv.parentElement.parentElement.style.overflow = 'visible';
+        // 只在标准面板行（rcui-line-row）内调整父级布局，不影响自定义容器（如多变量卡片）
+        var p = rowBlockDiv.parentElement;
+        if (p && p.classList && p.classList.contains('rcui-line-row')) {
+            p.style.height = 'auto';
+            p.style.minHeight = '36px';
+            p.style.alignItems = 'flex-start';
+            p.style.paddingTop = '6px';
+            p.style.paddingBottom = '6px';
+            p.style.overflow = 'visible';
+            var pp = p.parentElement;
+            if (pp) {
+                pp.style.height = 'auto';
+                pp.style.minHeight = '40px';
+                pp.style.overflow = 'visible';
+            }
         }
     }, 0);
 
@@ -1489,29 +1511,97 @@ ChooseVirvarCell.prototype.init = function () {
     const normalModeDiv = rowBlockDiv.querySelector('.rcui-normal-mode');
     const regexModeRow1 = rowBlockDiv.querySelector('.rcui-regex-mode-row1');
     const regexModeRow2 = rowBlockDiv.querySelector('.rcui-regex-mode-row2');
-    const regexModeRow3 = rowBlockDiv.querySelector('.rcui-regex-mode-row3');
-    
+    const regexModeRow3 = rowBlockDiv.querySelector('.rcui-regex-mode-row3'); // 正则模板内为 null
+    const regexBoundInfo = rowBlockDiv.querySelector('.rcui-regex-bound-info');
+    const regexBoundText = rowBlockDiv.querySelector('.regex-bound-text');
+
+    // 更新绑定点位显示
+    const updateBoundInfo = () => {
+        if (!regexBoundInfo || !regexBoundText) return;
+        let currentVal = this.getValueFn();
+        const vList = this.editorUi.GLOBAL_CONFIG.device.virvarJson;
+        let vArr = [];
+        try { vArr = vList && vList.length > 0 ? JSON.parse(vList) : []; } catch(e) {}
+        if (currentVal) {
+            let found = vArr.find(v => v.id == currentVal);
+            if (found) {
+                let pointKey = (found.points && found.points.length > 0) ? found.points[0] : '';
+                regexBoundText.innerHTML = '<span style="color:#52c41a;">已绑定：</span>' +
+                    '<span style="color:#333;font-weight:bold;">' + (found.name || found.id) + '</span>' +
+                    (pointKey ? '<span style="color:#999;margin-left:6px;">(' + pointKey + ')</span>' : '');
+                regexBoundText.style.background = '#f6ffed';
+                regexBoundText.style.border = '1px solid #b7eb8f';
+                regexBoundText.style.color = '#333';
+                regexBoundInfo.style.display = 'block';
+            } else {
+                regexBoundText.innerHTML = '<span style="color:#fa8c16;">已绑定但变量信息丢失 (ID: ' + currentVal + ')</span>';
+                regexBoundText.style.background = '#fff7e6';
+                regexBoundText.style.border = '1px solid #ffd591';
+                regexBoundInfo.style.display = 'block';
+            }
+        } else {
+            regexBoundText.innerHTML = '<span style="color:#999;">尚未绑定点位，请使用右上角"正则绑定"按钮</span>';
+            regexBoundText.style.background = '#f5f5f5';
+            regexBoundText.style.border = '1px solid #d9d9d9';
+            regexBoundInfo.style.display = 'block';
+        }
+    };
+
     const toggleMode = (isRegex) => {
         modeCheckbox.checked = isRegex;
         if (isRegex) {
             normalModeDiv.style.display = 'none';
             regexModeRow1.style.display = 'block';
             regexModeRow2.style.display = 'block';
-            regexModeRow3.style.display = 'block';
+            if (regexModeRow3) regexModeRow3.style.display = 'block';
+            updateBoundInfo();
             labelRegex.style.color = '#1890ff';
             labelNormal.style.color = '#666';
         } else {
             normalModeDiv.style.display = 'block';
             regexModeRow1.style.display = 'none';
             regexModeRow2.style.display = 'none';
-            regexModeRow3.style.display = 'none';
+            if (regexModeRow3) regexModeRow3.style.display = 'none';
+            if (regexBoundInfo) regexBoundInfo.style.display = 'none';
             labelNormal.style.color = '#1890ff';
             labelRegex.style.color = '#666';
+            // 切回手动模式时，清除 regexFunction，避免下次初始化时自动切回正则模式
+            if (regexFuncInput) {
+                regexFuncInput.value = '';
+            }
+            if (this.setValueFn) {
+                this.setValueFn(null, null, '');
+            }
         }
     };
 
-    // Initialize mode color
-    toggleMode(false);
+    const regexFuncInput = rowBlockDiv.querySelector('.regex-func-input');
+
+    // [重构] 在正则模板内时，优先读取已独立配置的 regexFunction
+    // 若未独立配置，则自动填入"正则功能"tab 的值作为默认值
+    let savedRegexFunc = typeof this.config.getPropRegexFunction === 'function' ? this.config.getPropRegexFunction() : '';
+    if (inRegexTemplate && regexFuncInput) {
+        if (savedRegexFunc) {
+            regexFuncInput.value = savedRegexFunc;
+        } else if (currentRegexFunction) {
+            regexFuncInput.value = currentRegexFunction;
+        }
+        regexFuncInput.placeholder = '当前使用正则功能tab的值，可单独覆盖';
+        
+        // 监听输入并保存独立配置
+        regexFuncInput.addEventListener('change', (e) => {
+            const val = e.target.value.trim();
+            this.setValueFn(null, null, val);
+        });
+    }
+
+    // 初始化模式：如果有正则功能配置（组件级或属性级），保持正则模式
+    var hasRegexConfig = savedRegexFunc || currentRegexFunction;
+    if (hasRegexConfig) {
+        toggleMode(true);
+    } else {
+        toggleMode(false);
+    }
 
     modeCheckbox.addEventListener('change', (e) => {
         toggleMode(e.target.checked);
@@ -1519,67 +1609,17 @@ ChooseVirvarCell.prototype.init = function () {
     labelNormal.addEventListener('click', () => toggleMode(false));
     labelRegex.addEventListener('click', () => toggleMode(true));
 
-    const regexSnInput = rowBlockDiv.querySelector('.regex-sn-input');
-    const regexFuncInput = rowBlockDiv.querySelector('.regex-func-input');
-    const matchBtn = rowBlockDiv.querySelector('.match-btn');
-
-    if (matchBtn) {
-        matchBtn.addEventListener('click', async (e) => {
-            e.preventDefault();
-            const sn = inRegexTemplate ? templateRegexSn : (regexSnInput ? regexSnInput.value.trim() : '');
-            const func = regexFuncInput ? regexFuncInput.value.trim() : '';
-            if (!sn && !inRegexTemplate) {
-                mxUtils.alert('请输入正则SN');
-                return;
-            }
-            if (!func) {
-                mxUtils.alert('请输入正则功能');
-                return;
-            }
-
-            matchBtn.innerText = '匹配中...';
-            matchBtn.disabled = true;
-            try {
-                await this.loadPointAddresses();
-                const cache = this.editorUi['__chooseVirvarAddressCache'];
-                let matchedPoint = null;
-                let matchedVirvar = null;
-                if (cache && cache.pointCacheMap) {
-                    for (let i = 0; i < this.virvarList.length; i++) {
-                        const v = this.virvarList[i];
-                        if (!v.pointId) continue;
-                        const p = cache.pointCacheMap[v.pointId];
-                        if (p) {
-                            const pSn = p.regexSn || p.regex_sn || '';
-                            const pFunc = p.regexFunction || p.regex_function || '';
-                            let isMatch = false;
-                            if (pSn === sn && pFunc === func) {
-                                isMatch = true;
-                            } else if (p.remark === `${sn}_${func}`) {
-                                isMatch = true;
-                            }
-                            if (isMatch) {
-                                matchedPoint = p;
-                                matchedVirvar = v;
-                                break;
-                            }
-                        }
-                    }
-                }
-                if (matchedPoint && matchedVirvar) {
-                    this.showPointDetailDialog(matchedVirvar, matchedPoint, () => {
-                        this.selectVirvar(matchedVirvar);
-                        toggleMode(false);
-                    });
-                } else {
-                    mxUtils.alert('未找到匹配的点位，请检查正则规则是否正确或点位是否已同步为虚拟变量');
-                }
-            } catch (err) {
-                console.error(err);
-                mxUtils.alert('匹配出错');
-            } finally {
-                matchBtn.innerText = '匹配点位';
-                matchBtn.disabled = false;
+    // 正则功能输入保存（非正则模板时也需要）
+    if (!inRegexTemplate && regexFuncInput) {
+        if (savedRegexFunc) {
+            regexFuncInput.value = savedRegexFunc;
+        } else if (currentRegexFunction) {
+            regexFuncInput.value = currentRegexFunction;
+        }
+        regexFuncInput.addEventListener('change', (e) => {
+            const val = e.target.value.trim();
+            if (this.setValueFn) {
+                this.setValueFn(null, null, val);
             }
         });
     }
@@ -1595,13 +1635,18 @@ ChooseVirvarCell.prototype.init = function () {
     
     if (value) {
         let find = this.virvarList.find(item => item.id == value);
-        if (find) this.rowInput.value = find.name;
+        if (find) {
+            this.rowInput.value = find.name;
+            this.rowInput.title = find.name;
+        }
     }
     
     const clickListener = mxUtils.bind(this, function (evt) {
         if (this.disable) return;
+        let value = this.getValueFn();
         this.editorUi.showChooseVirvarDialog({
             title: '选择虚拟变量',
+            currentValue: value,
             sureFn: mxUtils.bind(this, function (evt, dialog, virvar) {
                 this.selectVirvar(virvar);
             }),
@@ -1617,6 +1662,8 @@ ChooseVirvarCell.prototype.init = function () {
 
 ChooseVirvarCell.prototype.setDisable = function (disable) {
     this.disable = disable;
+    // [重构] 正则模板模式下 rowInput 为 null，需要安全检查
+    if (!this.rowInput) return;
     if (this.disable) {
         this.rowInput.setAttribute('disabled', 'disabled');
     } else {
@@ -1629,6 +1676,7 @@ ChooseVirvarCell.prototype.selectVirvar = function (virvar, evt) {
     this.selectedVirvar = virvar;
     this.setValueFn(virvar.id, virvar);
     this.rowInput.value = virvar.name;
+    this.rowInput.title = virvar.name;
     if (evt) {
         mxEvent.consume(evt);
     }
@@ -1685,9 +1733,11 @@ ChooseVirvarCell.prototype.loadPointAddresses = async function () {
         }
         if (this.selectedVirvar) {
             this.rowInput.value = this.selectedVirvar.name;
+            this.rowInput.title = this.selectedVirvar.name;
         }
         this.loadPointAddressesPromise = null;
     })();
+
     return this.loadPointAddressesPromise;
 };
 

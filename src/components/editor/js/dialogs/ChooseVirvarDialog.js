@@ -151,7 +151,7 @@ ChooseVirvarDialog.prototype.init = function () {
         }
     }));
 
-    mxEvent.addListener(this.container.querySelector('div.queryBtn'), 'click', mxUtils.bind(this, function (evt) {
+    let doQuery = mxUtils.bind(this, function () {
         mxUtils.alert("正在查询，请稍等~");
         // 使用内存过滤代替 DOM 操作
         this.displayList = this.virvarList.filter(item => {
@@ -181,6 +181,10 @@ ChooseVirvarDialog.prototype.init = function () {
         // 重新渲染列表
         this.loadVirvarListHtml(false);
         console.log('过滤完成，共找到 ' + this.displayList.length + ' 条数据');
+    });
+
+    mxEvent.addListener(this.container.querySelector('div.queryBtn'), 'click', mxUtils.bind(this, function (evt) {
+        doQuery();
     }));
 
     // mxEvent.addListener(this.cleanIcon, 'click', mxUtils.bind(this, function (evt) {
@@ -191,6 +195,12 @@ ChooseVirvarDialog.prototype.init = function () {
     mxEvent.addListener(leftSearchInput, 'input', mxUtils.bind(this, function (evt) {
         this.inputValue = evt.target.value;
     }));
+
+    mxEvent.addListener(leftSearchInput, 'keyup', mxUtils.bind(this, function (evt) {
+        if (evt.keyCode === 13) {
+            doQuery();
+        }
+    }));
 }
 
 ChooseVirvarDialog.prototype.loadVirvarListHtml = function (isAppend) {
@@ -200,6 +210,14 @@ ChooseVirvarDialog.prototype.loadVirvarListHtml = function (isAppend) {
     if (!isAppend) {
         virvarListPanel.innerHTML = '';
         this.currentRenderCount = 0;
+
+        // 【新增自动寻址】如果存在已绑定的变量，提前扩大渲染批次确保该元素能够被一次性渲染出来
+        if (this.config.currentValue && this.displayList.length > 0 && this.renderBatchSize === 50) {
+            let idx = this.displayList.findIndex(v => v.id === this.config.currentValue);
+            if (idx >= 50) {
+                this.renderBatchSize = (Math.floor(idx / 50) + 1) * 50;
+            }
+        }
     }
 
     // 如果没有数据
@@ -217,15 +235,23 @@ ChooseVirvarDialog.prototype.loadVirvarListHtml = function (isAppend) {
 
     for (let i = start; i < end; i++) {
         const virvar = this.displayList[i];
+        const isSelected = this.config.currentValue && virvar.id === this.config.currentValue;
 
         const itemDiv = document.createElement('div');
         itemDiv.className = 'rcui-line-row';
-        itemDiv.style.cssText = 'padding: 0px 16px;box-sizing: border-box;margin-bottom:1px;background:#FFF;display:flex;align-items:center;height:40px;';
+        // 【新增框选样式】选中的变量赋予明显的高亮背景和浅蓝色边框
+        if (isSelected) {
+            itemDiv.style.cssText = 'padding: 0px 16px;box-sizing: border-box;margin-bottom:1px;background:#e6f7ff;display:flex;align-items:center;height:40px;border: 1px solid #91d5ff;';
+        } else {
+            itemDiv.style.cssText = 'padding: 0px 16px;box-sizing: border-box;margin-bottom:1px;background:#FFF;display:flex;align-items:center;height:40px;';
+        }
         itemDiv.setAttribute('data-id', virvar.id);
 
         const nameSpan = document.createElement('span');
         nameSpan.textContent = virvar.name;
+        nameSpan.title = virvar.name; // <--- add tooltip
         nameSpan.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+        if (isSelected) nameSpan.style.fontWeight = 'bold'; // 加粗突出展示
 
         const addressSpan = document.createElement('span');
         addressSpan.textContent = virvar.address || '-';
@@ -233,8 +259,12 @@ ChooseVirvarDialog.prototype.loadVirvarListHtml = function (isAppend) {
 
         const btnDiv = document.createElement('div');
         btnDiv.className = 'rcui-btn rcui-btn-sm rcui-bg-blue selectBtn';
-        btnDiv.textContent = '选择';
-        btnDiv.style.cssText = 'margin-left:10px;';
+        btnDiv.textContent = isSelected ? '已绑定' : '选择';
+        if (isSelected) {
+            btnDiv.style.cssText = 'margin-left:10px;background-color:#52c41a;border-color:#52c41a;';
+        } else {
+            btnDiv.style.cssText = 'margin-left:10px;';
+        }
 
         itemDiv.appendChild(nameSpan);
         itemDiv.appendChild(addressSpan);
@@ -244,6 +274,20 @@ ChooseVirvarDialog.prototype.loadVirvarListHtml = function (isAppend) {
     }
     virvarListPanel.appendChild(fragment);
     this.currentRenderCount = end;
+
+    // 【新增自动滚动】渲染完成后将已绑定的变量滚动到可视区域中央
+    if (!isAppend && this.config.currentValue) {
+        setTimeout(() => {
+            let selectedRow = virvarListPanel.querySelector('.rcui-line-row[data-id="' + this.config.currentValue + '"]');
+            if (selectedRow) {
+                selectedRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+            // 恢复批次大小，避免拉取完全部数据导致卡顿
+            if (this.renderBatchSize > 50) {
+                this.renderBatchSize = 50;
+            }
+        }, 100);
+    }
 };
 
 ChooseVirvarDialog.prototype.loadPointAddresses = async function () {

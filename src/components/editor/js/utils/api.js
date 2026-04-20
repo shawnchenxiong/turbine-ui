@@ -8,9 +8,8 @@ import request from './request';
 const api = {};
 
 // 获取 token 和 tenant-id
-const urlParams = window.location.hash.split('?')[1] ? new URLSearchParams(window.location.hash.split('?')[1]) : new URLSearchParams();
-const token = localStorage.getItem('Access-Token') || localStorage.getItem('token') || urlParams.get('tt');
-const tenantId = localStorage.getItem('TENANT_ID') || localStorage.getItem('tenantId') || localStorage.getItem('tenant_id') || urlParams.get('tenantId') || '0';
+const token = localStorage.getItem('Access-Token');
+const tenantId = localStorage.getItem('TENANT_ID');
 
 // 设置 headers
 const headers = {
@@ -18,7 +17,6 @@ const headers = {
 };
 if (token) {
     headers['X-Access-Token'] = token; // 根据实际情况添加 token
-    headers['Authorization'] = `Bearer ${token}`;
 }
 if (tenantId) {
     headers['tenant-id'] = tenantId;
@@ -129,13 +127,16 @@ api.findDeviceById = function (params) {
     });
 };
 
-api.uploadFile = function (file) {
+api.uploadFile = function (file, options = {}) {
     const formData = new FormData();
     formData.append('file', file);
     return request.post(`/app/none/upload/file`, formData, {
         headers: {
             'Content-Type': 'multipart/form-data'
-        }
+        },
+        timeout: options.timeout || 180000,
+        repeatRequest: true,
+        onUploadProgress: options.onUploadProgress
     });
 };
 api.uploadContent = function (deviceId, file) {
@@ -350,6 +351,33 @@ api.deleteControlPanelRemote = function (params) {
 api.getMonitorList = function (params) {
     return request({
         url: '/device/getMonitorList',
+        method: 'get',
+        params: params,
+    });
+};
+
+api.findMonitorById = function (params) {
+    return request({
+        url: '/device/findMonitorById',
+        method: 'get',
+        params: params,
+    });
+};
+
+// 根据正则规则查询匹配的监控点位
+// 替代原来的全量设备遍历 + 客户端过滤方案，由服务端直接返回匹配结果
+// @param {Object} params - { regexSn: string, regexFunction: string }
+api.findMonitorByRegex = function (params) {
+    return request({
+        url: '/device/findMonitorByRegex',
+        method: 'get',
+        params: params,
+    });
+};
+
+api.getWarnList = function (params) {
+    return request({
+        url: '/warn/list',
         method: 'get',
         params: params,
     });

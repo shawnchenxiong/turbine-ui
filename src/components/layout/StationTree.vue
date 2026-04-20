@@ -272,11 +272,12 @@ onMounted(() => {
 
 .tree-container {
   flex: 1;
-  overflow-y: auto;
+  overflow: auto; // Support both horizontal and vertical scrolling
   
   
   &::-webkit-scrollbar {
     width: 8px;
+    height: 8px;
   }
   
   &::-webkit-scrollbar-track {
@@ -345,8 +346,6 @@ onMounted(() => {
   
   .tree-node-label {
     flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
 }

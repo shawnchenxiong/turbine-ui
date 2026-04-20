@@ -1802,12 +1802,17 @@ mxVertexHandler.prototype.redraw = function(ignoreHandles)
 	this.selectionBounds = this.getSelectionBounds(this.state);
 	this.bounds = new mxRectangle(this.selectionBounds.x, this.selectionBounds.y,
 		this.selectionBounds.width, this.selectionBounds.height);
-	this.drawPreview();
 
+	// 注意：必须先调用 redrawHandles，再调用 drawPreview。
+	// redrawHandles 会更新 selectionBorder.rotation（来自 STYLE_ROTATION），
+	// drawPreview 中 selectionBorder.redraw() 会使用最新的 rotation 值。
+	// 若顺序相反，选框将以 rotation=0 绘制，导致旋转组件的选框无法包裹。
 	if (!ignoreHandles)
 	{
 		this.redrawHandles();
 	}
+
+	this.drawPreview();
 };
 
 /**

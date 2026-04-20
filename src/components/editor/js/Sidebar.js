@@ -487,23 +487,18 @@ Sidebar.prototype.categoryMenus = [
         defaultSrc: mxUtils.staticImg('/rcscada/menu/ic_menu_control_default.svg'),
         checkedSrc: mxUtils.staticImg('/rcscada/menu/ic_menu_control_check.svg'),
         checked: false,
-        funcNames: ['addCustomStateImagePalette', 'addCustomSpecialEffectsPalette'],
+        // 注意：addCustomSpecialEffectsPalette 已是空函数（特效已合并到变量控制），不再需要调用
+        funcNames: ['addCustomStateImagePalette', 'addControlPanelPalette'],
     },
-    {
-        id: 10,
-        name: '控制面板',
-        defaultSrc: mxUtils.staticImg('/rcscada/menu/ic_menu_control_default.svg'),
-        checkedSrc: mxUtils.staticImg('/rcscada/menu/ic_menu_control_check.svg'),
-        checked: false,
-        funcNames: ['addControlPanelPalette'],
-    },
+
     {
         id: 8,
         name: '自定义组件',
         defaultSrc: mxUtils.staticImg('/rcscada/menu/ic_menu_custom_default.svg'),
         checkedSrc: mxUtils.staticImg('/rcscada/menu/ic_menu_custom_check.svg'),
         checked: false,
-        funcNames: ['addCustomStatisticPaletteByron', 'addUsrErchenchiPaletteWithConfig', 'addUsrTextMonitorPalette'],
+        // 注意：「文本组件」(addUsrTextMonitorPalette) 已合并到「控制组件」的「变量控制」栏，此处已移除
+        funcNames: ['addCustomStatisticPaletteByron', 'addUsrErchenchiPaletteWithConfig'],
     },
     {
         id: 3,
@@ -547,14 +542,13 @@ Sidebar.prototype.categoryMenus = [
         checked: false,
         funcNames: ['add3D'],
     },
-    {
-        id: 11,
-        name: '图表组件',
-        defaultSrc: mxUtils.staticImg('/rcscada/menu/ic_menu_datas_default.svg'),
-        checkedSrc: mxUtils.staticImg('/rcscada/menu/ic_menu_datas_check.svg'),
-        checked: false,
-        funcNames: ['addChartComponentsPalette'],
-    },
+    // 注意：「图表组件」分类（趋势图）已合并到「控制组件」的「变量控制」栏，此分类已移除
+    // {
+    //     id: 11,
+    //     name: '图表组件',
+    //     ...
+    //     funcNames: ['addChartComponentsPalette'],
+    // },
 ];
 
 Sidebar.prototype.initCategoryMenus = function () {
@@ -683,7 +677,7 @@ Sidebar.prototype.handleCheckCategoryMenu = function (item) {
                 let s;
                 x.photo.forEach(y => {
                     defaultImg = y.path
-                    s = `shape=mxgraph.rc.singleImage;igDprop=commonStrokeColor;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;title=${y.title};imgUrl=${defaultImg};opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+                    s = `shape=mxgraph.rc.singleImage;igDprop=commonStrokeColor;rcDprop=stateImageValues;stateImage=;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;title=${y.title};imgUrl=${defaultImg};opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
                     (function(url, style, name, lbl) {
                         const width = 160;
                         const height = 160;
@@ -775,7 +769,7 @@ Sidebar.prototype.handleCheckGalleryMenu = function (item) {
                 let s;
                 x.photo.forEach((y, photoIndex) => {
                     defaultImg = y.path
-                    s = `shape=mxgraph.rc.singleImage;igDprop=commonStrokeColor;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;title=${y.title};imgUrl=${defaultImg};opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+                    s = `shape=mxgraph.rc.singleImage;igDprop=commonStrokeColor;rcDprop=stateImageValues;stateImage=;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;title=${y.title};imgUrl=${defaultImg};opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
                     (function(url, style, name, lbl) {
                         const width = 160;
                         const height = 160;
@@ -2299,6 +2293,15 @@ Sidebar.prototype.itemClicked = function (cells, ds, evt) {
     }
 };
 
+Sidebar.prototype.constrainToMaxSize = function (width, height, maxSize) {
+    maxSize = maxSize || 200;
+    if (width > maxSize || height > maxSize) {
+        var ratio = Math.min(maxSize / width, maxSize / height);
+        return { width: Math.round(width * ratio), height: Math.round(height * ratio) };
+    }
+    return { width: width, height: height };
+};
+
 Sidebar.prototype.syncSidebarCellSize = function (cell, width, height) {
     if (cell != null && cell.geometry != null) {
         cell.geometry.width = width;
@@ -2322,13 +2325,15 @@ Sidebar.prototype.storeSidebarImageNaturalSize = function (cell, width, height) 
         cell.sidebarDragCell.imageNaturalHeight = height;
     }
 
-    this.syncSidebarCellSize(cell, width, height);
+    var constrained = this.constrainToMaxSize(width, height);
+    this.syncSidebarCellSize(cell, constrained.width, constrained.height);
 };
 
 Sidebar.prototype.applyStoredImageNaturalSize = function (cell) {
     if (cell != null && cell.geometry != null && cell.imageNaturalWidth > 0 && cell.imageNaturalHeight > 0) {
-        cell.geometry.width = cell.imageNaturalWidth;
-        cell.geometry.height = cell.imageNaturalHeight;
+        var constrained = this.constrainToMaxSize(cell.imageNaturalWidth, cell.imageNaturalHeight);
+        cell.geometry.width = constrained.width;
+        cell.geometry.height = constrained.height;
     }
 };
 

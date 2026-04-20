@@ -125,6 +125,8 @@ mxRc_htmlInput.prototype.foreground = function (c, x, y, w, h) {
                 ${readonlyAttr}
                 data-cell-id="${cell.id}"
                 data-input-mode="${inputMode}"
+                onfocus="if(!this.hasAttribute('readonly')){ this.dataset.oldValue = this.value; this.value = ''; }"
+                onblur="if(!this.hasAttribute('readonly') && this.value === ''){ this.value = this.dataset.oldValue || ''; }"
                 style="
                     ${hasBorder ? `border: ${border}; ${borderSpace ? `border-spacing:${borderSpace};` : ''}` : ''} 
                     ${hasRadius ? `border-radius:${borderRadius}px;` : ''} 

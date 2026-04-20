@@ -1769,10 +1769,29 @@ Graph.prototype.flipChildren = function (cell, horizontal, c) {
     }
 };
 Graph.prototype.flipCells = function (cells, horizontal) {
+    /**
+     * isOddQuarterTurn: 判断组件当前旋转角度是否为奇数个 90 度（即 90° 或 270°）。
+     * 当组件旋转 90/270° 时，视觉上宽高对调，翻转轴也需要对调。
+     */
+    const isOddQuarterTurn = mxUtils.bind(this, function (cell) {
+        const state = this.view.getState(cell);
+        const style = state != null ? state.style : this.getCurrentCellStyle(cell);
+        const raw = parseFloat(mxUtils.getValue(style, mxConstants.STYLE_ROTATION, 0)) || 0;
+        const norm = ((raw % 360) + 360) % 360;
+        const quarter = Math.round(norm / 90) % 4;
+        const isNearQuarter = Math.abs(norm - quarter * 90) < 0.001;
+        return isNearQuarter && (quarter % 2 === 1);
+    });
+    const toggleFlipStyleForCell = mxUtils.bind(this, function (cell, useHorizontal) {
+        const key = useHorizontal ? mxConstants.STYLE_FLIPH : mxConstants.STYLE_FLIPV;
+        const style = this.getCurrentCellStyle(cell);
+        const next = mxUtils.getValue(style, key, 0) ? 0 : 1;
+        this.setCellStyles(key, next, [cell]);
+    });
+
     this.model.beginUpdate();
     try {
         cells = this.model.getTopmostCells(cells);
-        let vertices = [];
         for (let i = 0; i < cells.length; i++) {
             if (this.model.isEdge(cells[i])) {
                 let state = this.view.getState(cells[i]);
@@ -1780,14 +1799,17 @@ Graph.prototype.flipCells = function (cells, horizontal) {
                     this.flipEdgePoints(cells[i], horizontal, (horizontal ? state.getCenterX() : state.getCenterY()) / this.view.scale - (horizontal ? state.origin.x : state.origin.y) - (horizontal ? this.view.translate.x : this.view.translate.y));
                 }
             } else {
+                const effectiveHorizontal = isOddQuarterTurn(cells[i]) ? !horizontal : horizontal;
                 let geo = this.getCellGeometry(cells[i]);
                 if (geo != null) {
-                    this.flipChildren(cells[i], horizontal, horizontal ? geo.getCenterX() - geo.x : geo.getCenterY() - geo.y);
+                    // 翻转子节点（如有）
+                    this.flipChildren(cells[i], effectiveHorizontal, effectiveHorizontal ? geo.getCenterX() - geo.x : geo.getCenterY() - geo.y);
                 }
-                vertices.push(cells[i]);
+                // 切换 STYLE_FLIPH / STYLE_FLIPV 样式，不修改 geo 坐标。
+                // mxGraph 原生翻转在 state 原始 bounds 内进行，选框无需补偿。
+                toggleFlipStyleForCell(cells[i], effectiveHorizontal);
             }
         }
-        this.toggleCellStyles(horizontal ? mxConstants.STYLE_FLIPH : mxConstants.STYLE_FLIPV, false, vertices);
     } finally {
         this.model.endUpdate();
     }
@@ -1825,6 +1847,7 @@ Graph.prototype.getLabel = function (cell) {
     if (style['erchenchiType'] === 'dataDisplay' || style['erchenchiType'] === 'dataDetailDisplay') {
         const title = style['dataTitle'] || '参数名称';
         const value = (result != null && result !== '') ? result : '0.00';
+        const unit = style['dataTitleUnit'] || '';
 
         // 获取自定义样式属性
         const titleFontSize = style['dataTitleFontSize'] || '12';
@@ -1835,10 +1858,12 @@ Graph.prototype.getLabel = function (cell) {
         const valueColor = style['dataValueFontColor'] || '#00ddff';
         const valueSpacing = style['dataValueSpacing'] || '8';
 
-        // 使用 flex 布局实现左侧名称、右侧数值的效果，并支持独立配置样式
+        const unitText = unit ? `<span style="color:${titleColor};font-size:${titleFontSize}px;margin-left:2px;">${unit}</span>` : '';
+
+        // 使用 flex 布局实现左侧名称、右侧数值+单位的效果，并支持独立配置样式
         return `<div style="display:flex;justify-content:space-between;align-items:center;width:100%;height:100%;padding:0 5px;box-sizing:border-box;white-space:nowrap;overflow:hidden;">` +
             `<span style="flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;color:${titleColor};font-size:${titleFontSize}px;margin-left:${titleSpacing}px;margin-right:${titleSpacing}px;">${title}</span>` +
-            `<span style="font-weight:bold;color:${valueColor};font-size:${valueFontSize}px;margin-left:${valueSpacing}px;margin-right:${valueSpacing}px;">${value}</span>` +
+            `<span style="font-weight:bold;color:${valueColor};font-size:${valueFontSize}px;margin-left:${valueSpacing}px;margin-right:${valueSpacing}px;">${value}${unitText}</span>` +
             `</div>`;
     }
 
@@ -5618,24 +5643,16 @@ if (typeof mxVertexHandler != 'undefined') {
                         var geo = this.getCellGeometry(cell);
 
                         if (geo != null) {
-                            // Rotates the size and position in the geometry
-                            if (!this.isTable(cell) && !this.isTableRow(cell) && !this.isTableCell(cell)) {
-                                geo = geo.clone();
-                                geo.x += geo.width / 2 - geo.height / 2;
-                                geo.y += geo.height / 2 - geo.width / 2;
-                                const tmp = geo.width;
-                                geo.width = geo.height;
-                                geo.height = tmp;
-                                model.setGeometry(cell, geo);
-                            }
-
-                            // Reads the current direction and advances by 90 degrees
+                            // 仅修改 STYLE_ROTATION 样式，不调整 geo.x/geo.y。
+                            // mxGraph 原生 STYLE_ROTATION 会让选框绕 state 中心旋转，
+                            // 无需手动补偿坐标偏移——若补偿则会使选框基准点错位。
                             const state = this.view.getState(cell);
 
                             if (state != null) {
-                                const dirs = [mxConstants.DIRECTION_EAST, mxConstants.DIRECTION_SOUTH, mxConstants.DIRECTION_WEST, mxConstants.DIRECTION_NORTH];
-                                const dir = mxUtils.getValue(state.style, mxConstants.STYLE_DIRECTION, mxConstants.DIRECTION_EAST);
-                                this.setCellStyles(mxConstants.STYLE_DIRECTION, dirs[mxUtils.mod(mxUtils.indexOf(dirs, dir) + (backwards ? -1 : 1), dirs.length)], [cell]);
+                                let rot = parseFloat(mxUtils.getValue(state.style, mxConstants.STYLE_ROTATION, 0)) || 0;
+                                rot = (rot + (backwards ? -90 : 90)) % 360;
+                                if (rot < 0) rot += 360;
+                                this.setCellStyles(mxConstants.STYLE_ROTATION, rot, [cell]);
                             }
 
                             select.push(cell);

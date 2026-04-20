@@ -97,6 +97,9 @@ Actions.prototype.init = function () {
     this.addAction('pointSet', function () {
         ui.showPointSetDialog();
     }, null, null, Editor.ctrlKey + '+shifts+D');
+    this.addAction('regexBind', function () {
+        ui.showRegexBindDialog();
+    });
     this.addAction(
         'saveContent',
         function () {
@@ -129,7 +132,7 @@ Actions.prototype.init = function () {
                     let select = null;
                     graph.getModel().beginUpdate();
                     try {
-                        const style = `shape=mxgraph.rc.singleImage;igDprop=commonStrokeColor;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;title=自定义图片;imgUrl=${newValue};opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+                        const style = `shape=mxgraph.rc.singleImage;igDprop=commonStrokeColor;rcDprop=stateImageValues;stateImage=;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;title=自定义图片;imgUrl=${newValue};opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
                         let cells = [graph.insertVertex(graph.getDefaultParent(), mxUtils.uuid(), null, 0, 0, w, h, style)];
                         let pt = graph.getCenterInsertPoint(graph.getBoundingBoxFromGeometry(cells, true));
                         cells[0].geometry.x = pt.x;
@@ -213,7 +216,9 @@ Actions.prototype.init = function () {
         };
 
         var doSave = function (name, id, type) {
-            var rawCells = graph.getSelectionCells();
+            // 使用 action 触发时捕获的 cell，而非当前选择
+            // 避免对话框打开期间用户点击其他组件导致保存错误内容
+            var rawCells = [cell];
             // 关键修复：如果用户框选了包含父级和子级的多个图元，防止在添加到 tempModel 时打平嵌套结构
             var topmostCells = graph.model.getTopmostCells(rawCells);
             var clones = graph.cloneCells(topmostCells);
@@ -285,7 +290,8 @@ Actions.prototype.init = function () {
 
             api.saveControlPanelRemote(params).then(res => {
                 if (res && res.code === 200) {
-                    graph.removeCells(rawCells);
+                    // 只删除当前保存的控制面板背景组件本身，不连带删除边/连线
+                    graph.removeCells([cell], false);
                     ui.editor.setStatus(id ? '控制面板已更新 (后端)' : '控制面板已保存 (后端)');
                     deleteOldPanel().then(function () {
                         refreshSidebar();
@@ -435,7 +441,7 @@ Actions.prototype.init = function () {
                     } // end else
                 });
             }
-        }, isUpdate);
+        }, isUpdate, panelSource);
         ui.showDialog(dlg.container, 340, 160, true, true);
 
     }).isEnabled = isGraphEnabled;

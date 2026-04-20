@@ -21,6 +21,14 @@ function createdInit(){
 createdInit();
 </script>
 
+<style>
+@import "/static/rcscada/common.css";
+@import "/static/rcscada/grapheditor.css";
+@import "/static/rcscada/mystyle.css";
+@import "/static/rcscada/animation.css";
+@import "/static/rcscada/datav.css";
+</style>
+
 <style scoped>
 
 .a1 {

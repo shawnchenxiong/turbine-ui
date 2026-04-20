@@ -40,27 +40,14 @@ mxUtils.extend(CustomDynamicConditionCompareBody, BaseFormatPanel);
 CustomDynamicConditionCompareBody.prototype.init = function () {
     const prop = this.prop;
     this.container.innerHTML = `
-    <table class="rcui-table" style="margin-top: 5px">
-    <thead>
-        ${prop.hasLabelCol || (this.prop.fixed && this.prop.cons[0].label) ? `<th title="值名" style="min-width: 50px;font-size: 10px;">状态</th>` : ''}
-        <th title="${`等于： 点位值 与 min输入值 作相等比较 此时 max输入框无效
-不等于： 点位值 与 min输入值 作不相等比较 此时 max输入框无效
-小于等于： 点位值 与 min输入值 作大小比较 此时 max输入框无效
-介于之间： 点位值 与 min输入值 和 max输入框值 作大小比较
-大于等于： 点位值 与 min输入框值 作大小比较 此时 max输入框无效
-外包含： 点位值 是否 包含 min输入值
-非外包含： 点位值 是否 不包含 min输入值
-内包含： min输入值 是否 包含 点位值
-非内包含： min输入值 是否 不包含 点位值`}" style="min-width: 80px;font-size: 9px;">比较<br/>方式</th>
-        <th title="最小值" class="th-min" style="font-size: 10px;">min</th>
-        <th title="最大值" class="th-max" style="font-size: 10px;">max</th>
-        <th title="设值" style="font-size: 10px;">设值</th>
-        ${prop.fixed ? '' : `<th title="新增状态" style="font-size: 10px;"><div class="rcui-btn btnAddCons rcui-btn-primary rcui-btn-sm">
-                <i class="rcui-icon rcui-icon-addition"></i>
-            </div></th>`}
-    </thead>
+    <table class="rcui-table" style="margin-top: 5px; width: 100%; border-collapse: separate; border-spacing: 0;">
     <tbody class="fnsBody">
     </tbody>
+    ${prop.fixed ? '' : `<tfoot><tr><td colspan="6" style="text-align:center; padding-top: 10px; padding-bottom: 5px;">
+        <div class="rcui-btn btnAddCons rcui-btn-primary rcui-btn-sm" style="width: 100%; box-sizing: border-box; justify-content: center; margin: 0;">
+            <i class="rcui-icon rcui-icon-addition"></i> 新增控制条件
+        </div>
+    </td></tr></tfoot>`}
 </table>`;
     this.tableBody = this.container.querySelector('tbody.fnsBody');
     this.refreshTableView();
@@ -78,25 +65,69 @@ CustomDynamicConditionCompareBody.prototype.init = function () {
 
 CustomDynamicConditionCompareBody.prototype.refreshTableView = function () {
     this.tableBody.innerHTML = `${this.prop.cons.reduce((t, item, i) => {
-        return t + `<tr class="fnsBody-row">
+        let cot = item.cot;
+        let minLabel = '比较值';
+        let maxLabel = 'max';
+        let showMax = (cot === 3 || cot === 8);
+        if (cot === 3) {
+            minLabel = 'min';
+            maxLabel = 'max';
+        } else if (cot === 8) {
+            minLabel = '不包含下值';
+            maxLabel = '不包含上值';
+        } else {
+            let titleText = this.cotOptions.find(opt => opt.key === cot)?.title || '比较值';
+            minLabel = titleText + '值';
+        }
+
+        let headerRow = `<tr class="fnsBody-header-row" style="background-color: #f7f7f7;">
+            ${this.prop.hasLabelCol || (this.prop.fixed && item.label) ? `<th style="font-size: 10px;text-align: center;font-weight: bold;color:#666;padding:4px 2px;">状态</th>` : ''}
+            <th title="等于： 点位值 与 min输入值 作相等比较 此时 max输入框无效\n不等于： 点位值 与 min输入值 作不相等比较 此时 max输入框无效\n小于等于： 点位值 与 min输入值 作大小比较 此时 max输入框无效\n介于之间： 点位值 与 min输入值 和 max输入框值 作大小比较\n大于等于： 点位值 与 min输入框值 作大小比较 此时 max输入框无效\n外包含： 点位值 是否 包含 min输入值\n非外包含： 点位值 是否 不包含 min输入值\n内包含： min输入值 是否 包含 点位值\n非内包含： min输入值 是否 不包含 点位值" style="font-size: 10px;text-align: center;font-weight: bold;color:#666;padding:4px 2px;cursor:help;">比较方式</th>
+            <th style="font-size: 10px;text-align: center;font-weight: bold;color:#666;padding:4px 2px;" ${showMax ? '' : 'colspan="2"'}>${minLabel}</th>
+            ${showMax ? `<th style="font-size: 10px;text-align: center;font-weight: bold;color:#666;padding:4px 2px;">${maxLabel}</th>` : ''}
+            <th style="font-size: 10px;text-align: center;font-weight: bold;color:#666;padding:4px 2px;">设值</th>
+            ${this.prop.fixed ? '' : `<th style="font-size: 10px;text-align: center;font-weight: bold;color:#666;padding:4px 2px; width: 40px;"></th>`}
+        </tr>`;
+
+        let dataRow = `<tr class="fnsBody-row">
                 ${this.prop.hasLabelCol || (this.prop.fixed && item.label) ? `
-                <td title="${this.prop.fixed && item.label ? item.label : (this.prop.labelKeyword ? this.prop.labelKeyword : '状态') + `${i + 1}` }" class="fnsBody-row-conname" style="text-align: center;">
-                    ${this.prop.fixed && item.label ? item.label : (this.prop.labelKeyword ? this.prop.labelKeyword : '状态') + `${i + 1}` }
+                <td title="" class="fnsBody-row-conname" style="text-align: center; font-size:12px; padding: 2px;">
+                    ${this.prop.fixed ? (item.label || (this.prop.labelKeyword ? this.prop.labelKeyword : '状态') + `${i + 1}`) : ''}
                 </td>` : ''}
-                <td style="text-align: center;" class="fnsBody-row-cot"></td>
-                <td style="text-align: center;" class="fnsBody-row-min"></td>
-                <td style="text-align: center;" class="fnsBody-row-max"></td>
-                <td style="text-align: center;" class="fnsBody-row-val"></td>
+                <td style="text-align: center; padding: 2px;" class="fnsBody-row-cot"></td>
+                <td style="text-align: center; padding: 2px;" class="fnsBody-row-min" ${showMax ? '' : 'colspan="2"'}></td>
+                ${showMax ? `<td style="text-align: center; padding: 2px;" class="fnsBody-row-max"></td>` : ''}
+                <td style="text-align: center; padding: 2px;" class="fnsBody-row-val"></td>
                 ${this.prop.fixed ? '' : `
-                <td style="text-align: center;" class="fnsBody-row-ctrl">
-                    <div title="删除" class="rcui-btn rcui-btn-sm rcui-btn-primary btnDeleteItem">
+                <td style="text-align: center; padding: 2px;" class="fnsBody-row-ctrl">
+                    <div title="删除" class="rcui-btn rcui-btn-sm rcui-btn-primary btnDeleteItem" style="margin: 0 auto; width: 24px; height: 24px; padding: 0; display: flex; align-items: center; justify-content: center;">
                         <i class="rcui-icon rcui-icon-delete"></i>
                     </div>
                 </td>`}
-            </tr>`
+            </tr>`;
+        return t + headerRow + dataRow;
     }, '')}`;
     let trRows = this.container.querySelectorAll('tr.fnsBody-row');
     for (let i = 0; i < trRows.length; i++) {
+        if (!this.prop.fixed && this.prop.hasLabelCol) {
+            let td_i_conname = trRows[i].querySelector('td.fnsBody-row-conname');
+            if (td_i_conname) {
+                let defaultLabel = (this.prop.labelKeyword ? this.prop.labelKeyword : '状态') + (i + 1);
+                let nameInputCell = this.createOnlyInput({
+                    type: 'text',
+                    textAlign: 'center',
+                    required: false,
+                }, mxUtils.bind(this, function () {
+                    return this.prop.cons[i].label || defaultLabel;
+                }), mxUtils.bind(this, function (val) {
+                    this.prop.cons[i].label = val;
+                    if (this.format && this.format.autoSaveDynamicData) {
+                        this.format.autoSaveDynamicData(this.prop);
+                    }
+                }));
+                td_i_conname.appendChild(nameInputCell.root);
+            }
+        }
         let td_i_cot = trRows[i].querySelector('td.fnsBody-row-cot');
         let cotSelectCell = this.createOnlySelect({
             options: this.cotOptions,
@@ -139,49 +170,26 @@ CustomDynamicConditionCompareBody.prototype.refreshTableView = function () {
         }));
         td_i_min.appendChild(minInputCell.root);
         let td_i_max = trRows[i].querySelector('td.fnsBody-row-max');
-        let maxInputCell = this.createOnlyInput({
-            type: 'text',
-            textAlign: 'center',
-            required: false,
-        }, mxUtils.bind(this, function () {
-            return this.prop.cons[i].max;
-        }), mxUtils.bind(this, function (val) {
-            this.prop.cons[i].max = val;
-            // 数据变化时自动保存
-            if (this.format && this.format.autoSaveDynamicData) {
-                this.format.autoSaveDynamicData(this.prop);
-            }
-        }));
-        // 只有 cot 为 3 (介于之间) 或 8 (不包含区间) 时才显示 max 输入框，其他情况隐藏
-        if (this.prop.cons[i].cot !== 3 && this.prop.cons[i].cot !== 8) {
-            maxInputCell.root.style.visibility = 'hidden';
-        }
-        td_i_max.appendChild(maxInputCell.root);
-        
-        // 动态更新表头文字
-        // 只有在仅有一行条件时，或者是固定条件（如开关状态固定为开/关）时，更新表头才有明确意义
-        // 如果有多行条件且比较方式不同，统一更新表头会导致逻辑冲突。
-        // 这里做一个简单的处理：根据第一行的 cot 值来决定表头的显示文字
-        if (i === 0) {
-            let thMin = this.container.querySelector('th.th-min');
-            let thMax = this.container.querySelector('th.th-max');
-            if (thMin && thMax) {
-                let firstCot = this.prop.cons[0].cot;
-                if (firstCot === 3) {
-                    thMin.innerText = 'min';
-                    thMax.style.visibility = 'visible';
-                    thMax.innerText = 'max';
-                } else if (firstCot === 8) {
-                    thMin.innerText = '不包含下值';
-                    thMax.style.visibility = 'visible';
-                    thMax.innerText = '不包含上值';
-                } else {
-                    let titleText = this.cotOptions.find(opt => opt.key === firstCot)?.title || '比较值';
-                    thMin.innerText = titleText + '值';
-                    thMax.style.visibility = 'hidden';
+        if (td_i_max) {
+            let maxInputCell = this.createOnlyInput({
+                type: 'text',
+                textAlign: 'center',
+                required: false,
+            }, mxUtils.bind(this, function () {
+                return this.prop.cons[i].max;
+            }), mxUtils.bind(this, function (val) {
+                this.prop.cons[i].max = val;
+                // 数据变化时自动保存
+                if (this.format && this.format.autoSaveDynamicData) {
+                    this.format.autoSaveDynamicData(this.prop);
                 }
-            }
+            }));
+            td_i_max.appendChild(maxInputCell.root);
         }
+        
+        // 动态表头在构建HTML时已独立生成，无需重新更新全局表头
+        // 动态更新表头文字
+        // 移除全局表头文字更新逻辑
         let td_i_val = trRows[i].querySelector('td.fnsBody-row-val');
         let disable = mxUtils.isNotNullOrUndefined(this.prop.valDisable) && this.prop.valDisable === true;
         if(this.prop.valType === 'input'){
@@ -243,6 +251,94 @@ CustomDynamicConditionCompareBody.prototype.refreshTableView = function () {
                 return this.prop.cons[i].val;
             }), mxUtils.bind(this, function (val) {
                 this.prop.cons[i].val = val;
+                
+                // 根据图片名称自动提取属性和比较条件进行预设定
+                if (val && typeof val === 'string') {
+                    let filename = decodeURIComponent(val.split('/').pop().split('\\').pop());
+                    let hasMatch = false;
+                    
+                    // 系统图库匹配逻辑
+                    if (val.includes('/rcscada/images/usr/')) {
+                        const sysMap = {
+                            'switch': { name: '电器开关', close: ['1','3','6','8','20','19','11','13','16','18','21'], open: ['2','4','5','7','9','10','12','14','15','17','22'] },
+                            'light': { name: '指示灯', close: ['1','3','5','7','9','11','13','15','16','18','20','22','24','26','28','30','32','34','36','38'], open: ['2','4','6','8','10','12','14','17','19','21','23','25','27','29','31','33','35','37','39'] },
+                            'fengji': { name: '风机', close: ['1','4','7'], open: ['2','3','5','6','8','9'] },
+                            'jipaishui': { name: '水泵', close: ['250','253','256'], open: ['251','252','254','255','257','258'] }
+                        };
+                        
+                        for (let key in sysMap) {
+                            if (val.includes(`/usr/${key}/`)) {
+                                let num = filename.split('.')[0];
+                                let isClose = sysMap[key].close.includes(num);
+                                let isOpen = sysMap[key].open.includes(num);
+                                
+                                // 用户特定要求：如果包含开关2，即使在常规逻辑中2是open，也按照用户示例覆盖（或者按常规走，用户只是举例）
+                                // 这里我们兼容常规开关逻辑，如果用户选了图，自动分配状态
+                                if (isClose) {
+                                    this.prop.cons[i].label = sysMap[key].name + '关闭';
+                                    this.prop.cons[i].cot = 0;
+                                    this.prop.cons[i].min = 0;
+                                    hasMatch = true;
+                                } else if (isOpen) {
+                                    this.prop.cons[i].label = sysMap[key].name + '开启';
+                                    this.prop.cons[i].cot = 0;
+                                    this.prop.cons[i].min = 1;
+                                    hasMatch = true;
+                                } else {
+                                    // 默认处理
+                                    this.prop.cons[i].label = sysMap[key].name + '状态';
+                                    this.prop.cons[i].cot = 0;
+                                    this.prop.cons[i].min = parseInt(num) % 2 === 0 ? 0 : 1;
+                                    hasMatch = true;
+                                }
+                                
+                                // 特殊处理用户提到的"电器开关2"
+                                if (key === 'switch' && num === '2') {
+                                    this.prop.cons[i].label = '电器开关关闭';
+                                    this.prop.cons[i].cot = 0;
+                                    this.prop.cons[i].min = 0;
+                                    hasMatch = true;
+                                }
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!hasMatch) {
+                        const keywordMap = {
+                            '停止': { cot: 0, min: 0 },
+                            '关': { cot: 0, min: 0 },
+                            '就绪': { cot: 0, min: 0 },
+                            '运行': { cot: 0, min: 1 },
+                            '开': { cot: 0, min: 1 },
+                            '正转': { cot: 0, min: 1 },
+                            '故障': { cot: 0, min: 2 },
+                            '报警': { cot: 0, min: 2 },
+                            '反转': { cot: 0, min: 2 },
+                            '离线': { cot: 0, min: 3 },
+                            '低速': { cot: 0, min: 1 },
+                            '中速': { cot: 0, min: 2 },
+                            '高速': { cot: 0, min: 3 }
+                        };
+                        for (let keyword in keywordMap) {
+                            if (filename.includes(keyword)) {
+                                hasMatch = true;
+                                this.prop.cons[i].label = keyword;
+                                this.prop.cons[i].cot = keywordMap[keyword].cot;
+                                this.prop.cons[i].min = keywordMap[keyword].min;
+                                break;
+                            }
+                        }
+                    }
+                    
+                    if (hasMatch) {
+                        // 如果有匹配，则立即刷新表格让其回显
+                        setTimeout(mxUtils.bind(this, function() {
+                            this.refreshTableView();
+                        }), 50);
+                    }
+                }
+                
                 // 数据变化时自动保存
                 if (this.format && this.format.autoSaveDynamicData) {
                     this.format.autoSaveDynamicData(this.prop);

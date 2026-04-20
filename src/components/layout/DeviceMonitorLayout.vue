@@ -132,7 +132,7 @@ onBeforeUnmount(() => {
 }
 
 .left-panel {
-  width: 450px;
+  width: 180px;
   height: 100%;
   flex-shrink: 0;
   position: relative;
@@ -141,16 +141,28 @@ onBeforeUnmount(() => {
   z-index: 2;
   transition: all 0.3s ease;
   
+  // 收起状态：去掉所有装饰，只保留展开按钮
   &.collapsed {
-    width: 50px;
+    width: 40px;
+    background: none; // 去掉背景图
     
     .left-panel-content {
       opacity: 0;
       pointer-events: none;
+      width: 0;
+      overflow: hidden;
+    }
+    
+    // 收起时去掉侧边装饰条
+    &::before {
+      display: none;
     }
     
     .collapse-btn {
-      right: 5px;
+      right: 4px;
+      left: 4px;
+      bottom: 50%;
+      transform: translateY(50%);
     }
   }
   
@@ -181,6 +193,29 @@ onBeforeUnmount(() => {
     
     // 确保内容在背景图片上方
     background: transparent;
+    
+    // 允许内容溢出滚动以显示全内容
+    overflow: auto;
+    
+    // 美化滚动条样式
+    &::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    
+    &::-webkit-scrollbar-track {
+      background: rgba(10, 30, 50, 0.4);
+      border-radius: 3px;
+    }
+    
+    &::-webkit-scrollbar-thumb {
+      background: linear-gradient(180deg, 
+        rgba(0, 212, 255, 0.6) 0%, 
+        rgba(0, 180, 230, 0.8) 50%,
+        rgba(0, 212, 255, 0.6) 100%
+      );
+      border-radius: 3px;
+    }
   }
   
   .collapse-btn {
@@ -197,12 +232,11 @@ onBeforeUnmount(() => {
     justify-content: center;
     cursor: pointer;
     z-index: 4;
-    transition: all 0.3s ease;
+    transition: right 0.3s ease, left 0.3s ease, bottom 0.3s ease, background 0.3s ease, border-color 0.3s ease;
     
     &:hover {
       background: rgba(15, 40, 70, 0.95);
       border-color: #00d4ff;
-      transform: scale(1.1);
     }
     
     .el-icon {
@@ -400,9 +434,7 @@ onBeforeUnmount(() => {
 
 // 响应式适配
 @media (max-width: 1200px) {
-  .left-panel {
-    width: 240px;
-  }
+  /* left-panel width already matches or is smaller than previous responsive widths */
 }
 
 @media (max-width: 768px) {

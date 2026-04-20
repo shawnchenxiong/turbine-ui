@@ -188,6 +188,20 @@ CustomDynamicDataView.prototype.genCellWithProp = function (prop) {
                 this.genPropertyViewWithProp(propPropertyContainer, propProperty);
             }
         }
+
+        // 脉冲控制组件：下发前确认开关（存入 prop JSON，随 autoSave 持久化）
+        if (prop.dpropKey === 'pulseControlValues') {
+            const confirmSwitch = this.createLabelCellRowSwitch('下发前确认', {
+                trueLabel: '需要确认',
+                falseLabel: '直接下发'
+            }, mxUtils.bind(this, function () {
+                return !!prop.pulseConfirmEnabled;
+            }), mxUtils.bind(this, function (value) {
+                prop.pulseConfirmEnabled = !!value;
+                dataPanel.autoSave();
+            }));
+            propPropertyContainer.appendChild(confirmSwitch.root);
+        }
     }
 
     mxUtils.removeStyleClass(this[collapseKey], 'rcui-hide');
@@ -258,18 +272,13 @@ CustomDynamicDataView.prototype.genPropertyViewWithProp = function (container, p
                 let endTimeRow = container.querySelector('[data-prop-key="trendEndTime"]');
                 let presetRow = container.querySelector('[data-prop-key="trendTimePreset"]');
                 let customRow = container.querySelector('[data-prop-key="trendCustomDuration"]');
-                let refreshRow = container.querySelector('[data-prop-key="trendRefreshInterval"]');
 
                 // 历史模式：显示具体起止时间，隐藏预设时间
                 // 实时模式：显示预设时间，隐藏具体起止时间
                 if (startTimeRow) startTimeRow.style.display = showHistory ? 'flex' : 'none';
                 if (endTimeRow) endTimeRow.style.display = showHistory ? 'flex' : 'none';
 
-                // 假设select row是flex或block，这里用unsetting可能更安全，或者flex
-                // createLabelCellRowSelect 生成的容器没有显式设置cssText?? 没看到。通常是div.
-                // 假设它是默认样式(block)或flex。
                 if (presetRow) presetRow.style.display = showHistory ? 'none' : '';
-                if (refreshRow) refreshRow.style.display = showHistory ? 'none' : '';
 
                 // 联动自定义时长输入框
                 if (showHistory) {
@@ -300,7 +309,7 @@ CustomDynamicDataView.prototype.genPropertyViewWithProp = function (container, p
         setSelectCellRow.root.setAttribute('data-prop-key', prop.key);
 
         // 初始状态处理
-        if (prop.key === 'trendTimePreset' || prop.key === 'trendRefreshInterval') {
+        if (prop.key === 'trendTimePreset') {
             let cellStyle = mxUtils.getCellStyleWithStr(graph.getModel().getStyle(ss.cells[0]));
             let timeMode = mxUtils.getValue(cellStyle, 'trendTimeMode', 'realtime');
             if (timeMode === 'history') {
@@ -520,6 +529,9 @@ CustomDynamicDataView.prototype.genPropertyViewWithProp = function (container, p
             try {
                 graph.setCellStyles(prop.key, virvarId, ss.cells);
                 this.editorUi.fireEvent(new mxEventObject('styleChanged', 'keys', [prop.key], 'values', [virvarId], 'cells', ss.cells));
+                if (this.editorUi && this.editorUi.updateHasUsedPointJson) {
+                    this.editorUi.updateHasUsedPointJson();
+                }
             } finally {
                 graph.getModel().endUpdate();
             }
@@ -796,11 +808,43 @@ CustomDynamicDataView.prototype.createLabelCellRowVarSelect = function (label, c
         return dwkey;
     });
 
+    // 读取已保存的系列配置（从 trendSeriesConfig 样式属性）
+    const getSeriesConfig = mxUtils.bind(this, function () {
+        const graph = this.editorUi.editor.graph;
+        const selCells = graph.getSelectionCells();
+        if (!selCells || selCells.length === 0) return {};
+        const cellStyle = mxUtils.getCellStyleWithStr(graph.getModel().getStyle(selCells[0]));
+        const raw = mxUtils.getValue(cellStyle, 'trendSeriesConfig', '');
+        if (!raw) return {};
+        try { return JSON.parse(decodeURIComponent(raw)); }
+        catch (e) { try { return JSON.parse(raw); } catch (e2) { return {}; } }
+    });
+
+    // 写入系列配置
+    const setSeriesConfig = mxUtils.bind(this, function (cfg) {
+        const graph = this.editorUi.editor.graph;
+        const selCells = graph.getSelectionCells();
+        if (!selCells || selCells.length === 0) return;
+        if (graph.isEditing()) graph.stopEditing(true);
+        graph.getModel().beginUpdate();
+        try {
+            graph.setCellStyles('trendSeriesConfig', encodeURIComponent(JSON.stringify(cfg)), selCells);
+            this.editorUi.fireEvent(new mxEventObject('styleChanged', 'keys', ['trendSeriesConfig'], 'values', [encodeURIComponent(JSON.stringify(cfg))], 'cells', selCells));
+        } finally { graph.getModel().endUpdate(); }
+    });
+
+    // 默认颜色列表
+    const defaultColors = ['#5470c6','#91cc75','#fac858','#ee6666','#73c0de','#3ba272','#fc8452','#9a60b4','#ea7ccc'];
+
     // 获取当前值并显示
     const currentValue = getValueFn();
     if (currentValue) {
         const selectedKeys = currentValue.split(',').map(s => s.trim()).filter(s => s);
-        const displayNames = selectedKeys.map(key => findVarNameByKey(key));
+        const seriesCfg = getSeriesConfig();
+        const displayNames = selectedKeys.map(key => {
+            if (seriesCfg[key] && seriesCfg[key].displayName) return seriesCfg[key].displayName;
+            return findVarNameByKey(key);
+        });
         input.value = displayNames.join(', ');
         input.title = currentValue;
     }
@@ -815,7 +859,7 @@ CustomDynamicDataView.prototype.createLabelCellRowVarSelect = function (label, c
 
     div.appendChild(inputWrapper);
 
-    // 点击选择按钮或输入框打开选择对话框
+    // ========== 打开配置对话框 ==========
     const openSelectDialog = mxUtils.bind(this, function () {
         const virvarList = getVirvarList();
 
@@ -824,57 +868,74 @@ CustomDynamicDataView.prototype.createLabelCellRowVarSelect = function (label, c
             return;
         }
 
-        // 获取当前已选中的dwkey列表
         const currentValue = getValueFn();
         const rawSelectedKeys = currentValue ? currentValue.split(',').map(s => s.trim()).filter(s => s) : [];
-
-        // 过滤掉不在当前 virvarList 中的 key (清洗脏数据，如遗留的默认值)
         const selectedKeys = rawSelectedKeys.filter(key => {
-            // 检查该 key 是否属于任何一个已配置的虚拟变量 (检查 points 数组或 id)
             return virvarList.some(v => {
                 return (v.points && v.points.includes(key)) || v.id === key;
             });
         });
 
-        const selectedSet = new Set(selectedKeys);
+        // 本地状态：key → { checked, displayName, color, width, lineStyle }
+        const localState = {};
+        const savedCfg = getSeriesConfig();
+
+        // 初始化所有变量的本地状态
+        virvarList.forEach((v, idx) => {
+            const dwkey = v.points && v.points.length > 0 ? v.points[0] : v.id;
+            const isChecked = selectedKeys.indexOf(dwkey) !== -1;
+            const saved = savedCfg[dwkey] || {};
+            localState[dwkey] = {
+                checked: isChecked,
+                varName: v.name,
+                displayName: saved.displayName || v.name,
+                color: saved.color || defaultColors[idx % defaultColors.length],
+                width: saved.width || 2,
+                lineStyle: saved.lineStyle || 'solid'
+            };
+        });
 
         // 创建对话框
-        const dialogWidth = 500;
-        const dialogHeight = 400;
+        const dialogWidth = 640;
+        const dialogHeight = 520;
         const dialogDiv = document.createElement('div');
-        dialogDiv.style.cssText = `width:${dialogWidth}px;height:${dialogHeight}px;`;
-        dialogDiv.innerHTML = `
-            <div class="rcui-layer rcui-layer-dialog" style="display:flex;flex-direction:column;height:100%;">
-                <div class="rcui-layer-title" style="padding:10px 15px;font-weight:bold;">选择已订阅的变量</div>
-                <div style="padding:10px 15px;">
-                    <div class="rcui-transfer-search" style="width:100%;">
-                        <i class="rcui-icon rcui-icon-search"></i>
-                        <input type="text" class="rcui-input searchInput" placeholder="搜索变量名" style="width:100%;"/>
-                    </div>
-                </div>
-                <div style="flex:1;overflow-y:auto;padding:0 15px;" class="varListContainer">
-                </div>
-                <div style="padding:10px 15px;display:flex;justify-content:flex-end;gap:10px;border-top:1px solid #eee;">
-                    <div class="rcui-btn rcui-btn-sm cancelBtn" style="padding:0 20px;">取消</div>
-                    <div class="rcui-btn rcui-btn-sm rcui-bg-blue confirmBtn" style="padding:0 20px;">确定</div>
-                </div>
-                <div class="rcui-layer-setwin">
-                    <span class="rcui-icon rcui-icon-close rcui-layer-close rcui-layer-close1"></span>
-                </div>
-            </div>
-        `;
+        dialogDiv.style.cssText = 'width:' + dialogWidth + 'px;height:' + dialogHeight + 'px;';
+
+        // 表头 + 搜索 + 列表 + 底部按钮
+        dialogDiv.innerHTML = [
+            '<div class="rcui-layer rcui-layer-dialog" style="display:flex;flex-direction:column;height:100%;">',
+            '  <div class="rcui-layer-title" style="padding:10px 15px;font-weight:bold;">监控变量配置</div>',
+            '  <div style="padding:6px 15px;">',
+            '    <input type="text" class="rcui-input searchInput" placeholder="搜索变量名" style="width:100%;height:28px;font-size:12px;padding:0 8px;border:1px solid #dcdfe6;border-radius:4px;"/>',
+            '  </div>',
+            '  <div style="display:flex;align-items:center;padding:4px 15px 6px;font-size:11px;color:#999;border-bottom:1px solid #eee;flex-shrink:0;">',
+            '    <div style="width:40px;text-align:center;">选择</div>',
+            '    <div style="flex:1;padding-left:10px;">变量名</div>',
+            '    <div style="width:100px;text-align:center;">显示名称</div>',
+            '    <div style="width:50px;text-align:center;">颜色</div>',
+            '    <div style="width:55px;text-align:center;">粗细</div>',
+            '    <div style="width:72px;text-align:center;">线型</div>',
+            '  </div>',
+            '  <div style="flex:1;overflow-y:auto;padding:0 15px;" class="varListContainer"></div>',
+            '  <div style="padding:10px 15px;display:flex;justify-content:flex-end;gap:10px;border-top:1px solid #eee;">',
+            '    <div class="rcui-btn rcui-btn-sm cancelBtn" style="padding:0 20px;">取消</div>',
+            '    <div class="rcui-btn rcui-btn-sm rcui-bg-blue confirmBtn" style="padding:0 20px;">确定</div>',
+            '  </div>',
+            '  <div class="rcui-layer-setwin">',
+            '    <span class="rcui-icon rcui-icon-close rcui-layer-close rcui-layer-close1"></span>',
+            '  </div>',
+            '</div>'
+        ].join('\n');
 
         const varListContainer = dialogDiv.querySelector('.varListContainer');
         const searchInput = dialogDiv.querySelector('.searchInput');
-        const localSelectedSet = new Set(selectedSet); // 本地选中状态
 
         // 渲染变量列表
-        const renderList = (filterText) => {
+        var renderList = function (filterText) {
             varListContainer.innerHTML = '';
-            const filteredList = virvarList.filter(v => {
+            var filteredList = virvarList.filter(function (v) {
                 if (!filterText) return true;
-                const lowerFilter = filterText.toLowerCase();
-                return v.name.toLowerCase().includes(lowerFilter);
+                return v.name.toLowerCase().indexOf(filterText.toLowerCase()) !== -1;
             });
 
             if (filteredList.length === 0) {
@@ -882,36 +943,77 @@ CustomDynamicDataView.prototype.createLabelCellRowVarSelect = function (label, c
                 return;
             }
 
-            filteredList.forEach(v => {
-                // 获取该变量关联的第一个点位dwkey作为唯一标识
-                const dwkey = v.points && v.points.length > 0 ? v.points[0] : v.id;
-                const row = document.createElement('div');
-                row.style.cssText = 'display:flex;align-items:center;padding:8px 10px;border-bottom:1px solid #f0f0f0;cursor:pointer;';
-                row.innerHTML = `
-                    <input type="checkbox" style="margin-right:10px;cursor:pointer;" data-dwkey="${dwkey}" ${localSelectedSet.has(dwkey) ? 'checked' : ''}/>
-                    <div style="flex:1;">
-                        <div style="font-size:13px;color:#333;">${v.name}</div>
-                        <div style="font-size:11px;color:#999;">${dwkey}</div>
-                    </div>
-                `;
-                const checkbox = row.querySelector('input[type="checkbox"]');
-                mxEvent.addListener(row, 'click', function (evt) {
-                    if (evt.target !== checkbox) {
-                        checkbox.checked = !checkbox.checked;
-                    }
-                    if (checkbox.checked) {
-                        localSelectedSet.add(dwkey);
-                    } else {
-                        localSelectedSet.delete(dwkey);
-                    }
+            filteredList.forEach(function (v, idx) {
+                var dwkey = v.points && v.points.length > 0 ? v.points[0] : v.id;
+                var st = localState[dwkey];
+                if (!st) return;
+
+                var row = document.createElement('div');
+                row.style.cssText = 'display:flex;align-items:center;padding:6px 0;border-bottom:1px solid #f5f5f5;font-size:12px;';
+                row.setAttribute('data-dwkey', dwkey);
+
+                // 复选框
+                var cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.checked = st.checked;
+                cb.style.cssText = 'width:40px;text-align:center;cursor:pointer;margin:0;';
+                cb.addEventListener('change', function () { st.checked = cb.checked; });
+
+                // 变量名
+                var nameDiv = document.createElement('div');
+                nameDiv.style.cssText = 'flex:1;padding-left:10px;overflow:hidden;';
+                nameDiv.innerHTML = '<div style="font-size:13px;color:#333;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + v.name + '</div>'
+                    + '<div style="font-size:10px;color:#aaa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + dwkey + '</div>';
+
+                // 显示名称
+                var nameInput = document.createElement('input');
+                nameInput.type = 'text';
+                nameInput.value = st.displayName;
+                nameInput.style.cssText = 'width:100px;height:22px;font-size:11px;padding:0 4px;border:1px solid #dcdfe6;border-radius:3px;text-align:center;margin:0 4px;';
+                nameInput.title = '趋势线显示名称';
+                nameInput.addEventListener('input', function () { st.displayName = nameInput.value || v.name; });
+
+                // 颜色选择
+                var colorInput = document.createElement('input');
+                colorInput.type = 'color';
+                colorInput.value = st.color;
+                colorInput.style.cssText = 'width:50px;height:22px;padding:0;border:1px solid #dcdfe6;border-radius:3px;cursor:pointer;margin:0 4px;';
+                colorInput.addEventListener('input', function () { st.color = colorInput.value; });
+
+                // 粗细选择
+                var widthSelect = document.createElement('select');
+                widthSelect.style.cssText = 'width:55px;height:22px;font-size:11px;padding:0 2px;border:1px solid #dcdfe6;border-radius:3px;margin:0 4px;';
+                [{ v: '1', l: '1px' }, { v: '2', l: '2px' }, { v: '3', l: '3px' }, { v: '4', l: '4px' }, { v: '5', l: '5px' }].forEach(function (opt) {
+                    var o = document.createElement('option');
+                    o.value = opt.v; o.text = opt.l;
+                    if (String(st.width) === opt.v) o.selected = true;
+                    widthSelect.appendChild(o);
                 });
+                widthSelect.addEventListener('change', function () { st.width = parseInt(widthSelect.value); });
+
+                // 线型选择
+                var styleSelect = document.createElement('select');
+                styleSelect.style.cssText = 'width:72px;height:22px;font-size:11px;padding:0 2px;border:1px solid #dcdfe6;border-radius:3px;margin:0 4px;';
+                [{ v: 'solid', l: '实线 ──' }, { v: 'dashed', l: '虚线 - -' }, { v: 'dotted', l: '点线 ···' }].forEach(function (opt) {
+                    var o = document.createElement('option');
+                    o.value = opt.v; o.text = opt.l;
+                    if (st.lineStyle === opt.v) o.selected = true;
+                    styleSelect.appendChild(o);
+                });
+                styleSelect.addEventListener('change', function () { st.lineStyle = styleSelect.value; });
+
+                row.appendChild(cb);
+                row.appendChild(nameDiv);
+                row.appendChild(nameInput);
+                row.appendChild(colorInput);
+                row.appendChild(widthSelect);
+                row.appendChild(styleSelect);
                 varListContainer.appendChild(row);
             });
         };
 
         renderList('');
 
-        // 搜索事件
         mxEvent.addListener(searchInput, 'input', function () {
             renderList(searchInput.value);
         });
@@ -921,24 +1023,38 @@ CustomDynamicDataView.prototype.createLabelCellRowVarSelect = function (label, c
 
         // 确定按钮
         mxEvent.addListener(dialogDiv.querySelector('.confirmBtn'), 'click', mxUtils.bind(this, function () {
-            const selectedArray = Array.from(localSelectedSet);
-            const newValue = selectedArray.join(',');
-            setValueFn(newValue);
+            // 收集所有选中的 dwkey
+            var selected = [];
+            var newCfg = {};
+            var dwkeys = Object.keys(localState);
+            dwkeys.forEach(function (key) {
+                var st = localState[key];
+                if (st.checked) {
+                    selected.push(key);
+                    newCfg[key] = {
+                        displayName: st.displayName,
+                        color: st.color,
+                        width: st.width,
+                        lineStyle: st.lineStyle
+                    };
+                }
+            });
 
-            // 更新显示
-            const displayNames = selectedArray.map(key => findVarNameByKey(key));
-            input.value = displayNames.join(', ');
-            input.title = newValue;
+            var newSnList = selected.join(',');
+            setValueFn(newSnList);
+            setSeriesConfig(newCfg);
+
+            // 更新输入框显示
+            input.value = selected.map(function (key) { return newCfg[key].displayName || findVarNameByKey(key); }).join(', ');
+            input.title = newSnList;
 
             this.editorUi.hideDialog(true, false);
         }));
 
-        // 取消按钮
+        // 取消 / 关闭
         mxEvent.addListener(dialogDiv.querySelector('.cancelBtn'), 'click', mxUtils.bind(this, function () {
             this.editorUi.hideDialog(true, false);
         }));
-
-        // 关闭按钮
         mxEvent.addListener(dialogDiv.querySelector('.rcui-layer-close'), 'click', mxUtils.bind(this, function () {
             this.editorUi.hideDialog(true, false);
         }));

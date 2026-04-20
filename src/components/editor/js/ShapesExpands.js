@@ -102,6 +102,8 @@ import mxRc_blazeSpecialEffects from "./expands/mxRc_blazeSpecialEffects";
 import mxRc_trendChart from "./expands/mxRc_trendChart";
 // 脉冲控制组件 - 用于点击触发脉冲信号控制
 import mxRc_pulseControl from "./expands/mxRc_pulseControl";
+// 公式计算器组件 - 用于多变量公式计算
+import mxRc_formulaCalculator from "./expands/mxRc_formulaCalculator";
 import mxRc_panelKnob from "./expands/mxRc_panelKnob";
 import mxRc_stepAdjuster from "./expands/mxRc_stepAdjuster";
 
@@ -188,6 +190,8 @@ mxCellRenderer.registerShape(mxRc_trendChart.prototype.cst.SHAPE_NAME, mxRc_tren
 mxCellRenderer.registerShape(mxRc_pulseControl.prototype.cst.SHAPE_NAME, mxRc_pulseControl);
 mxCellRenderer.registerShape(mxRc_panelKnob.prototype.cst.SHAPE_NAME, mxRc_panelKnob);
 mxCellRenderer.registerShape(mxRc_stepAdjuster.prototype.cst.SHAPE_NAME, mxRc_stepAdjuster);
+// 注册公式计算器组件
+mxCellRenderer.registerShape(mxRc_formulaCalculator.prototype.cst.SHAPE_NAME, mxRc_formulaCalculator);
 
 
 function mxCabinetsCabinet(bounds, fill, stroke, strokewidth) {

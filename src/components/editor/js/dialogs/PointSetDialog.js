@@ -202,7 +202,9 @@ VirtualVariablePanel.prototype.init = function () {
     };
 
     // 勾选功能配置
-    this.selectedIds = new Set(); // 存储选中的变量ID集合
+    const jsonStr = this.editorUi.GLOBAL_CONFIG.device.virvarJson;
+    const initialSavedList = jsonStr && jsonStr.length > 0 ? JSON.parse(jsonStr) : [];
+    this.selectedIds = new Set(initialSavedList.map(item => item.id)); // 存储选中的变量ID集合
 
     let contentHeight = this.config.height - 50;
     console.log('this.config.width', this.config.width)

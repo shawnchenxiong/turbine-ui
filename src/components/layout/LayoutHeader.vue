@@ -173,12 +173,12 @@
                                 <div class="new-dropdown-menu">
                                   <div class="drop-menu-top"></div>
                                   <div class="drop-menu-center">
-                                    <div 
+                                    <div
                                       v-for="grandChild in child.children"
                                       :key="grandChild.id"
                                       class="manual-menu-item"
                                       :class="{ 'is-active': isActivePath(grandChild.path) }"
-                                      @click="handleCommand(grandChild.path)"
+                                      @click="handleCommand(grandChild.path || (grandChild.children && grandChild.children.length > 0 ? grandChild.children[0].path : undefined))"
                                     >
                                       <span class="menu-name" :title="grandChild.name">{{ grandChild.name }}</span>
                                     </div>
@@ -368,7 +368,7 @@
                       :key="grandChild.id"
                       class="mobile-menu-item level-3"
                       :class="{ active: activeThirdMenu === grandChild.id }"
-                      @click="handleCommand(grandChild.path); closeMobileMenu()"
+                      @click="handleCommand(grandChild.path || (grandChild.children && grandChild.children.length > 0 ? grandChild.children[0].path : undefined)); closeMobileMenu()"
                     >
                       <span class="menu-text">{{ grandChild.name }}</span>
                     </div>
@@ -757,7 +757,8 @@ const handleSecondMenuWithChildrenClick = (menu: any) => {
 }
 
 // 下拉菜单命令处理
-const handleCommand = (command: string) => {
+const handleCommand = (command: string | undefined) => {
+  if (!command) return
   if (command === 'logout') {
     logout()
   } else {
@@ -1495,29 +1496,32 @@ onBeforeUnmount(() => {
 .submenu-trigger {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   width: 100%;
-  height: 36px; /* 固定高度，与el-dropdown-item-inner的line-height一致 */
-  line-height: 36px; /* 与el-dropdown-item-inner保持一致 */
+  height: 42px; /* 固定高度，增大为42px以配合更大字体 */
+  line-height: 42px; /* 与el-dropdown-item-inner保持一致 */
   padding: 0 7.6562px; /* 与el-dropdown-item-inner的padding完全一致 */
   cursor: pointer;
   color: rgb(96, 174, 254) !important;
-  font-size: 14px;
+  font-size: 18px; /* 增大字体为18px */
   transition: all 0.3s;
   position: relative;
   box-sizing: border-box;
-  margin: 0; /* 确保无额外margin */
+  margin-top: -1px; /* 重叠上面边框 */
+  border: 1px solid rgba(255, 255, 255, 0.8) !important; /* 增加外部边框 */
   
   .menu-name {
-    flex: 1;
+    flex: auto;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    text-align: center;
   }
   
   .arrow-right-icon {
-    margin-left: 12px;
-    font-size: 12px;
+    position: absolute;
+    right: 12px;
+    font-size: 14px; /* 稍微增大图标 */
     color: rgba(255, 255, 255, 0.6);
     transition: all 0.3s;
     flex-shrink: 0;
@@ -1563,12 +1567,16 @@ onBeforeUnmount(() => {
 
 /* 手动菜单项 */
 .manual-menu-item {
-  padding: 8px 20px;
+  padding: 0 10px;
   cursor: pointer;
   color: rgba(255, 255, 255, 0.85);
-  font-size: 14px;
+  font-size: 18px; /* 放大字体为18px */
+  line-height: 42px; /* 增加行高 */
   transition: all 0.3s;
   white-space: nowrap;
+  text-align: center; /* 居中 */
+  border: 1px solid rgba(255, 255, 255, 0.8); /* 增加内部线条 */
+  margin-top: -1px; /* 避免双重线条 */
   
   &:hover {
     background: rgba(0, 212, 255, 0.15);
@@ -1582,6 +1590,7 @@ onBeforeUnmount(() => {
   
   .menu-name {
     display: block;
+    text-align: center;
   }
 }
 

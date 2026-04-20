@@ -39,25 +39,44 @@ function App(editor, container, config, lightbox) {
             for (var i = 0; i < cells.length; i++) {
                 var cell = cells[i];
                 var style = graph.getCellStyle(cell);
-                if (style && style.shape === 'mxgraph.rc.singleImage' && style.imgUrl) {
-                    (function(c, url) {
+                var rawStyle = graph.getModel().getStyle(cell) || '';
+                if (style && style.shape === 'mxgraph.rc.singleImage' && style.imgUrl && rawStyle.indexOf('rcAutoResized=1') === -1) {
+                    (function(c, url, rs) {
                         var img = new Image();
                         img.onload = function() {
                             var geo = graph.getCellGeometry(c);
-                            if (geo && (geo.width !== this.naturalWidth || geo.height !== this.naturalHeight)) {
-                                graph.getModel().beginUpdate();
-                                try {
-                                    geo = geo.clone();
-                                    geo.width = this.naturalWidth;
-                                    geo.height = this.naturalHeight;
-                                    graph.getModel().setGeometry(c, geo);
-                                } finally {
-                                    graph.getModel().endUpdate();
+                            if (geo) {
+                                var nw = this.naturalWidth;
+                                var nh = this.naturalHeight;
+                                var targetW = nw;
+                                var targetH = nh;
+                                var maxSize = 200;
+
+                                if (nw > maxSize || nh > maxSize) {
+                                    var ratio = Math.min(maxSize / nw, maxSize / nh);
+                                    targetW = Math.round(nw * ratio);
+                                    targetH = Math.round(nh * ratio);
+                                }
+
+                                if (geo.width !== targetW || geo.height !== targetH) {
+                                    graph.getModel().beginUpdate();
+                                    try {
+                                        geo = geo.clone();
+                                        geo.width = targetW;
+                                        geo.height = targetH;
+                                        graph.getModel().setGeometry(c, geo);
+                                        // 记录缩放已完成，防止成组/解组被重复触发
+                                        graph.getModel().setStyle(c, rs + ';rcAutoResized=1');
+                                    } finally {
+                                        graph.getModel().endUpdate();
+                                    }
+                                } else {
+                                    graph.getModel().setStyle(c, rs + ';rcAutoResized=1');
                                 }
                             }
                         };
                         img.src = mxUtils.fixImg(url);
-                    })(cell, style.imgUrl);
+                    })(cell, style.imgUrl, rawStyle);
                 }
             }
         }
@@ -118,22 +137,9 @@ App.prototype.init = function () {
             });
         }
     }));
-
-    // 获取并缓存设备列表，用于 ID 到名称的映射
-    this.loadDeviceMap();
 };
 
-App.prototype.loadDeviceMap = function () {
-    api.getDeviceList({ pageSize: 9999 }).then(res => {
-        if (res.code === 200 && res.result && res.result.records) {
-            res.result.records.forEach(device => {
-                const sn = device.snSerial || device.sn || device.id;
-                const name = device.name || device.title || 'Unknown';
-                if (sn) this.deviceMap[sn] = name;
-            });
-        }
-    }).catch(err => console.error('加载设备映射失败:', err));
-};
+
 App.prototype.destroy = function () {
     if (this.mqttClient) {
         this.mqttClient.close();
@@ -410,34 +416,59 @@ App.prototype.changeVirvarValueMap = function (message) {
             usedArr = [];
         }
 
-        const keys = Object.keys(this.lastPointData || {});
-        const toCompute = keys.length > 0
-            ? usedArr.filter(it =>
-                mxUtils.isNotNullOrUndefined(it.points) &&
-                it.points.some(k => keys.indexOf(k) !== -1)
-            )
-            : usedArr;
+        if (!this.virvarValueMap) {
+            this.virvarValueMap = {};
+        }
+        if (!this.customFuncCache) {
+            this.customFuncCache = {};
+        }
 
-        this.virvarValueMap = toCompute.map(item => {
-            let defVal = mxUtils.convertDefaultValue(item.defaultValue, item.valueType);
-            if (mxUtils.isNotNullOrUndefined(item.customFunc)) {
-                let params = [];
-                if (mxUtils.isNotNullOrUndefined(item.points) && item.points.length > 0) {
-                    params = item.points.map(ptem => this.lastPointData[ptem]);
-                }
-                let customFunc = new Function(item.customFunc);
-                try {
-                    defVal = customFunc(params, defVal, item.id, echarts);
-                } catch (e) {
-                    console.log('计算虚拟变量结果异常', item.name, item, params, defVal, e);
-                }
+        const nextKeys = Object.keys(next);
+
+        usedArr.forEach(item => {
+            let needCompute = false;
+
+            // 是否在字典中缺失
+            if (!(item.id in this.virvarValueMap)) {
+                needCompute = true;
             }
-            item['resultVal'] = defVal;
-            return item;
-        }).reduce((obj, item) => {
-            obj[`${item.id}`] = item.resultVal;
-            return obj;
-        }, {});
+            // 此次调用是否是整体配置重载或者强制全量（此时 next 就是 lastPointData）
+            else if (next === this.lastPointData) {
+                needCompute = true;
+            }
+            // 依赖点发生了变化（在本次增加的 next 数据里记录了对应 key）
+            else if (nextKeys.length > 0 && mxUtils.isNotNullOrUndefined(item.points) && item.points.some(k => nextKeys.includes(k))) {
+                needCompute = true;
+            }
+            // 空 next 代表可能是一些兜底触发，也重新算一下
+            else if (nextKeys.length === 0) {
+                needCompute = true;
+            }
+
+            if (needCompute) {
+                let defVal = mxUtils.convertDefaultValue(item.defaultValue, item.valueType);
+                if (mxUtils.isNotNullOrUndefined(item.customFunc)) {
+                    let params = [];
+                    if (mxUtils.isNotNullOrUndefined(item.points) && item.points.length > 0) {
+                        params = item.points.map(ptem => this.lastPointData[ptem]);
+                    }
+                    try {
+                        let customFunc = this.customFuncCache[item.customFunc];
+                        if (!customFunc) {
+                            customFunc = new Function(item.customFunc);
+                            this.customFuncCache[item.customFunc] = customFunc;
+                        }
+                        let calculated = customFunc(params, defVal, item.id, echarts);
+                        if (calculated !== undefined) {
+                            defVal = calculated;
+                        }
+                    } catch (e) {
+                        console.log('计算虚拟变量结果异常', item.name, item, params, defVal, e);
+                    }
+                }
+                this.virvarValueMap[`${item.id}`] = defVal;
+            }
+        });
     } else {
         console.log('ajkshfgaskjfhaskjfhashjj11111111111111111111111111111111111111');
     }
@@ -491,6 +522,98 @@ App.prototype.openClickListener = function () {
         })
     );
 
+    // 新增：运行时组件交互高亮效果
+    let currentHoveredCell = null;
+    let currentHoveredState = null;
+
+    const isInteractiveComponent = function(cell) {
+        if (!cell) return false;
+        const style = graph.getCellStyle(cell);
+        if (!style) return false;
+
+        if (mxUtils.getValue(style, 'singleClickEvent', null) != null) return true;
+
+        const rcDprop = mxUtils.getValue(style, 'rcDprop', '');
+        if (rcDprop.indexOf('pulseControlValues') > -1) return true;
+
+        const et = mxUtils.getValue(style, 'erchenchiType', '');
+        if (et === 'pump' || et === 'valve') return true;
+
+        const shape = mxUtils.getValue(style, 'shape', '');
+        if (shape === 'mxgraph.rc.mxRc_pulseControl') return true;
+
+        const cursor = mxUtils.getValue(style, 'cursor', '');
+        if (cursor === 'pointer') return true;
+
+        const rounded = mxUtils.getValue(style, 'rounded', '0');
+        const fillColor = mxUtils.getValue(style, 'fillColor', 'none');
+        if (rounded === '1' && fillColor && fillColor !== 'none') return true;
+
+        return false;
+    };
+
+    const applyHover = function (state) {
+        if (!state) return;
+        const applyToNode = function(node) {
+            if (!node) return;
+            node.style.transition = 'filter 0.2s ease, transform 0.2s ease';
+            node.style.filter = 'brightness(1.15) contrast(1.05) drop-shadow(0 0 3px rgba(54,162,235,0.4))';
+        };
+        if (state.shape && state.shape.node) applyToNode(state.shape.node);
+        if (state.text && state.text.node) applyToNode(state.text.node);
+    };
+
+    const releaseHover = function (state) {
+        if (!state) return;
+        const releaseNode = function(node) {
+            if (!node) return;
+            node.style.transition = 'filter 0.2s ease, transform 0.2s ease';
+            node.style.filter = '';
+        };
+        if (state.shape && state.shape.node) releaseNode(state.shape.node);
+        if (state.text && state.text.node) releaseNode(state.text.node);
+    };
+
+    graph.addMouseListener({
+        mouseDown: function () {},
+        mouseMove: function (sender, me) {
+            let cell = me.getCell();
+            let targetCell = cell;
+
+            if (cell && !isInteractiveComponent(cell)) {
+                let parentCell = graph.model.getParent(cell);
+                if (parentCell && graph.model.isVertex(parentCell) && isInteractiveComponent(parentCell)) {
+                    targetCell = parentCell;
+                } else {
+                    targetCell = null;
+                }
+            } else if (!cell) {
+                targetCell = null;
+            }
+
+            if (targetCell !== currentHoveredCell) {
+                if (currentHoveredCell && currentHoveredState) {
+                    releaseHover(currentHoveredState);
+                }
+                currentHoveredCell = targetCell;
+                currentHoveredState = targetCell ? graph.view.getState(targetCell) : null;
+
+                if (currentHoveredCell && currentHoveredState) {
+                    applyHover(currentHoveredState);
+                }
+            }
+        },
+        mouseUp: function () {}
+    });
+
+    graph.container.addEventListener('mouseleave', function () {
+        if (currentHoveredCell && currentHoveredState) {
+            releaseHover(currentHoveredState);
+            currentHoveredCell = null;
+            currentHoveredState = null;
+        }
+    });
+
     // 新增：全局监听 HTML Input 元素的 Enter 键，用于触发反向控制提交
     mxEvent.addListener(document, 'keydown', mxUtils.bind(this, function (evt) {
         if (evt.keyCode === 13 && evt.target && evt.target.classList.contains('inputEle')) {
@@ -520,7 +643,44 @@ App.prototype.openClickListener = function () {
                         triggerCell = graph.getCompositeParent(cell);
                     }
                     console.log('检测到输入框 Enter 提交，触发单元格:', triggerCell.id);
-                    this.firePreviewMouseEvent('click', triggerCell);
+
+                    const triggerStyle = graph.getCellStyle(triggerCell);
+                    const singleDataBindStr = mxUtils.getValue(triggerStyle, 'singleDataBindValues', '');
+                    const sceStr = mxUtils.getValue(triggerStyle, 'singleClickEvent', '');
+
+                    // 新增：自动处理 singleDataBindValues 的反向下发 (针对主画布直接使用的参数设定行等)
+                    if (singleDataBindStr && !sceStr) {
+                        try {
+                            const config = JSON.parse(decodeURIComponent(singleDataBindStr));
+                            if (config.virvarId) {
+                                const pointInfo = this.getPointInfoByVirvarId(config.virvarId);
+                                if (pointInfo) {
+                                    const commandData = {
+                                        key: pointInfo.pointKey,
+                                        value: evt.target.value,
+                                        pointId: pointInfo.pointId,
+                                        sxDeviceId: pointInfo.sxDeviceId
+                                    };
+                                    const command = JSON.stringify({
+                                        deviceId: this.GLOBAL_CONFIG.deviceId,
+                                        type: 'changePointValue',
+                                        data: commandData
+                                    });
+                                    console.log('[参数设定行] 发送反向控制指令:', command);
+                                    this.sendReverseControlMsg(command);
+
+                                    let localData = {};
+                                    localData[pointInfo.pointKey] = evt.target.value;
+                                    this.doDeviceDatas(localData);
+                                    return; // 成功下发，拦截
+                                }
+                            }
+                        } catch (e) {
+                            console.error('[参数设定行] 解析 singleDataBindValues 失败', e);
+                        }
+                    }
+
+                    this.firePreviewMouseEvent('click', triggerCell, undefined, evt.target.value);
                 }
             }
         }
@@ -686,7 +846,7 @@ App.prototype.getControlPanelTriggerName = function (cell, graph) {
  * @param type
  * @param oneCell
  */
-App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph) {
+App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, implicitInputValue) {
     // console.log('firePreviewMouseEvent', type);
     // 优先使用传入的上下文 Graph (例如弹窗的 graph)，否则使用主编辑器 Graph
     const graph = contextGraph || this.editor.graph;
@@ -726,6 +886,17 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph) {
         return;
     }
 
+    // --- 检查是否有事件绑定（优先于开关切换） ---
+    // 如果 singleClickEvent/doubleClickEvent 配置了控制面板(clickType=4)等事件，
+    // 则跳过开关切换逻辑，直接走事件处理
+    let pendingClickEvent = null;
+    let pendingClickEventStr = mxUtils.getValue(cellStyle, type === 'click' ? 'singleClickEvent' : 'doubleClickEvent');
+    if (pendingClickEventStr) {
+        try {
+            pendingClickEvent = JSON.parse(decodeURIComponent(pendingClickEventStr));
+        } catch (e) { }
+    }
+
     // --- 开关组件 (Open/Close Switch) Toggle Logic ---
     const DPROP_OPEN_CLOSE = 'openCloseValues';
 
@@ -747,13 +918,13 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph) {
     }
     // console.log('DEBUG: firePreviewMouseEvent type=', type, 'switchRcDprop=', switchRcDprop);
 
-    if (switchRcDprop && switchRcDprop.split(',').includes(DPROP_OPEN_CLOSE) && type === 'click') {
+    if (switchRcDprop && switchRcDprop.split(',').includes(DPROP_OPEN_CLOSE) && type === 'click' && !(pendingClickEvent && pendingClickEvent.clickType != null)) {
         const configStr = mxUtils.getValue(switchCellStyle, DPROP_OPEN_CLOSE);
         // console.log('DEBUG: Switch configStr=', configStr);
         if (configStr) {
             try {
                 const config = JSON.parse(decodeURIComponent(configStr));
-                
+
                 // 只有在开启了下发控制模式时，才响应点击下发
                 if (!config.isControl) {
                     return;
@@ -781,13 +952,13 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph) {
                         if (isStateSwitch) {
                             currentVal = mxUtils.getValue(switchCellStyle, 'stateValue');
                         }
-                        
+
                         let isOn = currentVal === 'ON' || currentVal === '1' || String(currentVal).toLowerCase() === 'true';
 
                         // 从配置中获取 开/关 对应的下发值
                         let sendOnValue = config.controlOnValue != null ? config.controlOnValue : 1;
                         let sendOffValue = config.controlOffValue != null ? config.controlOffValue : 0;
-                        
+
                         // 尝试将字符串数值转为数字类型
                         sendOnValue = isNaN(Number(sendOnValue)) || sendOnValue === '' ? sendOnValue : Number(sendOnValue);
                         sendOffValue = isNaN(Number(sendOffValue)) || sendOffValue === '' ? sendOffValue : Number(sendOffValue);
@@ -841,10 +1012,16 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph) {
         }
     }
 
-    let clickEvent = mxUtils.getValue(cellStyle, type === 'click' ? 'singleClickEvent' : 'doubleClickEvent');
+    let clickEvent = pendingClickEvent;
     if (mxUtils.isNotNullOrUndefined(clickEvent)) {
-        clickEvent = JSON.parse(decodeURIComponent(clickEvent));
         if (mxUtils.isNotNullOrUndefined(clickEvent.clickType)) {
+            // 下发前确认：clickType 0（反向控制点位）或 1（反向控制指令）且勾选了确认框
+            if ((clickEvent.clickType === 0 || clickEvent.clickType === 1) && clickEvent.confirmBeforeSend) {
+                var actionLabel = clickEvent.clickType === 0 ? '下发点位控制' : '下发控制指令';
+                if (!confirm('确定要' + actionLabel + '吗？')) {
+                    return; // 用户取消，不下发
+                }
+            }
             if (clickEvent.clickType === 0) {
                 if (mxUtils.isNotNullOrUndefined(clickEvent.ctrlType)) {
                     if (clickEvent.ctrlType === 0) {
@@ -885,8 +1062,11 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph) {
                             }
                         }
                     } else if (clickEvent.ctrlType === 2) {
-                        console.log('[ctrlType2] 进入输入框取值下发, pointValueCellId:', clickEvent.pointValueCellId, 'pointKey:', clickEvent.pointKey);
-                        if (mxUtils.isNotNullOrUndefined(clickEvent.pointValueCellId)) {
+                        console.log('[ctrlType2] 进入输入框取值下发, pointValueCellId:', clickEvent.pointValueCellId, 'pointKey:', clickEvent.pointKey, 'implicitInputValue:', implicitInputValue);
+
+                        let finalValue = implicitInputValue;
+
+                        if (finalValue === undefined && mxUtils.isNotNullOrUndefined(clickEvent.pointValueCellId)) {
                             let divId = 'div_' + clickEvent.pointValueCellId;
                             // 优先在当前 Graph 容器内查找，以处理弹窗环境
                             let cellDiv = null;
@@ -904,32 +1084,36 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph) {
                                 let inputEle = cellDiv.querySelector('.inputEle');
                                 console.log('[ctrlType2] 查找 .inputEle:', inputEle ? '找到, value=' + inputEle.value : '未找到');
                                 if (inputEle) {
-                                    const metadata = this.getPointMetadata(clickEvent.pointKey);
-                                    console.log('[ctrlType2] getPointMetadata 结果:', metadata);
-                                    const commandData = {
-                                        key: clickEvent.pointKey,
-                                        value: inputEle.value,
-                                        ...(metadata && { pointId: metadata.pointId, sxDeviceId: metadata.sxDeviceId })
-                                    };
-                                    let command = JSON.stringify({
-                                        deviceId: this.GLOBAL_CONFIG.deviceId,
-                                        type: 'changePointValue',
-                                        data: commandData
-                                    });
-                                    console.log('[ctrlType2] 发送输入值修改点位值消息', command);
-                                    this.sendReverseControlMsg(command);
-                                    // 就地刷新
-                                    let localData = {};
-                                    localData[clickEvent.pointKey] = inputEle.value;
-                                    this.doDeviceDatas(localData);
+                                    finalValue = inputEle.value;
                                 } else {
                                     console.warn('[ctrlType2] cellDiv 内未找到 .inputEle, cellDiv innerHTML:', cellDiv.innerHTML.substring(0, 200));
                                 }
                             } else {
                                 console.warn('[ctrlType2] 未找到 divId:', divId);
                             }
+                        }
+
+                        if (finalValue !== undefined) {
+                            const metadata = this.getPointMetadata(clickEvent.pointKey);
+                            console.log('[ctrlType2] getPointMetadata 结果:', metadata);
+                            const commandData = {
+                                key: clickEvent.pointKey,
+                                value: finalValue,
+                                ...(metadata && { pointId: metadata.pointId, sxDeviceId: metadata.sxDeviceId })
+                            };
+                            let command = JSON.stringify({
+                                deviceId: this.GLOBAL_CONFIG.deviceId,
+                                type: 'changePointValue',
+                                data: commandData
+                            });
+                            console.log('[ctrlType2] 发送输入值修改点位值消息', command);
+                            this.sendReverseControlMsg(command);
+                            // 就地刷新
+                            let localData = {};
+                            localData[clickEvent.pointKey] = finalValue;
+                            this.doDeviceDatas(localData);
                         } else {
-                            console.warn('[ctrlType2] pointValueCellId 为空');
+                            console.warn('[ctrlType2] 未获取到输入框的值');
                         }
                     }
                 }
@@ -970,7 +1154,8 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph) {
                     this.triggerCellGlowEffect(oneCell, graph);
                     new ControlPanelDisplayDialog(this, clickEvent.controlPanelId, {
                         triggerCell: oneCell,
-                        triggerControlName: this.getControlPanelTriggerName(oneCell, graph)
+                        triggerControlName: this.getControlPanelTriggerName(oneCell, graph),
+                        controlPanelBindings: clickEvent.controlPanelBindings || []
                     }).show();
                 }
             }
@@ -1115,10 +1300,120 @@ App.prototype.sendReverseControlMsg = function (msg) {
     api.addDataDistribution(commandPayload).then(res => {
         console.log('%c[CX] ✅ 数据下发接口调用成功', 'color: green; font-weight: bold;', res);
         console.log('[CX] 📤 下发请求详情:', JSON.stringify(commandPayload, null, 2));
+
+        // 生成悬浮提示报文
+        let toastMessage = '成功下发命令';
+        try {
+            const msgObj = JSON.parse(msg);
+            if (msgObj.type === 'changePointValue' && msgObj.data) {
+                toastMessage = `✅ 成功下发设定值：${msgObj.data.key} = ${msgObj.data.value}`;
+            } else if (msgObj.type === 'ctrlCommand' && msgObj.data) {
+                toastMessage = `✅ 成功下发控制命令：${msgObj.data.command}`;
+            }
+        } catch (e) { }
+        this.showCommandToast(toastMessage);
+
     }).catch(err => {
         console.error('%c[CX] ❌ 数据下发接口调用失败', 'color: red; font-weight: bold;', err);
         console.log('[CX] 📤 下发请求详情:', JSON.stringify(commandPayload, null, 2));
     });
+};
+
+/**
+ * [新增] 显示悬浮窗口提示命令下发成功
+ * @param {string} message 提示信息文本
+ */
+App.prototype.showCommandToast = function (message) {
+    let toastContainer = document.getElementById('rc-command-toast-container');
+    if (!toastContainer) {
+        toastContainer = document.createElement('div');
+        toastContainer.id = 'rc-command-toast-container';
+        document.body.appendChild(toastContainer);
+    }
+    
+    // 强制赋予最新样式，采用 left:0; right:0; width:100% 加上 align-items: center 方式固定在正中央
+    toastContainer.style.cssText = 'position: fixed; top: 40px; left: 0; right: 0; width: 100%; z-index: 99999; display: flex; flex-direction: column; gap: 12px; pointer-events: none; align-items: center; justify-content: flex-start;';
+
+    const toastItem = document.createElement('div');
+    toastItem.className = 'rc-command-toast-item';
+    
+    // 基础样式定义，淡色半透明毛玻璃材质背景，上方滑入动画
+    toastItem.style.cssText = `
+        background: rgba(255, 255, 255, 0.85);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        color: #333333;
+        padding: 10px 24px;
+        border-radius: 6px;
+        border: 1px solid rgba(0, 0, 0, 0.05);
+        box-shadow: 0 6px 16px -8px rgba(0,0,0,0.08), 0 9px 28px 0 rgba(0,0,0,0.05), 0 12px 48px 16px rgba(0,0,0,0.03);
+        font-size: 14px;
+        font-weight: 500;
+        line-height: 1.5715;
+        white-space: pre-wrap;
+        text-align: center;
+        min-width: 200px;
+        margin: 0 auto;
+        transform: translateY(-40px);
+        opacity: 0;
+        transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.3s ease;
+        pointer-events: auto;
+    `;
+
+    toastItem.textContent = message;
+    toastContainer.appendChild(toastItem);
+
+    // 触发进入动画 (从上方往下滑入)
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            toastItem.style.transform = 'translateY(0)';
+            toastItem.style.opacity = '1';
+        });
+    });
+
+    // 自动销毁机制
+    setTimeout(() => {
+        toastItem.style.opacity = '0';
+        toastItem.style.transform = 'translateY(-40px)';
+        toastItem.style.transition = 'all 0.4s cubic-bezier(0.6, -0.28, 0.735, 0.045)';
+        setTimeout(() => {
+            if (toastItem.parentNode) {
+                toastItem.parentNode.removeChild(toastItem);
+            }
+        }, 400);
+    }, 3000);
+};
+
+// [新增] 在现有 MQTT / WebSocket 连接上重新发送订阅列表，无需断开重连。
+// 适用于运行时动态新增了绑定点位后，需要立即通知后端更新推送范围的场景。
+App.prototype.notifySubscriptionUpdate = function () {
+    var hasUsedPointJson = (this.GLOBAL_CONFIG.device && this.GLOBAL_CONFIG.device.hasUsedPointJson) || '';
+    if (!hasUsedPointJson) {
+        console.log('[notifySubscriptionUpdate] hasUsedPointJson 为空，跳过');
+        return;
+    }
+    var sourceType = this.GLOBAL_CONFIG['DATA_SOURCE_TYPE'];
+    if (sourceType === 'mqtt' && this.mqttClient && this.mqttClient.connected) {
+        var mqttPayload = {
+            deviceId: this.GLOBAL_CONFIG.deviceId,
+            clientId: this.GLOBAL_CONFIG.clientId,
+            hasUsedPointJson: hasUsedPointJson,
+        };
+        this.mqttClient.publish('topic/client/connected', JSON.stringify(mqttPayload));
+        console.log('[notifySubscriptionUpdate] 已通过 MQTT 重新发布连接消息');
+    } else if (sourceType === 'websocket' && this.websocketClient && this.websocketClient.connected) {
+        var wsPayload = {
+            type: 'client/connected',
+            data: {
+                deviceId: this.GLOBAL_CONFIG.deviceId,
+                hasUsedPointJson: hasUsedPointJson,
+            },
+        };
+        this.websocketClient.publish(JSON.stringify(wsPayload));
+        console.log('[notifySubscriptionUpdate] 已通过 WebSocket 重新发布连接消息');
+    } else {
+        console.log('[notifySubscriptionUpdate] 无活跃的 MQTT/WebSocket 连接，将在 checkDataCenter 重连时发送');
+    }
 };
 
 // 检查连接什么服务
@@ -1290,12 +1585,19 @@ App.prototype.checkStartMqtt = function (mqttOption) {
                 client.subscribe(topic1, (err) => {
                     if (!err) {
                         console.log(`订阅 topic1 ${topic1} 成功!`);
+                        // [修复] 附带当前已使用的点位订阅列表（hasUsedPointJson），
+                        // 确保后端在收到连接消息时即可获知完整的点位订阅信息，
+                        // 即使后端未从数据库重新加载也能按最新列表推送数据。
+                        var connectedPayload = {
+                            deviceId: this.GLOBAL_CONFIG.deviceId,
+                            clientId: mqttOption.mqttClientId,
+                        };
+                        if (this.GLOBAL_CONFIG.device && this.GLOBAL_CONFIG.device.hasUsedPointJson) {
+                            connectedPayload.hasUsedPointJson = this.GLOBAL_CONFIG.device.hasUsedPointJson;
+                        }
                         client.publish(
                             'topic/client/connected',
-                            JSON.stringify({
-                                deviceId: this.GLOBAL_CONFIG.deviceId,
-                                clientId: mqttOption.mqttClientId,
-                            })
+                            JSON.stringify(connectedPayload)
                         );
                     } else {
                         console.log('err', err);
@@ -1333,6 +1635,17 @@ App.prototype.doDeviceDatas = function (message) {
             // console.log('App.prototype.doDeviceDatas-for-i:', i, oneCell);
             if (!graph.getModel().isRoot(oneCell)) {
                 this.mappingCellDprop(graph, oneCell);
+
+                // 向趋势图组件推送实时数据
+                try {
+                    var cellState = graph.getView().getState(oneCell);
+                    if (cellState && cellState.shape && cellState.shape.cst &&
+                        cellState.shape.cst.SHAPE_NAME === 'mxgraph.rc.mxRc_trendChart') {
+                        cellState.shape.appendRealtimePoint(message);
+                    }
+                } catch (trendErr) {
+                    // 趋势图更新失败不影响其他组件
+                }
             }
         }
         // 触发全局设备数据更新事件，通知子窗口/弹窗刷新
@@ -1387,10 +1700,44 @@ App.prototype.mappingCellDprop = function (graph, oneCell) {
                     rcDpropValue.virvarId !== '' &&
                     rcDpropValue.virvarId !== 'null';
 
-                if (hasValidVirvar) {
-                    let outputValue = this.virvarValueMap[rcDpropValue.virvarId];
+                const hasValidVirvarIds = mxUtils.isNotNullOrUndefined(rcDpropValue.virvarIds) &&
+                    Array.isArray(rcDpropValue.virvarIds) &&
+                    rcDpropValue.virvarIds.length > 0;
+
+                if (hasValidVirvar || hasValidVirvarIds) {
+                    let outputValue;
+
+                    // 公式计算器特殊处理：多变量公式求值，结果写入 style:formulaResult（框体内显示）
+                    if (rcDpropValue.dpropKey === 'formulaCalculatorValues') {
+                        outputValue = this.evaluateFormula(rcDpropValue, this.virvarValueMap);
+                        if (outputValue !== undefined && outputValue !== null) {
+                            var resultStr = String(outputValue);
+                            if (rcDpropValue.outputType === 1) {
+                                resultStr = (rcDpropValue.prefix || '') + resultStr;
+                            } else if (rcDpropValue.outputType === 2) {
+                                resultStr = resultStr + (rcDpropValue.suffix || '');
+                            } else if (rcDpropValue.outputType === 3) {
+                                resultStr = (rcDpropValue.prefix || '') + resultStr + (rcDpropValue.suffix || '');
+                            }
+                            var currentResult = mxUtils.getValue(cellStyle, 'formulaResult', '');
+                            if (currentResult !== resultStr) {
+                                graph.getModel().beginUpdate();
+                                try {
+                                    graph.setCellStyles('formulaResult', resultStr, [oneCell]);
+                                } finally {
+                                    graph.getModel().endUpdate();
+                                }
+                            }
+                        }
+                    } else {
+                    if (hasValidVirvar) {
+                        outputValue = this.virvarValueMap[rcDpropValue.virvarId];
+                    } else if (hasValidVirvarIds && rcDpropValue.virvarIds[0]) {
+                        // 对于有多个 virvarIds 的情况（如果适用），暂时取第一个值作为主要输出
+                        outputValue = this.virvarValueMap[rcDpropValue.virvarIds[0]];
+                    }
                     // console.log('[mappingCellDprop-读取] cellId:', oneCell.id, 'propKey:', rcCommonDprops[j], 'virvarId:', rcDpropValue.virvarId, 'value:', outputValue, 'consType:', rcDpropValue.consType);
-                    
+
                     // 在编辑器设计模式下，如果绑定了变量但当前没有真实数据(undefined)，允许手动测试值介入
                     if (outputValue === undefined && rcDpropValue.dpropKey === 'openCloseValues') {
                         let staticVal = mxUtils.getValue(cellStyle, 'staticSwitchState', null);
@@ -1413,15 +1760,30 @@ App.prototype.mappingCellDprop = function (graph, oneCell) {
                         }
                         this.setDpropValueKeyData(graph, oneCell, cellStyle, rcDpropValue, outputValue);
                     } else if (rcDpropValue.consType === 5) {
-                        let mappedVal = mxUtils.getConditionValue(rcDpropValue.cons, outputValue);
-                        if (mappedVal !== null) {
-                            this.setDpropValueKeyData(graph, oneCell, cellStyle, rcDpropValue, mappedVal);
-                        } else if (outputValue !== undefined && rcDpropValue.dpropKey === 'openCloseValues') {
-                            // 兜底逻辑：绑定了变量但测试值未匹配到任何条件时，为了在编辑器能看到反馈
-                            let fallbackVal = (String(outputValue).trim() === '0' || String(outputValue).trim() === 'false') ? 0 : 1;
-                            this.setDpropValueKeyData(graph, oneCell, cellStyle, rcDpropValue, fallbackVal);
-                        }
+                        // 多变量组件：每个条件行有独立的 virvarId
+                        if (rcDpropValue.dpropKey === 'multiVarStateImageValues') {
+                            var mappedVal;
+                            if (rcDpropValue.logicMode) {
+                                mappedVal = this.evaluateMultiVarLogicConditions(rcDpropValue, this.virvarValueMap);
+                            } else {
+                                mappedVal = this.evaluateMultiVarConditions(rcDpropValue.cons, this.virvarValueMap);
+                            }
+                            if (mappedVal !== null) {
+                                this.setDpropValueKeyData(graph, oneCell, cellStyle, rcDpropValue, mappedVal);
+                            }
+                        } else {
+                            // 原有单变量逻辑
+                            let mappedVal = mxUtils.getConditionValue(rcDpropValue.cons, outputValue);
+                            if (mappedVal !== null) {
+                                this.setDpropValueKeyData(graph, oneCell, cellStyle, rcDpropValue, mappedVal);
+                            } else if (outputValue !== undefined && rcDpropValue.dpropKey === 'openCloseValues') {
+                                // 兜底逻辑：绑定了变量但测试值未匹配到任何条件时，为了在编辑器能看到反馈
+                                let fallbackVal = (String(outputValue).trim() === '0' || String(outputValue).trim() === 'false') ? 0 : 1;
+                                this.setDpropValueKeyData(graph, oneCell, cellStyle, rcDpropValue, fallbackVal);
+                            }
+                        } // end of else (原有单变量逻辑)
                     }
+                    } // end of else (非公式计算器分支)
                 } else {
                     // 二沉池 (Erchenchi): 如果未绑定变量，支持使用静态数值控制状态
                     if (rcDpropValue.dpropKey === 'erchenchiStatusValues') {
@@ -1467,6 +1829,182 @@ App.prototype.mappingCellDprop = function (graph, oneCell) {
             console.error(e);
         }
     }
+};
+
+/**
+ * 公式计算器 - 公式求值
+ * 根据绑定的多变量数据和用户定义的公式，计算并返回结果
+ *
+ * @param {Object} rcDpropValue - 公式计算器的属性配置对象
+ * @param {Object} virvarValueMap - 当前所有虚拟变量的值映射表
+ * @returns {string|number|undefined} - 计算结果，错误时返回 undefined
+ */
+App.prototype.evaluateFormula = function (rcDpropValue, virvarValueMap) {
+    const formula = rcDpropValue.formula;
+    if (!formula || typeof formula !== 'string' || formula.trim() === '') {
+        return undefined;
+    }
+
+    const variables = rcDpropValue.variables;
+    if (!Array.isArray(variables) || variables.length === 0) {
+        return undefined;
+    }
+
+    const logicMode = !!rcDpropValue.logicMode;
+
+    // 收集变量名和值
+    const varNames = [];
+    const varValues = [];
+    for (let i = 0; i < variables.length; i++) {
+        const v = variables[i];
+        if (!v.name || !v.virvarId) continue;
+        varNames.push(v.name);
+        const rawValue = virvarValueMap[v.virvarId];
+        let value;
+        if (rawValue !== undefined && rawValue !== null && !isNaN(Number(rawValue))) {
+            value = Number(rawValue);
+        } else {
+            value = 0;
+        }
+        varValues.push(value);
+    }
+
+    if (varNames.length === 0) {
+        return undefined;
+    }
+
+    try {
+        const fn = new Function(...varNames, 'Math', '"use strict"; return (' + formula + ')');
+        let result = fn(...varValues, Math);
+
+        // 逻辑运算模式：输出布尔值
+        if (logicMode) {
+            if (typeof result === 'boolean') {
+                return result ? 1 : 0;
+            }
+            return result ? 1 : 0;
+        }
+
+        // 正常运算模式：应用精度
+        const precision = (rcDpropValue.precision !== undefined && rcDpropValue.precision !== null)
+            ? rcDpropValue.precision
+            : 2;
+        if (typeof result === 'number' && isFinite(result)) {
+            result = Number(result.toFixed(precision));
+        }
+
+        return result;
+    } catch (e) {
+        console.error('[evaluateFormula] 公式求值错误:', formula, e.message);
+        return undefined;
+    }
+};
+
+/**
+ * 多变量组件 - 多变量条件求值
+ * 遍历每个条件行，每行有独立的 virvarId，
+ * 获取对应变量值后与比较条件匹配，第一个匹配的条件返回其 val（图片URL）
+ *
+ * @param {Array} conditions - 条件数组，每项 { virvarId, cot, min, max, val }
+ * @param {Object} virvarValueMap - 当前所有虚拟变量的值映射表
+ * @returns {string|null} 匹配到的 val（图片URL），未匹配返回 null
+ */
+App.prototype.evaluateMultiVarConditions = function (conditions, virvarValueMap) {
+    try {
+        var normalize = function (val) {
+            if (val === null || val === undefined) return val;
+            if (typeof val === 'boolean') return val ? 1 : 0;
+            if (val === 'true') return 1;
+            if (val === 'false') return 0;
+            var num = Number(val);
+            return isNaN(num) ? String(val) : num;
+        };
+
+        for (var i = 0; i < conditions.length; i++) {
+            var con = conditions[i];
+            if (!con.virvarId) continue;
+            if (con.val === null || con.val === undefined) continue;
+
+            var outputValue = virvarValueMap[con.virvarId];
+            if (outputValue === undefined || outputValue === null) continue;
+
+            var normalizedValue = normalize(outputValue);
+            var normalizedMin = normalize(con.min);
+            var normalizedMax = normalize(con.max);
+            var matched = false;
+
+            switch (con.cot) {
+                case 0: matched = (normalizedValue == normalizedMin); break;
+                case 1: matched = (normalizedValue != normalizedMin); break;
+                case 2: matched = (normalizedValue <= normalizedMin); break;
+                case 3: matched = (normalizedMin <= normalizedValue && normalizedValue <= normalizedMax); break;
+                case 4: matched = (normalizedValue >= normalizedMin); break;
+                case 5: matched = (String(normalizedValue).indexOf(String(normalizedMin)) !== -1); break;
+                case 6: matched = (String(normalizedValue).indexOf(String(normalizedMin)) === -1); break;
+                case 7: matched = (String(normalizedMin).indexOf(String(normalizedValue)) !== -1); break;
+                case 8: matched = (normalizedValue < normalizedMin || normalizedValue > normalizedMax); break;
+            }
+
+            if (matched) return con.val;
+        }
+    } catch (e) {
+        console.error('[evaluateMultiVarConditions] error:', e);
+    }
+    return null;
+};
+
+/**
+ * 多变量组件 - 逻辑条件模式求值
+ * 共享变量绑定 (variables: [{name, virvarId}])，每个状态卡有自由公式 (formula)，
+ * 公式结果为真时返回该状态的 val（图片URL）
+ *
+ * @param {Object} rcDpropValue - 属性配置对象，包含 variables 和 cons
+ * @param {Object} virvarValueMap - 当前所有虚拟变量的值映射表
+ * @returns {string|null} 匹配到的 val（图片URL），未匹配返回 null
+ */
+App.prototype.evaluateMultiVarLogicConditions = function (rcDpropValue, virvarValueMap) {
+    try {
+        var variables = rcDpropValue.variables;
+        var cons = rcDpropValue.cons;
+        if (!Array.isArray(variables) || variables.length === 0) return null;
+        if (!Array.isArray(cons) || cons.length === 0) return null;
+
+        // 收集变量名和值
+        var varNames = [];
+        var varValues = [];
+        for (var v = 0; v < variables.length; v++) {
+            var vari = variables[v];
+            if (!vari.name || !vari.virvarId) continue;
+            varNames.push(vari.name);
+            var rawValue = virvarValueMap[vari.virvarId];
+            var value;
+            if (rawValue !== undefined && rawValue !== null && !isNaN(Number(rawValue))) {
+                value = Number(rawValue);
+            } else {
+                value = 0;
+            }
+            varValues.push(value);
+        }
+        if (varNames.length === 0) return null;
+
+        // 遍历每个状态卡，执行公式求值
+        for (var i = 0; i < cons.length; i++) {
+            var state = cons[i];
+            if (!state.val) continue;
+            if (!state.formula || typeof state.formula !== 'string' || state.formula.trim() === '') continue;
+
+            try {
+                var fn = new Function(varNames, '"use strict"; return (' + state.formula + ')');
+                var result = fn.apply(null, varValues);
+                if (result) return state.val;
+            } catch (e) {
+                console.error('[evaluateMultiVarLogicConditions] formula error:', state.formula, e.message);
+            }
+        }
+    } catch (e) {
+        console.error('[evaluateMultiVarLogicConditions] error:', e);
+    }
+    return null;
 };
 
 App.prototype.setDpropValueKeyData = function (graph, oneCell, cellStyle, rcDpropValue, outputValue) {
@@ -1553,46 +2091,74 @@ App.prototype.setDpropValueKeyData = function (graph, oneCell, cellStyle, rcDpro
                     let childStyle = graph.getCellStyle(child);
                     let childType = mxUtils.getValue(childStyle, 'childType', null);
                     if (childType === 'inputPart') {
-                        if (child.getValue() != outputValue) {
+                        // 检查是否正在被聚焦编辑
+                        let domHasFocus = false;
+                        let divIdStr = 'div_' + child.id;
+                        let container = document.getElementById(divIdStr);
+                        // 先尝试在图表容器内查找（特别是针对弹窗），找不到再全局找
+                        if (!container && graph.container) {
+                            container = graph.container.querySelector('#' + divIdStr);
+                        }
+                        if (container) {
+                            let inputEle = container.querySelector('.inputEle');
+                            if (inputEle && document.activeElement === inputEle) {
+                                domHasFocus = true; // 用户正在输入，禁止重绘画布打断焦点
+                            }
+                        }
+
+                        if (!domHasFocus && child.getValue() != outputValue) {
                             graph.getModel().beginUpdate();
                             try {
                                 graph.getModel().setValue(child, outputValue);
                             } finally {
                                 graph.getModel().endUpdate();
                             }
-                            // 更新子组件 DOM (HTML文本框直接修改以触发视觉同步且不覆盖焦点)
-                            let container = document.getElementById('div_' + child.id);
+                            // 更新子组件 DOM (HTML文本框直接修改以触发视觉同步)
                             if (container) {
                                 let inputEle = container.querySelector('.inputEle');
-                                if (inputEle && document.activeElement !== inputEle) {
+                                if (inputEle) {
                                     inputEle.value = outputValue;
                                 }
                             } else {
                                 graph.refresh(child);
                             }
                         }
-                        return; // 找到并更新后直接返回
+                        return; // 找到并处理后直接返回
                     }
                 }
             }
 
-            if (oneCell.getValue() != outputValue) {
+            let shapeName = mxUtils.getValue(cellStyle, 'shape', '');
+            let isTextInput = (shapeName === 'mxgraph.rc.mxRc_htmlInput' || shapeName === 'mxgraph.rc.mxRc_htmlTextarea');
+            let domHasFocus = false;
+            let container = null;
+            if (isTextInput) {
+                let divIdStr = 'div_' + oneCell.id;
+                container = document.getElementById(divIdStr);
+                if (!container && graph.container) {
+                    container = graph.container.querySelector('#' + divIdStr);
+                }
+                if (container) {
+                    let inputEle = container.querySelector('.inputEle');
+                    if (inputEle && document.activeElement === inputEle) {
+                        domHasFocus = true;
+                    }
+                }
+            }
+
+            if (!domHasFocus && oneCell.getValue() != outputValue) {
                 graph.getModel().beginUpdate();
                 try {
                     graph.getModel().setValue(oneCell, outputValue);
                 } finally {
                     graph.getModel().endUpdate();
                 }
-                
+
                 // 针对 HTML 文本框及文本域组件特殊处理：
-                // 因为它们将输入框绘制在图元内部，修改模型值不会自动更新 DOM 内容，导致数据显示"有时候能更新有时候不能"（仅在组件重绘时更新）。
-                // 直接操作 DOM value 可以实现平滑更新，并且使用 activeElement 判断不打断用户的输入焦点。
-                let shapeName = mxUtils.getValue(cellStyle, 'shape', '');
-                if (shapeName === 'mxgraph.rc.mxRc_htmlInput' || shapeName === 'mxgraph.rc.mxRc_htmlTextarea') {
-                    let container = document.getElementById('div_' + oneCell.id);
+                if (isTextInput) {
                     if (container) {
                         let inputEle = container.querySelector('.inputEle');
-                        if (inputEle && document.activeElement !== inputEle) {
+                        if (inputEle) {
                             inputEle.value = outputValue;
                         }
                     } else {
@@ -1611,7 +2177,7 @@ App.prototype.setDpropValueKeyData = function (graph, oneCell, cellStyle, rcDpro
         // 增强：处理开关组件的视觉切换
         if (key === 'stateValue' && rcDpropValue.dpropKey === 'openCloseValues') {
             this.updateSwitchVisual(graph, oneCell, outputValue);
-            
+
             // 根据是否开启了下发控制，设置鼠标悬浮时的 cursor 样式
             if (rcDpropValue.isControl) {
                 graph.setCellStyles('cursor', 'pointer', [oneCell]);
@@ -1907,6 +2473,13 @@ EditorUi.prototype.getHasUsedPointJson = function () {
                             if (mxUtils.isNotNullOrUndefined(rcDpropValue.virvarId)) {
                                 usedIds[`${rcDpropValue.virvarId}`] = true;
                             }
+                            if (mxUtils.isNotNullOrUndefined(rcDpropValue.virvarIds) && Array.isArray(rcDpropValue.virvarIds)) {
+                                rcDpropValue.virvarIds.forEach(id => {
+                                    if (mxUtils.isNotNullOrUndefined(id)) {
+                                        usedIds[`${id}`] = true;
+                                    }
+                                });
+                            }
                         } catch (e) {
                         }
                     }
@@ -2173,6 +2746,11 @@ App.prototype.handleHtmlInputEnter = function (cell, cellStyle, inputValue) {
  * 脉冲控制组件点击处理
  * 功能：点击后发送高电平信号，延迟后自动发送低电平信号复位
  *
+ * 改进点：
+ * - 使s用 performance.now() 补偿 setTimeout 漂移，确保脉冲延迟精确
+ * - 基于连接状态的智能重试：通道断开时自动重试，通道正常时保底重试一次
+ * - 定时器生命周期管理：新脉冲启动时清理旧定时器，防止幽灵回调
+ *
  * @param {mxCell} cell - 被点击的组件
  * @param {Object} cellStyle - 组件样式配置
  */
@@ -2180,7 +2758,7 @@ App.prototype.handlePulseControlClick = function (cell, cellStyle) {
     const cellId = cell.id;
     const graph = this.editor.graph;
 
-    // 初始化脉冲状态管理（延迟初始化）
+    // 初始化脉冲状态管理
     if (!this._pulseState) {
         this._pulseState = {
             isPulsing: {},
@@ -2189,9 +2767,11 @@ App.prototype.handlePulseControlClick = function (cell, cellStyle) {
         };
     }
 
+    // 清理该组件之前残留的定时器，防止旧回调干扰本次脉冲
+    this._clearPulseTimers(cellId);
+
     // 检查是否正在执行脉冲
     if (this._pulseState.isPulsing[cellId]) {
-        // this.showTemporaryMessage('脉冲执行中，请稍候...', 'info', 1500);
         return;
     }
 
@@ -2201,6 +2781,7 @@ App.prototype.handlePulseControlClick = function (cell, cellStyle) {
     // 尝试从 pulseControlValues 中解析 virvarId (这是数据栏绑定的正确位置)
     const pulseConfigStr = mxUtils.getValue(cellStyle, 'pulseControlValues', '');
     console.log('[脉冲控制-调试] pulseTargetKey:', virvarId, 'pulseControlValues原始值:', pulseConfigStr ? pulseConfigStr.substring(0, 100) : '(空)');
+    let pulseConfirmEnabled = false;
     if (pulseConfigStr) {
         try {
             const pulseConfig = JSON.parse(decodeURIComponent(pulseConfigStr));
@@ -2208,20 +2789,45 @@ App.prototype.handlePulseControlClick = function (cell, cellStyle) {
             if (pulseConfig && pulseConfig.virvarId) {
                 virvarId = pulseConfig.virvarId;
             }
+            if (pulseConfig && pulseConfig.pulseConfirmEnabled) {
+                pulseConfirmEnabled = true;
+            }
         } catch (e) {
             console.error('[脉冲控制] 解析配置失败', e);
         }
     }
-    console.log('[脉冲控制-调试] 最终 virvarId:', virvarId);
+    console.log('[脉冲控制-调试] 最终 virvarId:', virvarId, 'pulseConfirmEnabled:', pulseConfirmEnabled);
 
     const highValue = mxUtils.getValue(cellStyle, 'pulseHighValue', '1');
     const lowValue = mxUtils.getValue(cellStyle, 'pulseLowValue', '0');
     const delay = parseInt(mxUtils.getValue(cellStyle, 'pulseDelay', '2000'), 10);
     const outputType = mxUtils.getValue(cellStyle, 'pulseOutputType', 'numeric');
 
+    // 下发前确认弹窗
+    if (pulseConfirmEnabled) {
+        if (!confirm('确定要发送脉冲控制指令吗？\n\n高电平: ' + highValue + '  →  延迟 ' + delay + 'ms  →  低电平: ' + lowValue)) {
+            return;
+        }
+    }
+
     // 参数验证
     if (!virvarId) {
         this.showTemporaryMessage('请先配置目标点位', 'error');
+        return;
+    }
+
+    // 检查通信通道是否可用
+    const dataSourceType = this.GLOBAL_CONFIG['DATA_SOURCE_TYPE'];
+    let isConnected = false;
+    if (dataSourceType === 'mqtt') {
+        isConnected = !!(this.mqttClient && this.mqttClient.connected);
+    } else if (dataSourceType === 'websocket') {
+        isConnected = !!(this.websocketClient && this.websocketClient.connected);
+    } else if (dataSourceType === 'http') {
+        isConnected = !!this.httpClient;
+    }
+    if (!isConnected) {
+        this.showTemporaryMessage('通信通道未连接，无法下发脉冲指令', 'error');
         return;
     }
 
@@ -2243,8 +2849,17 @@ App.prototype.handlePulseControlClick = function (cell, cellStyle) {
     // 刷新显示状态
     graph.refresh(cell);
 
-    // 发送值函数
+    // 发送值函数，返回 true 表示通道可用已发送，false 表示通道断开
     const sendPulseValue = (val) => {
+        // 检查通道是否仍然可用
+        if (dataSourceType === 'mqtt' && (!this.mqttClient || !this.mqttClient.connected)) {
+            console.warn('[脉冲控制] MQTT 已断开，跳过发送');
+            return false;
+        } else if (dataSourceType === 'websocket' && (!this.websocketClient || !this.websocketClient.connected)) {
+            console.warn('[脉冲控制] WebSocket 已断开，跳过发送');
+            return false;
+        }
+
         // 输出类型转换
         let sendVal = val;
         if (outputType === 'boolean') {
@@ -2268,45 +2883,90 @@ App.prototype.handlePulseControlClick = function (cell, cellStyle) {
         });
 
         this.sendReverseControlMsg(command);
+        return true;
     };
 
     // 1. 发送高电平（激活信号）
     sendPulseValue(highValue);
-    // this.showTemporaryMessage('⚡ 脉冲信号已发送', 'success', 1500);
 
-    // 2. 延迟后发送低电平（复位信号）
-    const timer1 = setTimeout(() => {
-        // 验证序列ID，防止旧定时器执行
-        if (this._pulseState.sequenceId[cellId] !== seqId) {
+    // 2. 精确延迟后发送低电平（复位信号）
+    //    使用 performance.now() 补偿 setTimeout 漂移，确保脉冲宽度精确
+    const startMs = performance.now();
+    const MAX_SEND_RETRIES = 2;     // 低电平最大重试次数（含首次发送）
+    const RETRY_INTERVAL_MS = 200;  // 重试间隔
+
+    const scheduleLowPulse = () => {
+        if (this._pulseState.sequenceId[cellId] !== seqId) return;
+
+        const elapsed = performance.now() - startMs;
+        const remaining = delay - elapsed;
+
+        if (remaining > 1) {
+            // 未到达目标时间：距离较远时用较大步长，接近目标时缩小步长以减少漂移
+            const nextTick = remaining > 50 ? remaining - 20 : remaining;
+            const timer = setTimeout(scheduleLowPulse, Math.max(nextTick, 0));
+            this._pulseState.timers[cellId].push(timer);
             return;
         }
 
-        sendPulseValue(lowValue);
+        // 目标时间到达，发送低电平（带智能重试）
+        let attempt = 0;
 
-        // 冗余发送确保复位（300ms后再发一次）
-        const timer2 = setTimeout(() => {
+        const sendLowWithRetry = () => {
             if (this._pulseState.sequenceId[cellId] !== seqId) return;
-            sendPulseValue(lowValue);
 
-            // 结束脉冲状态
-            this._pulseState.isPulsing[cellId] = false;
-            graph.refresh(cell);
-        }, 300);
+            const sent = sendPulseValue(lowValue);
+            attempt++;
 
-        this._pulseState.timers[cellId].push(timer2);
-    }, delay);
+            if (!sent && attempt < MAX_SEND_RETRIES) {
+                // 通道断开，等待后重试
+                console.warn('[脉冲控制] 低电平发送失败（通道断开），准备重试', attempt);
+                const retryTimer = setTimeout(sendLowWithRetry, RETRY_INTERVAL_MS);
+                this._pulseState.timers[cellId].push(retryTimer);
+            } else if (sent && attempt < MAX_SEND_RETRIES) {
+                // 发送成功，做一次保底重试确保到达
+                const retryTimer = setTimeout(() => {
+                    if (this._pulseState.sequenceId[cellId] !== seqId) return;
+                    sendPulseValue(lowValue);
+                    this._pulseState.isPulsing[cellId] = false;
+                    graph.refresh(cell);
+                }, RETRY_INTERVAL_MS);
+                this._pulseState.timers[cellId].push(retryTimer);
+            } else {
+                // 达到最大重试次数或保底重试完成
+                this._pulseState.isPulsing[cellId] = false;
+                graph.refresh(cell);
+            }
+        };
 
+        sendLowWithRetry();
+    };
+
+    // 启动精确延迟计时
+    const initialDelay = delay > 50 ? delay - 20 : delay;
+    const timer1 = setTimeout(scheduleLowPulse, Math.max(initialDelay, 0));
     this._pulseState.timers[cellId].push(timer1);
 
     // 安全超时（防止状态锁死）
+    const safetyTimeout = delay + MAX_SEND_RETRIES * RETRY_INTERVAL_MS + 3000;
     const safetyTimer = setTimeout(() => {
         if (this._pulseState.isPulsing[cellId] && this._pulseState.sequenceId[cellId] === seqId) {
             this._pulseState.isPulsing[cellId] = false;
             graph.refresh(cell);
         }
-    }, delay + 2000);
-
+    }, safetyTimeout);
     this._pulseState.timers[cellId].push(safetyTimer);
+};
+
+/**
+ * 清理指定组件的脉冲定时器
+ * @param {string} cellId - 组件ID
+ */
+App.prototype._clearPulseTimers = function (cellId) {
+    if (this._pulseState && Array.isArray(this._pulseState.timers[cellId])) {
+        this._pulseState.timers[cellId].forEach(t => clearTimeout(t));
+        this._pulseState.timers[cellId] = [];
+    }
 };
 
 /**

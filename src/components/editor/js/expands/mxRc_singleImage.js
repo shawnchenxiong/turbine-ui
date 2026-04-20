@@ -25,7 +25,16 @@ mxRc_singleImage.prototype.foreground = function (c, x, y, w, h) {
         const imgId = 'img_singleImage_' + this.state.cell.id;
         const divId = 'div_' + this.state.cell.id;
         cell.setAttribute('divId', divId);
-        const imgUrl = `${mxUtils.fixImg(this.style.imgUrl)}`
+        cell.setAttribute('imgId', imgId);
+        // 状态图片优先：当绑定变量条件匹配时，stateImage 会被运行时更新为匹配图片URL
+        // 如果 stateImage 有值则使用它，否则回退到原始 imgUrl（向后兼容旧组态文件）
+        let stateImg = style['stateImage'];
+        let imgUrl;
+        if (mxUtils.isNotNullOrUndefined(stateImg) && stateImg.trim().length > 0) {
+            imgUrl = `${mxUtils.fixImg(stateImg)}`;
+        } else {
+            imgUrl = `${mxUtils.fixImg(this.style.imgUrl)}`;
+        }
         var htmlStr = '';
         let background = style.fillColor || 'none';
         if(background != 'none'){

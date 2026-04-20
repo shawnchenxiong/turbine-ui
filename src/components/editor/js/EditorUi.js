@@ -43,6 +43,7 @@ import ConfirmTipDialog from './dialogs/ConfirmTipDialog';
 import ChooseVirvarDialog from './dialogs/ChooseVirvarDialog';
 import SetTablePropertiesDialog from './dialogs/SetTablePropertiesDialog';
 import ObjectFormDialog from './dialogs/ObjectFormDialog';
+import RegexBindDialog from './dialogs/RegexBindDialog';
 import { submenuImage } from '../images/base64';
 import { Spinner } from './utils/spin';
 
@@ -519,6 +520,30 @@ EditorUi.prototype.refreshCellPip = function (cell) {
             document.head.appendChild(style);
         }
         state.shape.node.getElementsByTagName('path')[1].setAttribute('class', styleId);
+
+        // 发光流动条：同色系霓虹灯外发光效果
+        const enableGlow = mxUtils.getValue(state.style, 'enableGlow', null);
+        if (enableGlow == '1') {
+            const baseColor = mxUtils.getValue(state.style, 'strokeColor', '#409eff');
+            const pipeNode = state.shape.node;
+            const fluidPath = pipeNode.getElementsByTagName('path')[1];
+
+            // 恢复流体为其原始颜色（如果之前被修改过）
+            fluidPath.setAttribute('stroke', baseColor);
+
+            // 清理之前添加的渐变边缘层（为了向后兼容和热更新清理）
+            const edgePath = pipeNode.querySelector('.glow-edge');
+            if (edgePath) {
+                edgePath.parentNode.removeChild(edgePath);
+            }
+
+            // 添加多层同色外发光，模拟霓虹灯的发光质感，而不改变流体本身的颜色
+            // 第一层小范围强发光，第二层大范围柔和发光
+            fluidPath.style.filter = `drop-shadow(0 0 3px ${baseColor}) drop-shadow(0 0 8px ${baseColor})`;
+
+            // 可选：稍微提高流体内部的亮度，以增加"光源"的质感，但不要变白
+            fluidPath.style.mixBlendMode = 'screen';
+        }
     }
 };
 
@@ -6377,6 +6402,15 @@ EditorUi.prototype.showPointSetDialog = function () {
     let w = 1400;
     let h = 900;
     let dlg = new PointSetDialog(this, { width: w, height: h });
+    this.showDialog(dlg.container, w, h, true, false, null, null, null, null, false);
+    let root = dlg.container.parentNode;
+    root.style.padding = '0px';
+}
+EditorUi.prototype.showRegexBindDialog = function () {
+    if (this.dialogs != null && this.dialogs.length > 0) return;
+    let w = 900;
+    let h = 600;
+    let dlg = new RegexBindDialog(this, { width: w, height: h });
     this.showDialog(dlg.container, w, h, true, false, null, null, null, null, false);
     let root = dlg.container.parentNode;
     root.style.padding = '0px';

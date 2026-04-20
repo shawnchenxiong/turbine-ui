@@ -950,9 +950,9 @@ mxSvgCanvas2D.prototype.rotate = function(theta, flipH, flipV, cx, cy)
 			var ty = (flipV) ? cy : 0;
 			var sy = (flipV) ? -1 : 1;
 
-			s.transform += 'translate(' + this.format(tx) + ',' + this.format(ty) + ')' +
-				'scale(' + this.format(sx) + ',' + this.format(sy) + ')' +
-				'translate(' + this.format(-tx) + ',' + this.format(-ty) + ')';
+			s.transform += 'translate(' + this.format(tx) + ',' + this.format(ty) + ') ' +
+				'scale(' + this.format(sx) + ',' + this.format(sy) + ') ' +
+				'translate(' + this.format(-tx) + ',' + this.format(-ty) + ') ';
 		}
 		
 		if (flipH ? !flipV : flipV)
@@ -1351,7 +1351,42 @@ mxSvgCanvas2D.prototype.updateTextNodes = function(x, y, w, h, align, valign, wr
 		}
 		
 		div.setAttribute('style', flex + 'margin-left: ' + Math.round(x + dx) + 'px;');
-		t += ((r != 0) ? ('rotate(' + r + ' ' + x + ' ' + y + ')') : '');
+		var isCustomShapeHtml = false;
+		
+		if (div != null)
+		{
+			if (typeof div.querySelector === 'function')
+			{
+				isCustomShapeHtml = div.querySelector('.rc_custom_view_outer_div') != null;
+			}
+			else if (div.firstChild != null && div.firstChild.getAttribute != null)
+			{
+				var cls = div.firstChild.getAttribute('class') || '';
+				isCustomShapeHtml = cls.indexOf('rc_custom_view_outer_div') >= 0;
+			}
+		}
+		var cx = x + w / 2;
+		var cy = y + h / 2;
+		
+		if (isCustomShapeHtml)
+		{
+			// Keep transform in unscaled coordinates for stability across zoom levels.
+			var canvasTr = this.state.transform || '';
+			var flipH = /scale\(\s*-1(?:\.0+)?\s*,\s*1(?:\.0+)?\s*\)/.test(canvasTr);
+			var flipV = /scale\(\s*1(?:\.0+)?\s*,\s*-1(?:\.0+)?\s*\)/.test(canvasTr);
+			
+			if (flipH || flipV)
+			{
+				t += 'translate(' + cx + ' ' + cy + ') scale(' + (flipH ? -1 : 1) + ' ' + (flipV ? -1 : 1) + ') translate(' + (-cx) + ' ' + (-cy) + ') ';
+			}
+			
+			var customRotation = (this.state.rotation || 0) + ((rotation != null) ? rotation : 0);
+			t += ((customRotation != 0) ? ('rotate(' + customRotation + ' ' + cx + ' ' + cy + ') ') : '');
+		}
+		else
+		{
+			t += ((r != 0) ? ('rotate(' + r + ' ' + x + ' ' + y + ')') : '');
+		}
 
 		// Output allows for reflow but Safari cannot use absolute position,
 		// transforms or opacity. https://bugs.webkit.org/show_bug.cgi?id=23113

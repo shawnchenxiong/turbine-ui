@@ -15,7 +15,7 @@ const handleTokenExpired = () => {
 	localStorage.removeItem('token');
 	localStorage.removeItem('Access-Token');
 	localStorage.removeItem('isLoggedIn');
-	
+
 	setTimeout(() => {
 		isTokenExpired = false;
 		window.location.href = '#/login';
@@ -45,13 +45,10 @@ service.interceptors.request.use(
 		const urlParams = searchParams.toString() ? searchParams : hashParams;
 		const token = localStorage.getItem('Access-Token') || localStorage.getItem('token') || urlParams.get('tt') || urlParams.get('token');
 		if (token) {
-			config.headers['X-Access-Token'] = token // 让每个请求携带自定义 token 请根据实际情况自行修改
+			config.headers['X-Access-Token'] = token
 			config.headers['Authorization'] = `Bearer ${token}`
 		}
 		config.headers['tenant-id'] = localStorage.getItem('TENANT_ID') || localStorage.getItem('tenantId') || localStorage.getItem('tenant_id') || urlParams.get('tenantId') || '0';
-		/* if (store.state.userInfo.token) {
-	  config.headers['X-Token'] = getToken() // 让每个请求携带token--['X-Token']为自定义key 请根据实际情况自行修改
-	} */
 		return config;
 	},
 	(error) => {
@@ -69,7 +66,7 @@ service.interceptors.response.use(
 		if (response.config.loading) {
 			closeLoading();
 		}
-		
+
 		const { data } = response;
 		// 处理 token 失效
 		if (data && (data.code === 401 || data.code === 403 || (data.message && (data.message.includes('token失效') || data.message.includes('未登录'))))) {
@@ -80,9 +77,6 @@ service.interceptors.response.use(
 		if (response.status != 200 || !response.data) {
 			return Promise.reject(new Error('请求错误'));
 		}
-		/* if(response.data.code != 0){
-			return Promise.reject(new Error(response.data.msg));
-		} */
 		return response.data;
 	},
 	(error) => {
@@ -92,11 +86,11 @@ service.interceptors.response.use(
 			closeLoading();
 		}
 		console.log('err' + error); // for debug
-		
+
 		if (error.response && (error.response.status === 401 || error.response.status === 403)) {
 			handleTokenExpired();
 		}
-		
+
 		return Promise.reject(error);
 	}
 );

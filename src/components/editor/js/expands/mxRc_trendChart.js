@@ -36,7 +36,6 @@ function mxRc_trendChart(bounds, fill, stroke, strokewidth) {
     this.stroke = stroke;
     this.strokewidth = null != strokewidth ? strokewidth : 0;
     this.chartInstance = null;
-    this.refreshTimer = null;
 }
 
 mxUtils.extend(mxRc_trendChart, mxShape);
@@ -127,19 +126,20 @@ mxRc_trendChart.prototype.initChart = function (divId, w, h) {
     // 初始化ECharts实例
     this.chartInstance = echarts.init(chartDom);
 
+    // 初始化实时数据缓冲区
+    this._realtimeBuffer = {};
+    this._renderThrottleTimer = null;
+
     const graph = this.state.view.graph;
     const isPreview = graph.isChromeless;
 
     if (isPreview) {
-        // 预览模式：获取真实数据
+        // 预览模式：获取真实数据，后续由MQTT实时推送
         this.loadAndRenderData();
     } else {
         // 编辑模式：显示示例数据
         this.renderDemoData();
     }
-
-    // 设置自动刷新
-    this.setupAutoRefresh();
 };
 
 /**
@@ -148,15 +148,30 @@ mxRc_trendChart.prototype.initChart = function (divId, w, h) {
 mxRc_trendChart.prototype.renderDemoData = function () {
     const chartStyle = mxUtils.getValue(this.style, 'trendChartStyle', 'dark');
     const colors = this.getSeriesColors();
+    const snList = this.getSnList();
+    const seriesCfg = this.getSeriesConfig();
 
-    const mockData = [
-        { name: '示例数据1', data: [120, 132, 101, 134, 90, 230, 210] },
-        { name: '示例数据2', data: [220, 182, 191, 234, 290, 330, 310] }
-    ];
+    let mockData = [];
+    if (snList && snList.length > 0) {
+        mockData = snList.map((sn, index) => {
+            const baseValue = 100 + index * 50;
+            return {
+                sn: sn,
+                name: this.getSnDisplayName(sn),
+                data: [baseValue, baseValue+12, baseValue-19, baseValue+34, baseValue-10, baseValue+100, baseValue+80]
+            };
+        });
+    } else {
+        mockData = [
+            { sn: null, name: '示例数据1', data: [120, 132, 101, 134, 90, 230, 210] },
+            { sn: null, name: '示例数据2', data: [220, 182, 191, 234, 290, 330, 310] }
+        ];
+    }
 
     const series = mockData.map((item, index) => {
-        const color = colors[index % colors.length];
-        return this.buildSeriesItem(item.name, item.data, color, chartStyle);
+        const cfg = item.sn ? seriesCfg[item.sn] : null;
+        const color = (cfg && cfg.color) || colors[index % colors.length];
+        return this.buildSeriesItem(item.name, item.data, color, chartStyle, cfg);
     });
 
     const option = this.buildChartOption({
@@ -232,6 +247,37 @@ mxRc_trendChart.prototype.loadAndRenderData = async function () {
         }
         console.error('[TrendChart] 加载数据失败:', error);
         this.renderErrorState('数据加载失败: ' + error.message);
+    }
+};
+
+/**
+ * 渲染空状态或错误状态文本
+ */
+mxRc_trendChart.prototype.renderEmptyState = function (msg) {
+    if (this.chartInstance) {
+        this.chartInstance.clear();
+        this.chartInstance.setOption({
+            title: {
+                text: msg,
+                left: 'center',
+                top: 'middle',
+                textStyle: { color: '#999', fontSize: 14 }
+            }
+        });
+    }
+};
+
+mxRc_trendChart.prototype.renderErrorState = function (msg) {
+    if (this.chartInstance) {
+        this.chartInstance.clear();
+        this.chartInstance.setOption({
+            title: {
+                text: msg,
+                left: 'center',
+                top: 'middle',
+                textStyle: { color: '#ff4d4f', fontSize: 14 }
+            }
+        });
     }
 };
 
@@ -349,6 +395,32 @@ mxRc_trendChart.prototype.parseAndRenderData = function (response, snList) {
                 } else if (response.result.list && Array.isArray(response.result.list)) {
                     rawData = response.result.list;
                     console.log('[TrendChart] 数据来源: response.result.list');
+                } else {
+                    // 如果 result 下直接是按 sn 分类的对象 { "sn1": [...], "sn2": [...] }
+                    let extracted = [];
+                    Object.keys(response.result).forEach(key => {
+                        const vals = response.result[key];
+                        if (Array.isArray(vals)) {
+                            vals.forEach(v => {
+                                if (v === null || v === undefined) return;
+                                // 先检查数组格式 [timestamp, value]，再检查对象格式
+                                if (Array.isArray(v) && v.length >= 2) {
+                                    extracted.push({ sn: key, timestamp: v[0], value: v[1] });
+                                } else if (typeof v === 'object') {
+                                    if (!v.sn && !v.deviceSn) v.sn = key;
+                                    extracted.push(v);
+                                }
+                            });
+                        }
+                    });
+                    if (extracted.length > 0) {
+                        rawData = extracted;
+                        console.log('[TrendChart] 数据来源: response.result (键值对SN映射)');
+                    } else {
+                        // 回退：尝试展平
+                        rawData = Object.values(response.result).flat().filter(item => item !== null && typeof item === 'object' && !Array.isArray(item));
+                        console.log('[TrendChart] 数据来源: response.result (对象展平)');
+                    }
                 }
             }
             // 格式5: 直接是数组
@@ -365,7 +437,7 @@ mxRc_trendChart.prototype.parseAndRenderData = function (response, snList) {
     }
 
     if (rawData.length === 0) {
-        console.warn('[TrendChart] 解析后数据为空，渲染空图表（显示坐标轴）');
+        console.warn('[TrendChart] 解析后数据为空，等待MQTT实时数据推送');
     }
 
     // 按SN分组数据
@@ -376,12 +448,21 @@ mxRc_trendChart.prototype.parseAndRenderData = function (response, snList) {
         seriesKeys: Object.keys(groupedData.series)
     });
 
-    // 构建图表配置（即使没有数据也构建，以显示坐标轴）
-    const option = this.buildChartOptionFromData(groupedData);
-
-    if (this.chartInstance) {
-        this.chartInstance.setOption(option, true);
+    // 将API返回的历史数据存入实时缓冲区
+    if (!this._realtimeBuffer) this._realtimeBuffer = {};
+    if (rawData.length > 0) {
+        for (const sn in groupedData.series) {
+            const dataMap = groupedData.series[sn];
+            const data = groupedData.timestamps.map(ts => {
+                const val = dataMap[ts];
+                return val !== undefined ? [ts, val] : null;
+            }).filter(item => item !== null);
+            this._realtimeBuffer[sn] = data;
+        }
     }
+
+    // 从缓冲区渲染图表
+    this._updateChartFromBuffer();
     return; // 明确结束
 };
 
@@ -405,8 +486,13 @@ mxRc_trendChart.prototype.groupDataBySn = function (rawData, snList) {
     // 分组数据
     rawData.forEach((item, index) => {
         // 尝试多种字段名获取SN
-        const sn = item.sn || item.deviceSn || item.snSerial || item.device_sn ||
+        let sn = item.sn || item.deviceSn || item.snSerial || item.device_sn ||
             item.pointKey || item.pointName || item.key || item.name || '';
+
+        // 如果后端返回列表每一行无明确绑定的编号，默认赋值到首个请求变量名上
+        if (!sn && snList.length === 1) {
+            sn = snList[0];
+        }
 
         // 尝试多种字段名获取时间戳
         let timestamp = item.timestamp || item.ts || item.time || item.createTime ||
@@ -511,6 +597,7 @@ mxRc_trendChart.prototype.buildChartOptionFromData = function (groupedData) {
     // 构建系列数据 - 使用 [timestamp, value] 格式
     const seriesData = [];
     const colors = this.getSeriesColors();
+    const seriesCfg = this.getSeriesConfig();
     let colorIndex = 0;
 
     const chartStyle = mxUtils.getValue(this.style, 'trendChartStyle', 'dark');
@@ -523,8 +610,9 @@ mxRc_trendChart.prototype.buildChartOptionFromData = function (groupedData) {
             return val !== undefined ? [ts, val] : null;
         }).filter(item => item !== null);
 
-        let color = colors[colorIndex % colors.length];
-        let seriesItem = this.buildSeriesItem(this.getSnDisplayName(sn), data, color, chartStyle);
+        const cfg = seriesCfg[sn];
+        const color = (cfg && cfg.color) || colors[colorIndex % colors.length];
+        let seriesItem = this.buildSeriesItem(this.getSnDisplayName(sn), data, color, chartStyle, cfg);
 
         seriesData.push(seriesItem);
 
@@ -571,6 +659,8 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
     const showLegend = mxUtils.getValue(this.style, 'trendShowLegend', '1') === '1';
     const showTitle = mxUtils.getValue(this.style, 'trendShowTitle', '1') === '1';
     const showTooltip = mxUtils.getValue(this.style, 'trendShowTooltip', '1') === '1';
+    const showDataZoom = mxUtils.getValue(this.style, 'trendShowDataZoom', '0') === '1';
+    const enablePlayback = mxUtils.getValue(this.style, 'trendEnablePlayback', '0') === '1';
 
     // 根据时间跨度计算合适的时间格式
     const ONE_DAY = 24 * 60 * 60 * 1000;
@@ -605,14 +695,6 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
                 color: titleColor,
                 fontSize: 14,
                 fontWeight: 'bold'
-            }
-        },
-        legend: {
-            show: showLegend,
-            top: 35,
-            type: 'scroll', // 防止图例过多溢出
-            textStyle: {
-                color: textColor
             }
         },
         tooltip: {
@@ -695,16 +777,27 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
         },
         legend: {
             show: showLegend,
+            right: 10,
             top: showTitle ? 35 : 10,
+            orient: 'vertical',
+            type: 'scroll',
+            itemWidth: 14,
+            itemHeight: 8,
+            itemGap: 8,
+            data: (series || []).map(function (s) { return s.name; }),
             textStyle: {
-                color: textColor
-            }
+                color: textColor,
+                fontSize: 11
+            },
+            backgroundColor: chartStyle === 'dark' ? 'rgba(26,26,46,0.7)' : 'rgba(255,255,255,0.7)',
+            borderRadius: 4,
+            padding: [4, 8]
         },
         grid: {
             left: '3%',
-            right: '4%',
-            bottom: '8%',
-            top: showTitle ? (showLegend ? 70 : 50) : (showLegend ? 50 : 30),
+            right: showLegend ? '22%' : '4%',
+            bottom: showDataZoom ? '15%' : '8%',
+            top: showTitle ? 40 : 25,
             containLabel: true
         },
         xAxis: useTimeAxis ? {
@@ -769,7 +862,47 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
                 }
             }
         },
-        series: series
+        series: series,
+        dataZoom: showDataZoom || enablePlayback ? [
+            {
+                type: 'slider',
+                xAxisIndex: 0,
+                filterMode: 'none',
+                height: 20,
+                bottom: 10,
+                borderColor: 'transparent',
+                backgroundColor: chartStyle === 'dark' ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)',
+                fillerColor: chartStyle === 'dark' ? 'rgba(64,158,255,0.2)' : 'rgba(64,158,255,0.2)',
+                handleStyle: { color: '#409eff' },
+                textStyle: { color: textColor }
+            },
+            {
+                type: 'inside',
+                xAxisIndex: 0,
+                filterMode: 'none'
+            },
+            {
+                type: 'inside', // 支持 Y 轴缩放
+                yAxisIndex: 0,
+                filterMode: 'empty'
+            }
+        ] : [],
+        toolbox: enablePlayback ? {
+            show: true,
+            feature: {
+                dataZoom: { yAxisIndex: 'none' },
+                restore: {},
+                saveAsImage: {}
+            },
+            iconStyle: { borderColor: textColor }
+        } : {
+            show: showDataZoom,
+            feature: {
+                dataZoom: { yAxisIndex: 'none' },
+                restore: {}
+            },
+            iconStyle: { borderColor: textColor }
+        }
     };
 };
 
@@ -782,17 +915,16 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
  * @returns {Object} { startTime, endTime }
  */
 mxRc_trendChart.prototype.getTimeRangeConfig = function () {
-    // 获取时间模式配置
     const timeMode = mxUtils.getValue(this.style, 'trendTimeMode', 'realtime');
 
     let startTime, endTime;
 
     if (timeMode === 'history') {
         // 历史数据模式 (自定义时间)
-        startTime = parseInt(mxUtils.getValue(this.style, 'trendStartTime', Date.now() - TIME_CONSTANTS.HOUR));
+        startTime = parseInt(mxUtils.getValue(this.style, 'trendStartTime', Date.now() - 3600000));
         endTime = parseInt(mxUtils.getValue(this.style, 'trendEndTime', Date.now()));
     } else {
-        // 实时数据模式 (预设时间范围，包含最近30天)
+        // 实时数据模式
         const presetKey = mxUtils.getValue(this.style, 'trendTimePreset', 'hour_1');
 
         if (presetKey === 'custom') {
@@ -800,15 +932,19 @@ mxRc_trendChart.prototype.getTimeRangeConfig = function () {
             endTime = Date.now();
             startTime = endTime - customSec * 1000;
         } else {
-            try {
-                const range = getPresetTimeRange(presetKey);
-                startTime = range.startTime;
-                endTime = range.endTime;
-            } catch (e) {
-                console.warn('[TrendChart] 预设时间范围获取失败，使用默认值');
-                startTime = Date.now() - TIME_CONSTANTS.HOUR;
-                endTime = Date.now();
-            }
+            endTime = Date.now();
+            let offsetMs = 3600000; // 默认1小时
+            
+            if (presetKey === 'minute_1') offsetMs = 60 * 1000;
+            else if (presetKey === 'minute_5') offsetMs = 5 * 60 * 1000;
+            else if (presetKey === 'minute_30') offsetMs = 30 * 60 * 1000;
+            else if (presetKey === 'hour_1') offsetMs = 3600000;
+            else if (presetKey === 'hour_3') offsetMs = 3 * 3600000;
+            else if (presetKey === 'day_1') offsetMs = 24 * 3600000;
+            else if (presetKey === 'day_7') offsetMs = 7 * 24 * 3600000;
+            else if (presetKey === 'day_30') offsetMs = 30 * 24 * 3600000;
+            
+            startTime = endTime - offsetMs;
         }
     }
 
@@ -844,23 +980,28 @@ mxRc_trendChart.prototype.getChartTitle = function () {
  * @returns {string} 显示名称
  */
 mxRc_trendChart.prototype.getSnDisplayName = function (sn) {
-    // 尝试获取自定义显示名称配置
-    const nameMap = mxUtils.getValue(this.style, 'trendSnNames', '');
-
-    if (nameMap) {
-        try {
-            const names = JSON.parse(decodeURIComponent(nameMap));
-            if (names[sn]) {
-                return names[sn];
-            }
-        } catch (e) {
-            // 解析失败，使用原始SN
-        }
+    // 优先从趋势系列配置中获取
+    const cfg = this.getSeriesConfig();
+    if (cfg[sn] && cfg[sn].displayName) {
+        return cfg[sn].displayName;
     }
-
     // 默认返回SN的最后部分作为显示名称
     const parts = sn.split('_');
     return parts[parts.length - 1] || sn;
+};
+
+/**
+ * 获取每个SN的系列配置（名称、颜色、粗细、线型）
+ * @returns {Object} { sn: { displayName, color, width, lineStyle }, ... }
+ */
+mxRc_trendChart.prototype.getSeriesConfig = function () {
+    const raw = mxUtils.getValue(this.style, 'trendSeriesConfig', '');
+    if (!raw) return {};
+    try {
+        return JSON.parse(decodeURIComponent(raw));
+    } catch (e) {
+        try { return JSON.parse(raw); } catch (e2) { return {}; }
+    }
 };
 
 /**
@@ -963,101 +1104,115 @@ mxRc_trendChart.prototype.renderErrorState = function (message) {
 };
 
 // ============================================
-// 自动刷新
+// MQTT实时数据接收
 // ============================================
 
 /**
- * 设置自动刷新
+ * 接收MQTT实时数据并追加到图表
+ * 由App.js的doDeviceDatas调用
+ * @param {Object} message - MQTT消息对象，如 {"t_sy001_TIMESTAMP":1776299309618,"t_sy001_MX1":26.29}
  */
-mxRc_trendChart.prototype.setupAutoRefresh = function () {
-    const graph = this.state.view.graph;
-    const isPreview = graph.isChromeless;
+mxRc_trendChart.prototype.appendRealtimePoint = function (message) {
+    if (!this.chartInstance || !message) return;
 
-    if (!isPreview) {
-        return; // 编辑模式不自动刷新
+    const snList = this.getSnList();
+    if (snList.length === 0) return;
+
+    // 提取时间戳：查找 *_TIMESTAMP 键
+    let timestamp = null;
+    for (let key in message) {
+        if (key.endsWith('_TIMESTAMP')) {
+            timestamp = message[key];
+            break;
+        }
+    }
+    if (!timestamp) {
+        timestamp = Date.now();
     }
 
-    const refreshInterval = parseInt(mxUtils.getValue(this.style, 'trendRefreshInterval', '0'));
+    // 初始化缓冲区
+    if (!this._realtimeBuffer) this._realtimeBuffer = {};
+
+    // 提取各SN的值并存入缓冲区
+    let hasUpdate = false;
+    snList.forEach(sn => {
+        if (message[sn] === undefined) return;
+        const value = parseFloat(message[sn]);
+        if (isNaN(value)) return;
+
+        if (!this._realtimeBuffer[sn]) this._realtimeBuffer[sn] = [];
+        this._realtimeBuffer[sn].push([timestamp, value]);
+        hasUpdate = true;
+    });
+
+    if (!hasUpdate) return;
+
+    // 节流渲染：最多每500ms更新一次图表
+    if (!this._renderThrottleTimer) {
+        this._renderThrottleTimer = setTimeout(() => {
+            this._renderThrottleTimer = null;
+            this._updateChartFromBuffer();
+        }, 500);
+    }
+};
+
+/**
+ * 从实时数据缓冲区重新渲染图表
+ */
+mxRc_trendChart.prototype._updateChartFromBuffer = function () {
+    if (!this.chartInstance || !this._realtimeBuffer) return;
+
+    const snList = this.getSnList();
+    const chartStyle = mxUtils.getValue(this.style, 'trendChartStyle', 'dark');
+    const colors = this.getSeriesColors();
+    const timeConfig = this.getTimeRangeConfig();
     const timeMode = mxUtils.getValue(this.style, 'trendTimeMode', 'realtime');
 
-    // 历史模式下，不进行自动刷新
-    if (timeMode === 'history') {
-        return;
-    }
+    const now = Date.now();
+    const windowMs = timeConfig.endTime - timeConfig.startTime;
+    const windowStart = timeMode === 'realtime' ? now - windowMs : timeConfig.startTime;
+    const windowEnd = timeMode === 'realtime' ? now : timeConfig.endTime;
 
-    if (refreshInterval > 0) {
-        // 清除已有定时器
-        if (this.refreshTimer) {
-            clearInterval(this.refreshTimer);
-        }
+    const seriesData = [];
+    const seriesCfg = this.getSeriesConfig();
+    snList.forEach((sn, index) => {
+        let data = this._realtimeBuffer[sn] || [];
 
-        // 设置数据刷新定时器
-        this.refreshTimer = setInterval(() => {
-            console.log('[TrendChart] 自动刷新数据');
-            this.loadAndRenderData();
-        }, refreshInterval * 1000);
+        // 裁剪超出时间窗口的旧数据
+        data = data.filter(p => p[0] >= windowStart);
+        this._realtimeBuffer[sn] = data;
 
-        console.log('[TrendChart] 自动刷新已启用，间隔:', refreshInterval, '秒');
+        const cfg = seriesCfg[sn];
+        const color = (cfg && cfg.color) || colors[index % colors.length];
+        seriesData.push(this.buildSeriesItem(
+            this.getSnDisplayName(sn), data, color, chartStyle, cfg
+        ));
+    });
 
-        // 实时模式：启用平滑滚动（每200ms更新X轴范围）
-        if (timeMode === 'realtime') {
-            this.startSmoothScroll();
-        }
-    }
-};
+    const option = this.buildChartOption({
+        title: this.getChartTitle(),
+        series: seriesData,
+        isDemo: false,
+        useTimeAxis: true,
+        xAxisMin: windowStart,
+        xAxisMax: windowEnd,
+        duration: windowMs
+    });
 
-/**
- * 启动平滑滚动定时器
- * 每200ms更新一次X轴范围，使时间轴持续平滑滚动
- */
-mxRc_trendChart.prototype.startSmoothScroll = function () {
-    // 清除已有的滚动定时器
-    if (this.scrollTimer) {
-        clearInterval(this.scrollTimer);
-    }
+    console.log('[TrendChart] _updateChartFromBuffer option.legend:', JSON.stringify(option.legend));
+    console.log('[TrendChart] _updateChartFromBuffer series names:', seriesData.map(s => s.name));
 
-    this.scrollTimer = setInterval(() => {
-        if (!this.chartInstance) return;
-
-        // 直接使用 getTimeRangeConfig 获取当前应该显示的时间范围
-        // 这样可以复用 custom 和 preset 的逻辑，无需维护两份映射
-        const timeConfig = this.getTimeRangeConfig();
-
-        // 只更新X轴范围，不重新加载数据
-        this.chartInstance.setOption({
-            xAxis: {
-                min: timeConfig.startTime,
-                max: timeConfig.endTime
-            }
-        }, false); // false表示不合并，只更新指定的配置
-    }, 200);
-
-    console.log('[TrendChart] 平滑滚动已启用');
-};
-
-/**
- * 停止平滑滚动
- */
-mxRc_trendChart.prototype.stopSmoothScroll = function () {
-    if (this.scrollTimer) {
-        clearInterval(this.scrollTimer);
-        this.scrollTimer = null;
-    }
+    this.chartInstance.setOption(option, true);
 };
 
 /**
  * 销毁组件时清理资源
  */
 mxRc_trendChart.prototype.destroy = function () {
-    if (this.refreshTimer) {
-        clearInterval(this.refreshTimer);
-        this.refreshTimer = null;
-    }
-
-    // 清理平滑滚动定时器
-    if (this.scrollTimer) {
-        clearInterval(this.scrollTimer);
-        this.scrollTimer = null;
+    // 清理渲染节流定时器
+    if (this._renderThrottleTimer) {
+        clearTimeout(this._renderThrottleTimer);
+        this._renderThrottleTimer = null;
     }
 
     if (this.chartInstance) {
@@ -1088,7 +1243,10 @@ mxRc_trendChart.prototype.hexToRgba = function (hex, alpha) {
  * 构建单个系列配置
  * 根据chartStyle生成不同的series配置项
  */
-mxRc_trendChart.prototype.buildSeriesItem = function (seriesName, data, color, chartStyle) {
+mxRc_trendChart.prototype.buildSeriesItem = function (seriesName, data, color, chartStyle, seriesCfg) {
+    const lineWidth = (seriesCfg && seriesCfg.width) || 2;
+    const lineStyleType = (seriesCfg && seriesCfg.lineStyle) || 'solid';
+
     let seriesItem = {
         name: seriesName,
         data: data,
@@ -1108,9 +1266,25 @@ mxRc_trendChart.prototype.buildSeriesItem = function (seriesName, data, color, c
         };
     } else {
         seriesItem.type = 'line';
-        seriesItem.smooth = true;
-        seriesItem.connectNulls = true;
-        seriesItem.lineStyle = { width: 2, color: color };
+        const interpolationMode = mxUtils.getValue(this.style, 'trendInterpolationMode', 'linear');
+        if (interpolationMode === 'step') {
+            seriesItem.step = 'end';
+            seriesItem.smooth = false;
+            seriesItem.connectNulls = true;
+        } else if (interpolationMode === 'smooth') {
+            delete seriesItem.step;
+            seriesItem.smooth = true;
+            seriesItem.connectNulls = true;
+        } else if (interpolationMode === 'none') {
+            delete seriesItem.step;
+            seriesItem.smooth = false;
+            seriesItem.connectNulls = false;
+        } else { // linear
+            delete seriesItem.step;
+            seriesItem.smooth = false;
+            seriesItem.connectNulls = true;
+        }
+        seriesItem.lineStyle = { width: lineWidth, color: color, type: lineStyleType };
         seriesItem.showSymbol = data.length < 100;
         seriesItem.symbolSize = 5;
 

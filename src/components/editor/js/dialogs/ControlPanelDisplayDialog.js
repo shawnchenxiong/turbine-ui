@@ -63,215 +63,527 @@ function normalizeListResponse(res) {
 
 ControlPanelDisplayDialog.prototype.show = async function () {
     var self = this;
-
+    
     // ====================================================================
-    // 快速路径 1：优先使用已传入的完整面板对象（含 content）
+    // 防止连续点击导致弹出多个控制面板，要求只有第一个点击生效
+    // 使用 panelId 和 triggerCell 的 id 作为唯一标识
     // ====================================================================
-    if (this.panel && this.panel.content) {
-        await self.createDialog(this.panel);
+    var singletonId = 'rc-cp-wnd-' + this.panelId + '-' + (this.triggerCell ? this.triggerCell.id : '');
+    if (document.getElementById(singletonId)) {
         return;
     }
 
-    // ====================================================================
-    // 辅助函数：从 URL 的 search 或 hash 部分提取查询参数
-    // 兼容 ?scadaId=xxx 和 #/?scadaId=xxx 两种路由格式
-    // ====================================================================
-    var getQueryParam = function (name) {
-        var reg = new RegExp('(^|&|\\\\?)' + name + '=([^&]*)(&|$)');
-        var r = window.location.search.substr(1).match(reg);
-        if (r != null) return unescape(r[2]);
-        var hash = window.location.hash;
-        var qIndex = hash.indexOf('?');
-        if (qIndex > -1) {
-            r = hash.substring(qIndex + 1).match(reg);
-            if (r != null) return unescape(r[2]);
-        }
-        return null;
-    };
-
-    var panelId = self.panelId;
-    console.log('[控制面板加载] 开始加载面板, panelId:', panelId);
+    var panel = null;
 
     // ====================================================================
-    // 快速路径 2：通过后端 queryById 接口直接按 ID 精确查询
-    // 这是最高效的方式，一次请求即可获取到完整面板数据
+    // 【重构】步骤1：立即计算触发组件位置，创建窗口壳体并展示 loading 动画
+    //         让用户在点击瞬间就能看到面板窗口弹出，消除感知延迟
     // ====================================================================
-    try {
-        var directRes = await api.getControlPanelByIdRemote({ id: panelId });
-        var directData = directRes.data || directRes;
+    var triggerGeo = this.getTriggerGeometry();
 
-        if (directData) {
-            // 适配多种后端返回格式
-            var directPanel = null;
-            if (directData.result && directData.result.content) {
-                directPanel = directData.result;
-            } else if (directData.content) {
-                directPanel = directData;
-            } else if (directData.data && directData.data.content) {
-                directPanel = directData.data;
+    // ====================================================================
+    // 【优化】在显示 loading 壳体前，先尝试提取面板真实尺寸，解决闪烁问题
+    // ====================================================================
+    var targetW = 280;
+    var targetH = 400;
+    
+    // 如果已经有面板内容，尝试解析实际尺寸
+    if (this.panel && this.panel.content) {
+        try {
+            var doc = mxUtils.parseXml(this.panel.content);
+            var root = doc.documentElement;
+            var swimlane = root.querySelector('mxCell[style*="swimlane"]');
+            if (swimlane) {
+                var geo = swimlane.querySelector('mxGeometry');
+                if (geo) {
+                    targetW = parseFloat(geo.getAttribute('width')) || targetW;
+                    targetH = parseFloat(geo.getAttribute('height')) || targetH;
+                }
             }
+        } catch(e) {
+            console.warn('[尺寸同步] 解析面板XML失败', e);
+        }
+    }
 
-            if (directPanel && directPanel.content) {
-                console.log('[控制面板加载] 通过 queryById 加载成功:', directPanel.name || panelId);
-                await self.createDialog(directPanel);
+    var shellResult = this.createLoadingShell(triggerGeo, targetW, targetH);
+    var wnd = shellResult.wnd;
+    
+    // 给窗口壳体赋予唯一 ID
+    if (wnd && wnd.div) {
+        wnd.div.id = singletonId;
+    }
+
+    var shellContainer = shellResult.container;
+    var loadingEl = shellResult.loadingEl;
+
+    // ====================================================================
+    // 步骤2：异步加载面板数据（窗口已可见，用户不再感到延迟）
+    // ====================================================================
+    if (this.panel && this.panel.content) {
+        panel = this.panel;
+    }
+
+    if (!panel) {
+        var getQueryParam = function (name) {
+            var reg = new RegExp('(^|&|\\\\?)' + name + '=([^&]*)(&|$)');
+            var r = window.location.search.substr(1).match(reg);
+            if (r != null) return unescape(r[2]);
+            var hash = window.location.hash;
+            var qIndex = hash.indexOf('?');
+            if (qIndex > -1) {
+                r = hash.substring(qIndex + 1).match(reg);
+                if (r != null) return unescape(r[2]);
+            }
+            return null;
+        };
+
+        var panelId = self.panelId;
+
+        try {
+            var directRes = await api.getControlPanelByIdRemote({ id: panelId });
+            var directData = directRes.data || directRes;
+            if (directData) {
+                var directPanel = null;
+                if (directData.result && directData.result.content) directPanel = directData.result;
+                else if (directData.content) directPanel = directData;
+                else if (directData.data && directData.data.content) directPanel = directData.data;
+                if (directPanel && directPanel.content) panel = directPanel;
+            }
+        } catch (directErr) {
+            console.warn('[控制面板加载] queryById 失败, 降级:', directErr);
+        }
+
+        if (!panel) {
+            var scadaId = getQueryParam('scadaId') || getQueryParam('id') || getQueryParam('deviceId');
+            var extractList = function (res) {
+                var data = res.data || res;
+                var list = [];
+                if (data && (data.code === 200 || data.success)) {
+                    if (data.result && Array.isArray(data.result.records)) list = data.result.records;
+                    else if (data.result && Array.isArray(data.result)) list = data.result;
+                    else if (data.data && Array.isArray(data.data)) list = data.data;
+                } else if (Array.isArray(data)) {
+                    list = data;
+                }
+                return list;
+            };
+            try {
+                var fetchProject = scadaId
+                    ? api.getControlPanelListRemote({ pageNo: 1, pageSize: 1000, scadaId: scadaId })
+                    : Promise.resolve([]);
+                var fetchGlobal = api.getControlPanelListRemote({ pageNo: 1, pageSize: 1000, scadaId: '' });
+                var results = await Promise.all([
+                    fetchProject.catch(function () { return []; }),
+                    fetchGlobal.catch(function () { return []; })
+                ]);
+                var projectList = Array.isArray(results[0]) ? results[0] : extractList(results[0]);
+                var globalList = Array.isArray(results[1]) ? results[1] : extractList(results[1]);
+                globalList = globalList.filter(function (p) { return !p.scadaId; });
+                panel = projectList.concat(globalList).find(function (p) { return String(p.id) === String(panelId); });
+                if (!panel || !panel.content) {
+                    // 加载失败，关闭 loading 壳体
+                    self.closeWindowWithAnimation(wnd);
+                    mxUtils.alert('无法加载控制面板数据 (ID: ' + panelId + ')');
+                    return;
+                }
+            } catch (listErr) {
+                self.closeWindowWithAnimation(wnd);
+                mxUtils.alert('无法加载控制面板数据');
                 return;
             }
         }
-        console.warn('[控制面板加载] queryById 未返回有效数据, 降级到列表搜索');
-    } catch (directErr) {
-        console.warn('[控制面板加载] queryById 请求失败, 降级到列表搜索:', directErr);
     }
 
     // ====================================================================
-    // 降级路径：从面板列表中搜索（同时搜索项目面板 + 全局面板）
+    // 步骤3：数据就绪，填充真实内容到已展开的窗口中
     // ====================================================================
-    var scadaId = getQueryParam('scadaId') || getQueryParam('id') || getQueryParam('deviceId');
-    console.log('[控制面板加载] 列表搜索降级, scadaId:', scadaId, ', panelId:', panelId);
-
-    // 辅助函数：从 API 响应中提取面板列表
-    var extractList = function (res) {
-        var data = res.data || res;
-        var list = [];
-        if (data && (data.code === 200 || data.success)) {
-            if (data.result && Array.isArray(data.result.records)) {
-                list = data.result.records;
-            } else if (data.result && Array.isArray(data.result)) {
-                list = data.result;
-            } else if (data.data && Array.isArray(data.data)) {
-                list = data.data;
-            }
-        } else if (Array.isArray(data)) {
-            list = data;
-        }
-        return list;
-    };
-
     try {
-        // 并行请求：项目面板列表 + 全局面板列表
-        var fetchProject = scadaId
-            ? api.getControlPanelListRemote({ pageNo: 1, pageSize: 1000, scadaId: scadaId })
-            : Promise.resolve([]);
-        var fetchGlobal = api.getControlPanelListRemote({ pageNo: 1, pageSize: 1000, scadaId: '' });
-
-        var results = await Promise.all([
-            fetchProject.catch(function () { return []; }),
-            fetchGlobal.catch(function () { return []; })
-        ]);
-
-        var projectList = Array.isArray(results[0]) ? results[0] : extractList(results[0]);
-        var globalList = Array.isArray(results[1]) ? results[1] : extractList(results[1]);
-        // 全局面板过滤（排除有 scadaId 的项目面板）
-        globalList = globalList.filter(function (p) { return !p.scadaId; });
-
-        var allPanels = projectList.concat(globalList);
-        console.log('[控制面板加载] 列表搜索结果: 项目面板', projectList.length, '个, 全局面板', globalList.length, '个');
-
-        var foundPanel = allPanels.find(function (p) { return String(p.id) === String(panelId); });
-
-        if (foundPanel && foundPanel.content) {
-            console.log('[控制面板加载] 从列表中找到面板:', foundPanel.name || panelId);
-            await self.createDialog(foundPanel);
-        } else {
-            console.error('[控制面板加载] 所有路径均未找到面板, panelId:', panelId);
-            mxUtils.alert('无法加载控制面板数据 (ID: ' + panelId + ')');
-        }
-    } catch (listErr) {
-        console.error('[控制面板加载] 列表搜索异常:', listErr);
-        mxUtils.alert('无法加载控制面板数据');
+        await self.createDialog(panel, wnd, shellContainer, loadingEl, triggerGeo);
+    } catch (e) {
+        console.error('[控制面板] createDialog 渲染失败:', e);
+        self.closeWindowWithAnimation(wnd);
+        mxUtils.alert('渲染控制面板失败');
     }
 };
 
-ControlPanelDisplayDialog.prototype.fetchAllMonitorPoints = async function () {
-    const deviceRes = await api.getDeviceList({
-        page: 1,
-        pageSize: 9999,
-        deviceName: '',
-        snSerial: '',
-        sn: '',
-        online: 0,
-        active: 0,
-        alarm: 0
-    });
-
-    const deviceList = normalizeListResponse(deviceRes);
-    const allPoints = [];
-
-    for (let i = 0; i < deviceList.length; i++) {
-        const device = deviceList[i];
-        if (!device || !device.id) continue;
-
-        try {
-            const pointRes = await api.getMonitorList({ deviceId: device.id, pageNo: 1, page: 1, pageSize: 9999 });
-            const pointList = normalizeListResponse(pointRes);
-            pointList.forEach(point => {
-                if (point) {
-                    point.deviceSn = device.sn || device.snSerial;
-                    allPoints.push(point);
-                }
-            });
-        } catch (e) {
-            console.error('获取设备点位失败:', device.id, e);
+/**
+ * 【新增】获取触发组件的完整几何信息（屏幕坐标 + 尺寸）
+ * 用于计算动画的起始状态（位置、大小比例）
+ * @returns {{ x: number, y: number, width: number, height: number, centerX: number, centerY: number }}
+ */
+ControlPanelDisplayDialog.prototype.getTriggerGeometry = function() {
+    if (this.triggerCell && this.app && this.app.editor && this.app.editor.graph) {
+        var graph = this.app.editor.graph;
+        var state = graph.view.getState(this.triggerCell);
+        if (state) {
+            var container = graph.container;
+            var rect = container.getBoundingClientRect();
+            // 考虑滚动偏移量，获取组件在视口中的精确位置
+            var scrollLeft = container.scrollLeft || 0;
+            var scrollTop = container.scrollTop || 0;
+            var compX = rect.left + state.x - scrollLeft;
+            var compY = rect.top + state.y - scrollTop;
+            var compW = state.width;
+            var compH = state.height;
+            return {
+                x: compX,
+                y: compY,
+                width: compW,
+                height: compH,
+                centerX: compX + compW / 2,
+                centerY: compY + compH / 2
+            };
         }
     }
+    // 降级：返回屏幕中心点
+    return {
+        x: document.body.clientWidth / 2 - 40,
+        y: document.body.clientHeight / 2 - 40,
+        width: 80,
+        height: 80,
+        centerX: document.body.clientWidth / 2,
+        centerY: document.body.clientHeight / 2
+    };
+};
 
-    return allPoints;
+/**
+ * 【新增】立即创建窗口壳体（loading态），点击瞬间展示
+ * 从触发组件的位置+尺寸开始，做平移放大动画展开到屏幕中央
+ * @param {Object} triggerGeo - 触发组件的几何信息
+ * @returns {{ wnd: mxWindow, container: HTMLElement, loadingEl: HTMLElement }}
+ */
+ControlPanelDisplayDialog.prototype.createLoadingShell = function(triggerGeo, targetW, targetH) {
+    var self = this;
+
+    // 注入全局 CSS 动画定义（仅首次）
+    if (!document.getElementById('rc-panel-anim-style')) {
+        var styleEl = document.createElement('style');
+        styleEl.id = 'rc-panel-anim-style';
+        styleEl.textContent =
+            // loading 旋转动画
+            '@keyframes rcPanelLoadingSpin {' +
+            '  0%   { transform: rotate(0deg); }' +
+            '  100% { transform: rotate(360deg); }' +
+            '}' +
+            // loading 脉冲光晕
+            '@keyframes rcPanelLoadingPulse {' +
+            '  0%,100% { opacity: 0.3; }' +
+            '  50%     { opacity: 1.0; }' +
+            '}';
+        document.head.appendChild(styleEl);
+    }
+
+    // loading 壳体初始尺寸（数据加载期间的待展示尺寸）
+    var shellW = targetW || 280;
+    var shellH = targetH || 400;
+
+    // 创建 loading 容器
+    var container = document.createElement('div');
+    container.style.overflow = 'hidden';
+    container.style.background = '#0a1a3c';
+    container.style.position = 'relative';
+    container.style.width = shellW + 'px';
+    container.style.height = shellH + 'px';
+    container.style.display = 'flex';
+    container.style.alignItems = 'center';
+    container.style.justifyContent = 'center';
+
+    // loading 动画元素
+    var loadingEl = document.createElement('div');
+    loadingEl.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:14px;';
+    loadingEl.innerHTML =
+        '<div style="width:36px;height:36px;border:3px solid rgba(0,210,255,0.2);border-top-color:rgba(0,210,255,0.9);border-radius:50%;animation:rcPanelLoadingSpin 0.8s linear infinite;"></div>' +
+        '<div style="color:rgba(0,210,255,0.7);font-size:13px;font-family:Arial,sans-serif;animation:rcPanelLoadingPulse 1.5s ease-in-out infinite;">加载控制面板...</div>';
+    container.appendChild(loadingEl);
+
+    // 窗口最终位置(屏幕中央)
+    var finalX = (document.body.clientWidth - shellW) / 2;
+    var finalY = (document.body.clientHeight - shellH) / 2;
+
+    // 创建 mxWindow（放置在最终位置）
+    var wnd = new mxWindow('控制面板', container, finalX, finalY, shellW, shellH, false, true);
+    wnd.minimizable = false;
+    wnd.maximizable = false;
+    wnd.setScrollable(false);
+    wnd.setResizable(false);
+    wnd.setClosable(true);
+
+    // 隐藏标题栏
+    if (wnd.table != null && wnd.table.rows.length > 0) {
+        wnd.table.rows[0].style.display = 'none';
+    }
+
+    // ── 动画核心：从组件位置/尺寸 → 屏幕中央 ──
+    if (wnd.div != null) {
+        wnd.div.style.boxShadow = '0 0 20px rgba(0,0,0,0.8)';
+        wnd.div.style.border = '1px solid #1e3a6e';
+        wnd.div.style.borderRadius = '2px';
+        wnd.div.style.background = '#0a1a3c';
+        wnd.div.style.overflow = 'hidden';
+
+        // 计算缩放比例：组件尺寸 / 窗口尺寸
+        var scaleX = triggerGeo.width / shellW;
+        var scaleY = triggerGeo.height / shellH;
+        var initScale = Math.max(0.05, Math.min(scaleX, scaleY)); // 取较小值保持比例，但不小于0.05
+
+        // 计算位移：从窗口最终中心到组件中心的偏移
+        var wndCenterX = finalX + shellW / 2;
+        var wndCenterY = finalY + shellH / 2;
+        var offsetX = triggerGeo.centerX - wndCenterX;
+        var offsetY = triggerGeo.centerY - wndCenterY;
+
+        // 初始状态：定位到组件位置 + 缩放到组件尺寸 + 半透明
+        wnd.div.style.transformOrigin = '50% 50%';
+        wnd.div.style.transform = 'translate(' + offsetX + 'px, ' + offsetY + 'px) scale(' + initScale + ')';
+        wnd.div.style.opacity = '0.2';
+        // 不设 transition，让初始态立即生效
+
+        // 下一帧启动展开动画
+        requestAnimationFrame(function () {
+            // 设置动画过渡
+            wnd.div.style.transition = 'transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease-out';
+            requestAnimationFrame(function () {
+                // 展开到屏幕中央，恢复原始尺寸
+                wnd.div.style.transform = 'translate(0, 0) scale(1)';
+                wnd.div.style.opacity = '1';
+            });
+        });
+
+        // 保存触发几何信息和窗口位置，供关闭动画和后续内容填充时使用
+        wnd._rcTriggerGeo = triggerGeo;
+        wnd._rcFinalPos = { x: finalX, y: finalY, w: shellW, h: shellH };
+    }
+    if (wnd.td != null) {
+        wnd.td.style.background = 'transparent';
+        wnd.td.style.border = 'none';
+        wnd.td.style.padding = '0px';
+    }
+
+    // 关闭按钮
+    var closeBtn = document.createElement('div');
+    closeBtn.innerHTML = '✕';
+    closeBtn.style.cssText = 'position:absolute;top:8px;right:10px;width:24px;height:24px;line-height:24px;text-align:center;font-size:16px;color:#ccc;cursor:pointer;z-index:10000;transition:color 0.2s;';
+    closeBtn.title = '关闭';
+    closeBtn.onmouseover = function () { this.style.color = '#ff4d4f'; };
+    closeBtn.onmouseout = function () { this.style.color = '#ccc'; };
+    mxEvent.addListener(closeBtn, 'click', function (evt) {
+        evt.stopPropagation();
+        self.closeWindowWithAnimation(wnd);
+    });
+    container.appendChild(closeBtn);
+
+    // 【注意】点击外部关闭在 createDialog 中注册，此处暂不注册，避免 loading 态被误关闭
+
+    wnd.setVisible(true);
+
+    return { wnd: wnd, container: container, loadingEl: loadingEl };
+};
+
+// ============================================================
+// [重构] 使用 findMonitorByRegex 接口替代全量遍历
+// 旧方案：获取所有设备 → 遍历所有设备的所有点位 → 客户端过滤
+// 新方案：直接调用 /device/findMonitorByRegex 接口，由服务端返回匹配结果
+// ============================================================
+ControlPanelDisplayDialog.prototype.fetchMonitorByRegex = async function (regexSn, regexFunction) {
+    try {
+        const res = await api.findMonitorByRegex({
+            regexSn: regexSn || '',
+            regexFunction: regexFunction || ''
+        });
+        const points = normalizeListResponse(res);
+        console.log('[正则绑定] findMonitorByRegex 返回点位数:', points.length, 'regexSn:', regexSn, 'regexFunction:', regexFunction);
+        return points;
+    } catch (e) {
+        console.error('[正则绑定] findMonitorByRegex 接口调用失败:', e);
+        return [];
+    }
 };
 
 ControlPanelDisplayDialog.prototype.applyRegexBindings = async function (graph) {
-    console.log('[正则绑定-入口] triggerControlName:', JSON.stringify(this.triggerControlName));
-    if (!this.triggerControlName) {
-        console.log('[正则绑定-入口] triggerControlName 为空，直接退出');
+    const allCells = graph.model.cells;
+
+    // [重构] 不再从面板读取 regexSn，改为直接使用触发组件的控件名称
+    // 控件名称即为 regexSn，与面板组件上的 regexFunction 共同定位绑定点位
+    const activeRegexSn = this.triggerControlName;
+
+    console.log('[正则绑定-入口] activeRegexSn:', JSON.stringify(activeRegexSn));
+    if (!activeRegexSn) {
+        console.log('[正则绑定-入口] activeRegexSn 为空，直接退出');
         return;
     }
 
-    // 先快速遍历检查是否有配置了 regexField 的控件，如果没有则直接退出，省去大量的网络请求和后端遍历
-    const allCells = graph.model.cells;
+    // 先快速遍历检查是否有配置了 regexField 或 regexFunction 的控件，如果没有则直接退出，省去大量的网络请求和后端遍历
+    // [修复] 编辑器实际使用 'regexFunction' 作为 style key（见 ElementRegexComponentPanel），必须同时检查
     let hasRegexField = false;
     for (var id in allCells) {
         var cell = allCells[id];
         if (!graph.getModel().isRoot(cell)) {
-            const regexField = getStyleProp(cell, graph, 'regexField', '');
+            const regexField = getStyleProp(cell, graph, 'regexField', '') || getStyleProp(cell, graph, 'regexFunction', '');
             if (regexField) {
                 hasRegexField = true;
-                console.log('[正则绑定-入口] 发现 regexField 组件, cellId:', cell.id, 'regexField:', regexField);
+                console.log('[正则绑定-入口] 发现正则组件, cellId:', cell.id, 'regexField/regexFunction:', regexField);
                 break;
+            }
+            
+            // 检查 rcDprop 中是否包含 regexFunction
+            const rcDpropStr = getStyleProp(cell, graph, 'rcDprop', '');
+            if (rcDpropStr) {
+                var propKeysArr = rcDpropStr.split(',').filter(k => k);
+                for (let i = 0; i < propKeysArr.length; i++) {
+                    const propStr = getStyleProp(cell, graph, propKeysArr[i], '');
+                    if (propStr) {
+                        try {
+                            const propObj = JSON.parse(decodeURIComponent(propStr));
+                            if (propObj && propObj.regexFunction) {
+                                hasRegexField = true;
+                                console.log('[正则绑定-入口] 发现正则组件(通过属性级配置), cellId:', cell.id, 'propKey:', propKeysArr[i], 'regexFunction:', propObj.regexFunction);
+                                break;
+                            }
+                        } catch (e) { }
+                    }
+                }
+                // 公式计算器：检查 variables 数组中每个变量的 regexFunction
+                if (!hasRegexField) {
+                    for (let i = 0; i < propKeysArr.length; i++) {
+                        const propStr = getStyleProp(cell, graph, propKeysArr[i], '');
+                        if (propStr) {
+                            try {
+                                const propObj = JSON.parse(decodeURIComponent(propStr));
+                                if (propObj && propKeysArr[i] === 'formulaCalculatorValues' && Array.isArray(propObj.variables)) {
+                                    for (var fvi = 0; fvi < propObj.variables.length; fvi++) {
+                                        if (propObj.variables[fvi] && propObj.variables[fvi].regexFunction) {
+                                            hasRegexField = true;
+                                            console.log('[正则绑定-入口] 发现公式计算器变量正则, cellId:', cell.id, 'variable:', propObj.variables[fvi].name, 'regexFunction:', propObj.variables[fvi].regexFunction);
+                                            break;
+                                        }
+                                    }
+                                }
+                            } catch (e) { }
+                            if (hasRegexField) break;
+                        }
+                    }
+                }
+                if (hasRegexField) break;
             }
         }
     }
 
     if (!hasRegexField) {
-        console.log('[正则控制面板] 当前控制面板是普通面板(未配置 regexField)，跳过所有后端点位匹配数据遍历。');
+        console.log('[正则控制面板] 当前控制面板是普通面板(未配置 regexField/regexFunction)，跳过所有后端点位匹配数据遍历。');
         return;
     }
 
-    const allPoints = await this.fetchAllMonitorPoints();
-    console.log('[正则绑定-入口] 获取到的点位总数:', allPoints ? allPoints.length : 0);
-    if (!Array.isArray(allPoints) || allPoints.length === 0) {
-        console.log('[正则绑定-入口] 点位列表为空，直接退出');
-        return;
+    const staticBindings = this.triggerContext.controlPanelBindings;
+    let allPoints = [];
+    
+    if (staticBindings && staticBindings.length > 0) {
+        console.log('[正则绑定-入口] 采用编辑态预缓存的点位映射，直接装载，跳过网络查询');
+    } else {
+        // [重构] 使用 findMonitorByRegex 接口，传入 regexSn 由服务端直接过滤
+        // 不再遍历所有设备的所有点位，大幅减少网络请求和数据传输
+        allPoints = await this.fetchMonitorByRegex(activeRegexSn, '');
+        console.log('[正则绑定-入口] findMonitorByRegex 返回点位数:', allPoints ? allPoints.length : 0);
+        if (!Array.isArray(allPoints) || allPoints.length === 0) {
+            console.log('[正则绑定-入口] 点位列表为空，直接退出');
+            return;
+        }
+        // [修复] 将 rcVariableList 中的 dwkey 回填到 monitor point 上
+        // 确保后续 getOrCreateVirvarFromPoint 和其他使用 point.dwkey 的地方都能拿到正确的 key
+        var tempRcVarList = (this.app.GLOBAL_CONFIG && this.app.GLOBAL_CONFIG.templete && this.app.GLOBAL_CONFIG.templete.rcVariableList) || [];
+        if (tempRcVarList.length > 0) {
+            var dwkeyById = {};
+            tempRcVarList.forEach(function (v) {
+                if (v && v.id != null && v.dwkey) {
+                    dwkeyById[String(v.id)] = v.dwkey;
+                }
+            });
+            allPoints.forEach(function (p) {
+                if (p && !p.dwkey && dwkeyById[String(p.id)]) {
+                    p.dwkey = dwkeyById[String(p.id)];
+                }
+            });
+        }
     }
 
     const matchedVirvars = [];
+    const matchedPointValueMap = {};
 
     // ============================================================
-    // 辅助函数：根据监控点位信息创建虚拟变量对象
+    // [修复] 预加载系统虚拟变量列表和 rcVariableList
+    // 正则绑定找到点位后，优先复用已存在的系统虚拟变量（普通绑定格式），
+    // 确保后端能正确识别并推送真实数据
     // ============================================================
-    const createVirvarFromPoint = (point, targetRemark) => {
-        let pointKey = point.dwkey || point.key;
-        if (!pointKey && point.deviceSn && point.dataType && point.address) {
+    const rcVarList = (this.app.GLOBAL_CONFIG && this.app.GLOBAL_CONFIG.templete && this.app.GLOBAL_CONFIG.templete.rcVariableList) || [];
+    const rcVarByPointId = {};
+    rcVarList.forEach(function (v) {
+        if (v && v.id != null && v.dwkey) {
+            rcVarByPointId[String(v.id)] = v;
+        }
+    });
+
+    // 加载已存在的 virvarJson，用于查找已注册的系统虚拟变量
+    const existingVirvarJsonStr = (this.app.GLOBAL_CONFIG && this.app.GLOBAL_CONFIG.device && this.app.GLOBAL_CONFIG.device.virvarJson) || '[]';
+    let existingVirvarArr = [];
+    try { existingVirvarArr = JSON.parse(existingVirvarJsonStr); } catch (e) { existingVirvarArr = []; }
+    // 按 pointId 建立索引，快速查找
+    const virvarByPointId = {};
+    existingVirvarArr.forEach(function (v) {
+        if (v && v.pointId != null) {
+            virvarByPointId[String(v.pointId)] = v;
+        }
+    });
+
+    // ============================================================
+    // 辅助函数：根据监控点位信息获取或创建虚拟变量对象
+    // [重构] 优先从 virvarJson 中查找已存在的系统虚拟变量（普通绑定），
+    //        只有找不到时才创建新的虚拟变量，并使用与 genDefaultVirvarList 一致的格式
+    // ============================================================
+    const getOrCreateVirvarFromPoint = (point, targetRemark) => {
+        // ── 第一步：尝试从 virvarJson 中查找已存在的系统虚拟变量 ──
+        const existingVirvar = virvarByPointId[String(point.id)];
+        if (existingVirvar && existingVirvar.points && existingVirvar.points.length > 0) {
+            console.log('[正则绑定-普通绑定] 找到已存在的系统虚拟变量, virvar.id:', existingVirvar.id, 'points:', existingVirvar.points);
+            return existingVirvar;
+        }
+
+        // ── 第二步：从 rcVariableList 中查找对应的点位信息，获取正确的 dwkey ──
+        const rcVar = rcVarByPointId[String(point.id)];
+        let pointKey = '';
+        if (rcVar && rcVar.dwkey) {
+            pointKey = rcVar.dwkey;
+            console.log('[正则绑定-普通绑定] 从 rcVariableList 获取 dwkey:', pointKey, 'pointId:', point.id);
+        }
+
+        // ── 第三步：fallback 从 point 本身提取 ──
+        if (!pointKey) {
+            pointKey = point.pointKey || point.dwkey || point.key || point.dataKey || '';
+            if (typeof pointKey === 'string' && (pointKey.trim() === '' || pointKey === '-')) {
+                pointKey = '';
+            }
+        }
+
+        // ── 第四步：合成 key（最后手段）──
+        const hasDataType = point.dataType !== undefined && point.dataType !== null && point.dataType !== '';
+        const hasAddress = point.address !== undefined && point.address !== null && point.address !== '';
+
+        if (!pointKey && point.deviceSn && hasDataType && hasAddress) {
             pointKey = `t_${point.deviceSn}_${point.dataType}${point.address}`;
-        } else if (!pointKey && point.deviceSn && point.address) {
+        } else if (!pointKey && point.deviceSn && hasAddress) {
             pointKey = `t_${point.deviceSn}_${point.address}`;
         }
+
         if (!pointKey) {
             pointKey = String(point.id);
+            console.warn('[正则绑定] 无法生成准确的 pointKey，使用点位 ID 兜底:', pointKey, point);
         }
-        console.log('[正则绑定-创建虚拟变量] point.id:', point.id, 'deviceSn:', point.deviceSn, 'dataType:', point.dataType, 'address:', point.address, 'pointKey:', pointKey);
 
+        // ── 第五步：创建新虚拟变量（与 genDefaultVirvarList 格式一致）──
+        // 使用 'regex_' 前缀的 ID 避免与已有的顺序 ID 冲突
         const virvar = {
-            id: String(point.id),
+            id: 'regex_' + String(point.id),
             name: point.name || targetRemark,
             remark: point.remark || targetRemark,
+            templeteId: point.templeteId,
             valueType: point.valueType != null ? point.valueType : 2,
             defaultValue: point.defaultValue != null ? point.defaultValue : '',
             pointId: point.id,
@@ -283,8 +595,69 @@ const defaultValue = arguments[1];
 if(!params || params.length <= 0) return defaultValue;
 return params[0];`
         };
-        console.log('[正则绑定-创建虚拟变量] 创建成功, virvar.id:', virvar.id, 'virvar.points:', virvar.points);
+        console.log('[正则绑定-新建虚拟变量] virvar.id:', virvar.id, 'points:', virvar.points, 'pointId:', point.id);
         return virvar;
+    };
+
+    const extractInitialPointValue = (point) => {
+        if (!point || typeof point !== 'object') {
+            return undefined;
+        }
+        const candidates = [
+            'currentValue',
+            'latestValue',
+            'newValue',
+            'value',
+            'realValue',
+            'pointValue',
+            'monitorValue',
+            'showValue',
+            'lastValue',
+            'curValue'
+        ];
+        for (let i = 0; i < candidates.length; i++) {
+            const field = candidates[i];
+            if (point[field] !== undefined && point[field] !== null && point[field] !== '') {
+                return point[field];
+            }
+        }
+        return undefined;
+    };
+
+    const extractApiPointValue = (response, pointKey) => {
+        if (response === undefined || response === null) {
+            return undefined;
+        }
+        if (typeof response !== 'object') {
+            return response;
+        }
+
+        const directData = response.data;
+        if (directData !== undefined && directData !== null) {
+            if (typeof directData !== 'object') {
+                return directData;
+            }
+            if (pointKey && directData[pointKey] !== undefined && directData[pointKey] !== null) {
+                return directData[pointKey];
+            }
+            const nestedCandidates = ['currentValue', 'latestValue', 'newValue', 'value', 'realValue', 'pointValue', 'monitorValue', 'showValue', 'lastValue', 'curValue'];
+            for (let i = 0; i < nestedCandidates.length; i++) {
+                const field = nestedCandidates[i];
+                if (directData[field] !== undefined && directData[field] !== null && directData[field] !== '') {
+                    return directData[field];
+                }
+            }
+        }
+
+        const topLevelCandidates = ['currentValue', 'latestValue', 'newValue', 'value', 'realValue', 'pointValue', 'monitorValue', 'showValue', 'lastValue', 'curValue', 'result'];
+        for (let i = 0; i < topLevelCandidates.length; i++) {
+            const field = topLevelCandidates[i];
+            if (response[field] !== undefined && response[field] !== null && response[field] !== '') {
+                return response[field];
+            }
+        }
+
+        return undefined;
     };
 
     // ============================================================
@@ -350,6 +723,8 @@ return params[0];`
 
             // ── 文本输入框组件 ──
             case 'htmlTextInputDefaultValues':
+            case 'htmlTextareaDefaultValues':
+            case 'textOutputValues':
                 if (propObj.consType === undefined || propObj.consType === null) {
                     propObj.consType = 4;
                 }
@@ -357,19 +732,27 @@ return params[0];`
                     propObj.key = 'attr:value';
                 }
                 propObj.outputType = propObj.outputType || 0;
-                console.log('[正则绑定] 文本输入框已对齐, virvarId:', matchedVirvar.id, ', 可写:', isWritable);
+                console.log('[正则绑定] 文本输出类控件已对齐, virvarId:', matchedVirvar.id, 'dpropKey:', dpropKey);
                 break;
 
-            // ── 参数设定行（反向控制组件）──
+            // ── 公式计算器 ──
+            case 'formulaCalculatorValues':
+                // 公式计算器不走 enrichPropObj 的单变量绑定逻辑
+                // 其多变量绑定在 applyRegexBindings 中独立处理
+                console.log('[正则绑定] 公式计算器跳过 enrichPropObj, dpropKey:', dpropKey);
+                break;
+
+            // ── 参数设定行及文字状态（反向控制组件 或 条件匹配组件）──
             case 'singleDataBindValues':
+            case 'stateTextValues':
                 if (propObj.consType === undefined || propObj.consType === null) {
-                    propObj.consType = 4;
+                    propObj.consType = dpropKey === 'stateTextValues' ? 5 : 4;
                 }
                 if (propObj.key === undefined) {
                     propObj.key = 'attr:value';
                 }
                 propObj.outputType = propObj.outputType || 0;
-                console.log('[正则绑定] 参数设定行已对齐, virvarId:', matchedVirvar.id, ', 可写:', isWritable);
+                console.log('[正则绑定] 状态文字/参数设定行已对齐, virvarId:', matchedVirvar.id, 'dpropKey:', dpropKey);
                 break;
 
             // ── 脉冲控制组件 ──
@@ -451,56 +834,163 @@ return params[0];`
                 continue;
             }
 
-            const regexField = getStyleProp(cell, graph, 'regexField', '');
+            // 组件级别的 regexFunction（来自"正则功能"tab 配置）
+            const cellRegexField = getStyleProp(cell, graph, 'regexFunction', '') || getStyleProp(cell, graph, 'regexField', '');
             const rcDpropStr = getStyleProp(cell, graph, 'rcDprop', '');
-            if (!regexField || !rcDpropStr) {
+            if (!rcDpropStr) {
                 continue;
             }
 
-            const targetRemark = this.triggerControlName + '_' + regexField;
-            const matchedPoint = allPoints.find(point => point && point.remark === targetRemark);
-            const matchedVirvar = matchedPoint ? createVirvarFromPoint(matchedPoint, targetRemark) : null;
-            const isWritable = isPointWritable(matchedPoint);
-            const propKeys = rcDpropStr.split(',');
+            var propKeysArr = rcDpropStr ? rcDpropStr.split(',').filter(k => k) : [];
+            // 对组件实际配过的通用属性也加入遍历（避免漏掉显示隐藏等不在 rcDprop 上的属性）
+            if (typeof StaticPointPropMap !== 'undefined' && StaticPointPropMap) {
+                Object.keys(StaticPointPropMap).forEach(k => {
+                    if (!propKeysArr.includes(k) && getStyleProp(cell, graph, k, '')) {
+                        propKeysArr.push(k);
+                    }
+                });
+            }
 
-            console.log('[正则绑定-调试] cellId:', cell.id, 'regexField:', regexField, 'targetRemark:', targetRemark);
-            console.log('[正则绑定-调试] matchedPoint:', matchedPoint ? { id: matchedPoint.id, remark: matchedPoint.remark, dwkey: matchedPoint.dwkey, key: matchedPoint.key, deviceId: matchedPoint.deviceId } : null);
-            console.log('[正则绑定-调试] matchedVirvar:', matchedVirvar ? { id: matchedVirvar.id, points: matchedVirvar.points, pointId: matchedVirvar.pointId, sxDeviceId: matchedVirvar.sxDeviceId } : null);
-            console.log('[正则绑定-调试] propKeys:', propKeys);
+            console.log('[正则绑定-调试] cellId:', cell.id, '组件级 regexFunction:', cellRegexField, 'propKeys:', propKeysArr);
 
-            // ─── 处理每个 rcDprop 属性键 ───
-            propKeys.forEach(propKey => {
+            // [修复] 在 forEach 外部声明累积变量，用于追踪当前 cell 的最后匹配结果
+            // 原代码将 forEach 回调内的 const 变量在外部引用，导致 ReferenceError
+            var cellMatchedVirvar = null;
+            var cellIsWritable = false;
+
+            // ─── [重构] 处理每个 rcDprop 属性键，支持每属性独立 regexFunction ───
+            propKeysArr.forEach(propKey => {
                 const propStr = getStyleProp(cell, graph, propKey, '');
                 let propObj;
 
                 if (propStr) {
-                    // 已有配置，解析并填充
                     try {
                         propObj = JSON.parse(decodeURIComponent(propStr));
                     } catch (e) {
                         console.error('[正则控制面板] 解析已有 dprop 失败, propKey:', propKey, e);
                         return;
                     }
-                } else if (matchedVirvar) {
-                    // 关键修复：dprop 属性尚未创建（用户只配了 regexField 没有手动绑定变量），
-                    // 从 StaticPointPropMap 深拷贝完整模板，效果等同于手动在数据栏选择变量绑定
+                }
+
+                // [重构] 确定每个属性使用的 regexFunction：
+                // 1. 优先使用 dprop 对象内独立配置的 regexFunction（数据面板中用户覆盖的值）
+                // 2. 回退到组件级别的 regexFunction（"正则功能"tab 的值）
+                const propRegexFunc = (propObj && propObj.regexFunction) ? propObj.regexFunction : '';
+                const finalRegexField = propRegexFunc || cellRegexField;
+
+                // 公式计算器：regexFunction 存在每个变量上，不走单字段匹配逻辑
+                var isFormulaCalculator = (propKey === 'formulaCalculatorValues' && propObj && Array.isArray(propObj.variables) && propObj.variables.some(function(v) { return v && v.regexFunction; }));
+
+                if (!finalRegexField && !isFormulaCalculator) {
+                    // 如果该属性既没有独立的 regexFunction，组件也没有全局的 regexFunction，也不是公式计算器，则跳过该属性的正则绑定
+                    return;
+                }
+
+                const targetRemark = activeRegexSn + ' / ' + finalRegexField;
+                let matchedPoint = null;
+                
+                if (staticBindings && staticBindings.length > 0) {
+                    const staticMatch = staticBindings.find(function(b) {
+                        return String(b.cellId) === String(cell.id) && b.propKey === propKey;
+                    });
+                    if (staticMatch && staticMatch.matched && staticMatch.rawPoint) {
+                        matchedPoint = staticMatch.rawPoint;
+                        console.log('[正则绑定-静态命中] 找到预存的精准点位映射:', matchedPoint);
+                    }
+                } else {
+                    matchedPoint = allPoints.find(point => {
+                        if (!point) return false;
+                        const pRegexSn = point.regexSn || point.regex_sn;
+                        const pRegexFunc = point.regexFunction || point.regex_function;
+                        if (pRegexSn === activeRegexSn && pRegexFunc === finalRegexField) return true;
+                        if (point.remark === (activeRegexSn + '_' + finalRegexField)) return true;
+                        return false;
+                    });
+                }
+                
+                const matchedVirvar = matchedPoint ? getOrCreateVirvarFromPoint(matchedPoint, targetRemark) : null;
+                const isWritable = isPointWritable(matchedPoint);
+
+                console.log('[正则绑定-调试] propKey:', propKey, '属性级 regexFunction:', propRegexFunc || '(使用组件级)', '最终:', finalRegexField);
+                console.log('[正则绑定-调试] matchedPoint:', matchedPoint ? { id: matchedPoint.id, remark: matchedPoint.remark, dwkey: matchedPoint.dwkey } : null);
+
+                if (!propObj && matchedVirvar) {
+                    // dprop 属性尚未创建，从 StaticPointPropMap 深拷贝完整模板
                     if (StaticPointPropMap[propKey]) {
                         propObj = JSON.parse(JSON.stringify(StaticPointPropMap[propKey]));
                     } else {
                         propObj = { dpropKey: propKey, virvarId: null, consType: null, key: null, outputType: 0 };
                     }
                     console.log('[正则绑定] 从模板创建 dprop 对象, propKey:', propKey);
-                } else {
+                } else if (!propObj && !matchedVirvar) {
                     // 无匹配点位也无已有配置，跳过
                     return;
                 }
 
                 try {
+                    // ── 公式计算器特殊处理：多变量逐一绑定 ──
+                    if (propKey === 'formulaCalculatorValues' && propObj && Array.isArray(propObj.variables)) {
+                        // 遍历每个变量，尝试用其 regexFunction 匹配点位
+                        var formulaChanged = false;
+                        for (var vi = 0; vi < propObj.variables.length; vi++) {
+                            var fv = propObj.variables[vi];
+                            if (!fv || !fv.regexFunction) continue;
+
+                            var fvRegexField = fv.regexFunction;
+                            var fvTargetRemark = activeRegexSn + ' / ' + fvRegexField;
+                            var fvMatchedPoint = null;
+
+                            if (staticBindings && staticBindings.length > 0) {
+                                // 静态绑定查找：按 cellId + propKey + variableName 匹配
+                                var fvStaticMatch = staticBindings.find(function (b) {
+                                    return String(b.cellId) === String(cell.id) &&
+                                        b.propKey === propKey &&
+                                        b.variableName === fv.name;
+                                });
+                                if (fvStaticMatch && fvStaticMatch.matched && fvStaticMatch.rawPoint) {
+                                    fvMatchedPoint = fvStaticMatch.rawPoint;
+                                }
+                            } else {
+                                fvMatchedPoint = allPoints.find(function (point) {
+                                    if (!point) return false;
+                                    var pSn = point.regexSn || point.regex_sn;
+                                    var pFunc = point.regexFunction || point.regex_function;
+                                    if (pSn === activeRegexSn && pFunc === fvRegexField) return true;
+                                    if (point.remark === (activeRegexSn + '_' + fvRegexField)) return true;
+                                    return false;
+                                });
+                            }
+
+                            if (fvMatchedPoint) {
+                                var fvVirvar = getOrCreateVirvarFromPoint(fvMatchedPoint, fvTargetRemark);
+                                if (fvVirvar) {
+                                    fv.virvarId = fvVirvar.id;
+                                    matchedVirvars.push(fvVirvar);
+                                    var fvPointKey = (fvVirvar.points && fvVirvar.points.length > 0) ? fvVirvar.points[0] : '';
+                                    var fvInitVal = extractInitialPointValue(fvMatchedPoint);
+                                    if (fvPointKey && fvInitVal !== undefined) {
+                                        matchedPointValueMap[String(fvPointKey)] = fvInitVal;
+                                    }
+                                    formulaChanged = true;
+                                    console.log('[正则绑定-公式变量] 变量', fv.name, '已绑定, virvarId:', fvVirvar.id, 'regexFunction:', fvRegexField);
+                                }
+                            } else {
+                                console.log('[正则绑定-公式变量] 变量', fv.name, '未匹配到点位, regexFunction:', fvRegexField);
+                            }
+                        }
+                        // 同步 virvarIds 数组
+                        if (formulaChanged) {
+                            propObj.virvarIds = propObj.variables
+                                .map(function (v) { return v.virvarId; })
+                                .filter(function (id) { return id && id !== '' && id !== 'null'; });
+                        }
+                    } else {
                     // 深度填充所有关联字段
                     enrichPropObj(propObj, propKey, matchedVirvar, matchedPoint, isWritable);
+                    } // end of else (非公式计算器)
                     var encodedProp = encodeURIComponent(JSON.stringify(propObj));
                     graph.setCellStyles(propKey, encodedProp, [cell]);
-                    console.log('[正则绑定-调试] 写入成功, propKey:', propKey, 'virvarId:', propObj.virvarId, 'consType:', propObj.consType, 'key:', propObj.key);
+                    console.log('[正则绑定-调试] 写入成功, propKey:', propKey, 'virvarId:', propObj.virvarId, 'regexFunction:', finalRegexField);
 
                     // 验证写入后能否读取回来
                     var verifyStr = getStyleProp(cell, graph, propKey, '');
@@ -508,26 +998,38 @@ return params[0];`
                 } catch (e) {
                     console.error('[正则控制面板] 绑定点位失败, propKey:', propKey, e);
                 }
+
+                // [修复] 在 forEach 内部收集匹配结果到外层累积变量
+                if (matchedVirvar) {
+                    cellMatchedVirvar = matchedVirvar;
+                    cellIsWritable = isWritable;
+                    matchedVirvars.push(matchedVirvar);
+                    const pointKey = matchedVirvar.points && matchedVirvar.points.length > 0 ? matchedVirvar.points[0] : '';
+                    const initialValue = extractInitialPointValue(matchedPoint);
+                    if (pointKey && initialValue !== undefined) {
+                        matchedPointValueMap[String(pointKey)] = initialValue;
+                    }
+                }
             });
 
             // ─── 额外处理：文本输入框的输入模式 (inputMode) ───
             // 如果组件具有 htmlTextInputDefaultValues 属性且匹配了可写点位，
-            // 自动将 inputMode 从默认的 'display' 切换为 'control' (下发模式)
-            if (matchedVirvar && isWritable) {
-                var hasTextInput = propKeys.indexOf('htmlTextInputDefaultValues') > -1;
+            // [重构] 不再强行覆盖 inputMode 为 'control'
+            // 尊重用户在面板中明确选择的 "回显模式" (display) 或 "下发模式" (control)
+            if (cellMatchedVirvar && cellIsWritable) {
+                var hasTextInput = propKeysArr.indexOf('htmlTextInputDefaultValues') > -1;
                 if (hasTextInput) {
-                    graph.setCellStyles('inputMode', 'control', [cell]);
-                    console.log('[正则绑定] 文本输入框 inputMode 已设为 control (可写点位)');
+                    console.log('[正则绑定] 匹配到可写点位，保留原始 inputMode 设置');
                 }
             }
 
             // ─── 额外处理：参数设定行的反向控制事件 (singleClickEvent) ───
             // 如果组件具有 singleDataBindValues 属性且匹配了可写点位，
             // 自动配置 singleClickEvent 以支持 Enter 键触发反向控制下发
-            if (matchedVirvar && isWritable) {
-                var hasSingleDataBind = propKeys.indexOf('singleDataBindValues') > -1;
+            if (cellMatchedVirvar && cellIsWritable) {
+                var hasSingleDataBind = propKeysArr.indexOf('singleDataBindValues') > -1;
                 if (hasSingleDataBind) {
-                    var pointKey = (matchedVirvar.points && matchedVirvar.points.length > 0) ? matchedVirvar.points[0] : '';
+                    var pointKey = (cellMatchedVirvar.points && cellMatchedVirvar.points.length > 0) ? cellMatchedVirvar.points[0] : '';
 
                     // 检查当前 cell 的子级是否有 inputPart (参数设定行特征)
                     var inputPartCell = null;
@@ -569,10 +1071,10 @@ return params[0];`
             }
 
             // ─── 额外处理：文本输入框的反向控制事件 ───
-            if (matchedVirvar && isWritable) {
-                var hasHtmlTextInput = propKeys.indexOf('htmlTextInputDefaultValues') > -1;
+            if (cellMatchedVirvar && cellIsWritable) {
+                var hasHtmlTextInput = propKeysArr.indexOf('htmlTextInputDefaultValues') > -1;
                 if (hasHtmlTextInput) {
-                    var textPointKey = (matchedVirvar.points && matchedVirvar.points.length > 0) ? matchedVirvar.points[0] : '';
+                    var textPointKey = (cellMatchedVirvar.points && cellMatchedVirvar.points.length > 0) ? cellMatchedVirvar.points[0] : '';
                     if (textPointKey) {
                         // 文本输入框的反向控制通过 handleHtmlInputEnter 自动处理，
                         // 它从 htmlTextInputDefaultValues 中读取 virvarId，
@@ -580,10 +1082,6 @@ return params[0];`
                         console.log('[正则绑定] 文本输入框反向控制已就绪, pointKey:', textPointKey);
                     }
                 }
-            }
-
-            if (matchedVirvar) {
-                matchedVirvars.push(matchedVirvar);
             }
         }
     } finally {
@@ -617,6 +1115,25 @@ return params[0];`
             }
         }
 
+        const collectPointKeys = function (list) {
+            const pointKeyMap = {};
+            if (!Array.isArray(list)) {
+                return pointKeyMap;
+            }
+            list.forEach(item => {
+                if (item && Array.isArray(item.points)) {
+                    item.points.forEach(pointKey => {
+                        if (pointKey !== undefined && pointKey !== null && pointKey !== '') {
+                            pointKeyMap[String(pointKey)] = true;
+                        }
+                    });
+                }
+            });
+            return pointKeyMap;
+        };
+
+        const existingPointKeyMap = collectPointKeys(usedArr);
+
         const virvarMap = {};
         virvarArr.forEach(item => {
             if (item && item.id != null) {
@@ -647,8 +1164,147 @@ return params[0];`
         if (this.app.GLOBAL_CONFIG.device) {
             this.app.GLOBAL_CONFIG.device.hasUsedPointJson = JSON.stringify(mergedUsedVirvars);
         }
+
+        // ============================================================
+        // [修复] 收集所有需要拉取运行时值的 pointKey
+        // 原逻辑：仅在 lastPointData 和 matchedPointValueMap 都没有值时才拉取
+        // 问题：如果 extractInitialPointValue 返回 undefined（点位对象上没有 currentValue 等字段），
+        //       且 lastPointData 中也没有该 pointKey，则 matchedPointValueMap 为空，
+        //       导致后续 changeVirvarValueMap 计算虚拟变量时 params 为 [undefined]
+        // 修复：对所有没有内联初始值的 pointKey，统一通过 API 获取最新值
+        //       同时将 lastPointData 中已有的值也同步到 matchedPointValueMap
+        // ============================================================
+        const pointKeysToFetch = [];
+        matchedVirvars.forEach(item => {
+            const pointKey = item && Array.isArray(item.points) && item.points.length > 0 ? String(item.points[0]) : '';
+            if (!pointKey) {
+                return;
+            }
+            const hasInlineValue = matchedPointValueMap[pointKey] !== undefined;
+            if (hasInlineValue) {
+                // extractInitialPointValue 已经从点位对象中提取到了初始值，无需 API 拉取
+                return;
+            }
+            // 检查 lastPointData 是否已有缓存（预先普通绑定过的点位会在这里命中）
+            const hasCachedRuntimeValue = this.app.lastPointData && this.app.lastPointData[pointKey] !== undefined;
+            if (hasCachedRuntimeValue) {
+                // [关键修复] 将已缓存的值同步到 matchedPointValueMap，
+                // 确保后续 changeVirvarValueMap 能正确计算新增虚拟变量
+                matchedPointValueMap[pointKey] = this.app.lastPointData[pointKey];
+                console.log('[正则绑定-值同步] 从 lastPointData 同步已缓存值, pointKey:', pointKey, 'value:', this.app.lastPointData[pointKey]);
+            } else {
+                // 两者都没有值，需要通过 API 拉取
+                pointKeysToFetch.push(pointKey);
+            }
+        });
+
+        if (pointKeysToFetch.length > 0) {
+            const uniquePointKeys = Array.from(new Set(pointKeysToFetch));
+            console.log('[正则绑定-API拉取] 需要拉取初始值的 pointKey:', uniquePointKeys);
+            try {
+                const valueResponses = await Promise.all(uniquePointKeys.map(pointKey => {
+                    return api.getDeviceDataByKey(pointKey).then(res => ({ pointKey, res })).catch(err => ({ pointKey, err }));
+                }));
+                valueResponses.forEach(item => {
+                    if (item && !item.err) {
+                        const runtimeValue = extractApiPointValue(item.res, item.pointKey);
+                        if (runtimeValue !== undefined) {
+                            matchedPointValueMap[item.pointKey] = runtimeValue;
+                            console.log('[正则绑定-API拉取] 成功获取值, pointKey:', item.pointKey, 'value:', runtimeValue);
+                        } else {
+                            // [关键修复] 即使 API 返回的值为 undefined，也为该 pointKey 设置一个占位值
+                            // 确保 lastPointData 中存在该 key，后续 MQTT/WebSocket 推送数据时能正确触发虚拟变量重算
+                            matchedPointValueMap[item.pointKey] = '';
+                            console.log('[正则绑定-API拉取] API 返回空值, 设置占位空字符串, pointKey:', item.pointKey);
+                        }
+                    } else {
+                        // [关键修复] API 请求失败时也要设置占位值，否则该 pointKey 永远不会出现在 lastPointData 中
+                        matchedPointValueMap[item.pointKey] = '';
+                        console.warn('[正则绑定-API拉取] 请求失败, 设置占位空字符串, pointKey:', item.pointKey, 'err:', item.err);
+                    }
+                });
+            } catch (e) {
+                console.error('[正则控制面板] 拉取点位当前值失败:', e);
+                // [关键修复] 批量请求异常时，为所有待拉取的 pointKey 设置占位值
+                uniquePointKeys.forEach(pk => {
+                    if (matchedPointValueMap[pk] === undefined) {
+                        matchedPointValueMap[pk] = '';
+                    }
+                });
+            }
+        }
+
+        // ============================================================
+        // [修复] 确保所有匹配的 pointKey 都有值后，再调用 changeVirvarValueMap
+        // 原逻辑：先调用 changeVirvarValueMap(matchedPointValueMap) 注入增量数据，
+        //         再调用 changeVirvarValueMap(lastPointData) 做全量重算。
+        // 问题：第一次调用时，changeVirvarValueMap 内部会将增量的 matchedPointValueMap
+        //       合并到 lastPointData。但虚拟变量的 id 和 points 关系可能还没被解析到，
+        //       导致新增虚拟变量的 needCompute 判断失败。
+        // 修复：合并为一次调用，先手动将 matchedPointValueMap 注入 lastPointData，
+        //       再用合并后的 lastPointData 做单次全量重算
+        // ============================================================
+        if (Object.keys(matchedPointValueMap).length > 0) {
+            // 先将匹配的点位值注入 lastPointData（确保 key 存在）
+            if (!this.app.lastPointData) {
+                this.app.lastPointData = {};
+            }
+            Object.keys(matchedPointValueMap).forEach(pk => {
+                this.app.lastPointData[pk] = matchedPointValueMap[pk];
+            });
+            console.log('[正则绑定-值注入] 已将', Object.keys(matchedPointValueMap).length, '个点位值注入 lastPointData');
+        }
+
+        // 用合并后的 lastPointData 做单次全量重算虚拟变量值
         if (typeof this.app.changeVirvarValueMap === 'function') {
+            // 传入 lastPointData 本身，在 changeVirvarValueMap 内部 next === this.lastPointData 时会强制全量重算
             this.app.changeVirvarValueMap(this.app.lastPointData || {});
+            console.log('[正则绑定-重算] changeVirvarValueMap 全量重算完成, virvarValueMap keys:', Object.keys(this.app.virvarValueMap || {}));
+        }
+
+        const mergedPointKeyMap = collectPointKeys(mergedUsedVirvars);
+        const addedPointKeys = Object.keys(mergedPointKeyMap).filter(key => !existingPointKeyMap[key]);
+
+        if (addedPointKeys.length > 0) {
+            console.log('[正则控制面板] 检测到新增订阅点位，先持久化到后端再重连数据源:', addedPointKeys);
+
+            // 1. 将更新后的 hasUsedPointJson 持久化到后端数据库
+            //    后端根据该列表决定注册和推送哪些点位的真实数据
+            //    [关键修复] 必须携带 content 字段（保留原值），否则后端可能拒绝保存
+            //    或将 content 字段清空，导致组态内容丢失。与 save2Server 保持一致的字段格式。
+            try {
+                var savePayload = {
+                    id: this.app.GLOBAL_CONFIG.deviceId,
+                    hasUsedPointJson: this.app.GLOBAL_CONFIG.device.hasUsedPointJson,
+                };
+                // 保留原始 content 路径，防止后端将该字段置空
+                if (this.app.GLOBAL_CONFIG.device && this.app.GLOBAL_CONFIG.device.content) {
+                    savePayload.content = this.app.GLOBAL_CONFIG.device.content;
+                }
+                console.log('[正则控制面板] 准备持久化 savePayload:', JSON.stringify({
+                    id: savePayload.id,
+                    hasContent: !!savePayload.content,
+                    hasUsedPointJsonLength: (savePayload.hasUsedPointJson || '').length,
+                }));
+                await api.saveConfigurationInfo(savePayload);
+                console.log('[正则控制面板] hasUsedPointJson 持久化成功，新增点位数:', addedPointKeys.length);
+            } catch (e) {
+                console.error('[正则控制面板] 持久化失败:', e);
+            }
+
+            // 2. 先尝试在现有连接上立即通知后端更新订阅列表（无需断开重连）
+            if (typeof this.app.notifySubscriptionUpdate === 'function') {
+                this.app.notifySubscriptionUpdate();
+            }
+            // 3. 再执行完整的数据源重连，确保连接状态干净且后端完成订阅刷新
+            //    checkStartMqtt / checkStartWebsocket 已增强：连接消息中附带 hasUsedPointJson，
+            //    即使后端没有从数据库重新加载，也能从连接消息中获取最新订阅列表。
+            var dialogSelf = this;
+            if (typeof this.app.checkDataCenter === 'function') {
+                setTimeout(function () {
+                    dialogSelf.app.checkDataCenter();
+                }, 500);
+            }
         }
 
         console.log('[正则控制面板] 绑定完成, 匹配点位数:', matchedVirvars.length);
@@ -658,10 +1314,59 @@ return params[0];`
     }
 };
 
-ControlPanelDisplayDialog.prototype.createDialog = async function (panel) {
+// 获取触发组件的屏幕位置（保留向后兼容）
+ControlPanelDisplayDialog.prototype.getTriggerPosition = function() {
+    var geo = this.getTriggerGeometry();
+    return { x: geo.centerX, y: geo.centerY };
+};
+
+/**
+ * 关闭窗口动画 —— 反向收缩回触发组件位置
+ * 使用保存在 wnd 上的 _rcTriggerGeo 和 _rcFinalPos 计算反向动画
+ */
+ControlPanelDisplayDialog.prototype.closeWindowWithAnimation = function(wnd) {
+    if (!wnd || !wnd.div) return;
+
+    var triggerGeo = wnd._rcTriggerGeo;
+    var finalPos = wnd._rcFinalPos;
+
+    if (triggerGeo && finalPos) {
+        // 计算缩放比例：收缩回组件尺寸
+        var scaleX = triggerGeo.width / finalPos.w;
+        var scaleY = triggerGeo.height / finalPos.h;
+        var closeScale = Math.max(0.05, Math.min(scaleX, scaleY));
+
+        // 计算位移：回到组件中心
+        var wndCenterX = finalPos.x + finalPos.w / 2;
+        var wndCenterY = finalPos.y + finalPos.h / 2;
+        var offsetX = triggerGeo.centerX - wndCenterX;
+        var offsetY = triggerGeo.centerY - wndCenterY;
+
+        wnd.div.style.transition = 'transform 0.32s cubic-bezier(0.55, 0, 1, 0.45), opacity 0.28s ease-in';
+        wnd.div.style.transform = 'translate(' + offsetX + 'px, ' + offsetY + 'px) scale(' + closeScale + ')';
+        wnd.div.style.opacity = '0';
+    } else {
+        // 降级：简单缩放消失
+        wnd.div.style.transition = 'opacity 0.25s ease-in, transform 0.3s ease-in';
+        wnd.div.style.opacity = '0';
+        wnd.div.style.transform = 'scale(0)';
+    }
+
+    setTimeout(function() { wnd.destroy(); }, 350);
+};
+
+/**
+ * 【重构】createDialog - 接收已创建的窗口壳体，填充真实面板内容
+ * @param {Object} panel - 面板数据对象
+ * @param {mxWindow} wnd - 已经显示的窗口壳体（来自 createLoadingShell）
+ * @param {HTMLElement} shellContainer - 壳体的内容容器（已挂载在 wnd 上）
+ * @param {HTMLElement} loadingEl - loading 元素（需要移除）
+ * @param {Object} triggerGeo - 触发组件的几何信息
+ */
+ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, shellContainer, loadingEl, triggerGeo) {
     var self = this;
 
-    // 1. 创建容器
+    // 1. 创建全新的内容容器（不复用 shellContainer，避免离屏测量时从 wnd 中移走）
     var container = document.createElement('div');
     container.style.overflow = 'hidden';
     container.style.background = 'transparent';
@@ -679,6 +1384,7 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel) {
     // 传入主应用的样式表和主题，确保背景色和 Stencil (模版) 匹配
     var mainGraph = this.app.editor.graph;
     var graph = new Graph(graphContainer, null, null, mainGraph.getStylesheet(), mainGraph.themes);
+    graph.isChromeless = true; // 控制面板内的组件按预览模式运行（趋势图等需要加载真实数据）
 
     // 覆写光标行为
     graph.getCursorForCell = function (cell) {
@@ -866,12 +1572,14 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel) {
                         try {
                             var sceObj = JSON.parse(decodeURIComponent(sceStr));
                             console.log('[Popup-Enter] singleClickEvent 解析:', JSON.stringify(sceObj));
+                            // 如果有 ctrlType == 2，说明是输入框取值，不需要走默认 click 模拟，
+                            // 它的逻辑由 firePreviewMouseEvent 内部处理，我们这里直接调用。
                         } catch(e) {
                             console.log('[Popup-Enter] singleClickEvent 解析失败:', e.message);
                         }
                     }
                     console.log('[Popup-Enter] 调用 firePreviewMouseEvent, triggerCell:', triggerCell.id);
-                    self.app.firePreviewMouseEvent('click', triggerCell, graph);
+                    self.app.firePreviewMouseEvent('click', triggerCell, graph, evt.target.value);
                 }
             }
         }
@@ -888,6 +1596,49 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel) {
 
     console.log('控制面板显示弹窗 - 触发控件名称:', this.triggerControlName);
     console.log('控制面板显示弹窗 - 解析出的 SN:', snSerial, '设备名称:', deviceName);
+
+    // ============================================================
+    // 【诊断日志：正则绑定数据回显排查】
+    // 遍历面板 graph 的所有 cell，输出 dprop 配置和 virvarValueMap 状态
+    // ============================================================
+    console.log('%c===== [诊断] 正则绑定数据回显状态检查 START =====', 'background:#ff0;color:#000;font-weight:bold;');
+    console.log('[诊断] virvarValueMap 完整内容:', JSON.stringify(self.app.virvarValueMap || {}));
+    console.log('[诊断] lastPointData 完整内容:', JSON.stringify(self.app.lastPointData || {}));
+    var diagUsedJson = (self.app.GLOBAL_CONFIG && self.app.GLOBAL_CONFIG.device) ? self.app.GLOBAL_CONFIG.device.hasUsedPointJson : 'N/A';
+    console.log('[诊断] hasUsedPointJson:', diagUsedJson);
+    for (var diagId in allCells) {
+        var diagCell = allCells[diagId];
+        if (graph.getModel().isRoot(diagCell) || graph.getModel().isLayer(diagCell)) continue;
+        var diagCellStyle = graph.getCellStyle(diagCell);
+        var diagRcDprop = mxUtils.getValue(diagCellStyle, 'rcDprop', '');
+        var diagShape = mxUtils.getValue(diagCellStyle, 'shape', '');
+        if (!diagRcDprop && !diagShape) continue; // skip trivial cells
+        var diagDpropKeys = diagRcDprop ? diagRcDprop.split(',').filter(function(k){return k;}) : [];
+        console.log('[诊断] Cell ID:', diagCell.id, '| shape:', diagShape, '| rcDprop:', diagRcDprop);
+        // 检查每个 dprop key 的 virvarId 和 virvarValueMap 匹配
+        diagDpropKeys.forEach(function(dk) {
+            var dkVal = mxUtils.getValue(diagCellStyle, dk, '');
+            if (dkVal) {
+                try {
+                    var dkObj = JSON.parse(decodeURIComponent(dkVal));
+                    var vid = dkObj.virvarId || (dkObj.virvarIds && dkObj.virvarIds[0]) || '(无)';
+                    var vmVal = self.app.virvarValueMap ? self.app.virvarValueMap[vid] : '(map不存在)';
+                    console.log('[诊断]   dpropKey:', dk, '| virvarId:', vid, '| virvarValueMap[' + vid + ']:', vmVal, '| consType:', dkObj.consType, '| key:', dkObj.key);
+                } catch (e) {
+                    console.log('[诊断]   dpropKey:', dk, '| 解析失败:', e.message, '| raw:', dkVal.substring(0, 80));
+                }
+            } else {
+                console.log('[诊断]   dpropKey:', dk, '| (样式中无值)');
+            }
+        });
+        // 检查 cell 的原始 style 字符串
+        var rawStyle = typeof diagCell.getStyle === 'function' ? diagCell.getStyle() : (diagCell.style || '');
+        if (rawStyle && rawStyle.length > 200) {
+            rawStyle = rawStyle.substring(0, 200) + '...(truncated)';
+        }
+        console.log('[诊断]   rawStyle:', rawStyle);
+    }
+    console.log('%c===== [诊断] 正则绑定数据回显状态检查 END =====', 'background:#ff0;color:#000;font-weight:bold;');
 
     for (var id in allCells) {
         var cell = allCells[id];
@@ -996,7 +1747,7 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel) {
         graph.view.setTranslate(-bounds.x, -bounds.y);
     }
 
-    // 更新容器的尺寸数据
+    // 更新容器尺寸
     w = Math.max(w, 100);
     h = Math.max(h, 100);
     container.style.width = w + 'px';
@@ -1004,162 +1755,124 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel) {
     graphContainer.style.width = '100%';
     graphContainer.style.height = '100%';
 
-    // 8. 创建 mxWindow 弹窗对象
-    var x = (document.body.clientWidth - w) / 2;
-    var y = (document.body.clientHeight - h) / 2;
+    // 8. 【修复】将新 container 放入 mxWindow 的 td 中，替换 loading 壳体
+    //    不再复用 shellContainer（因为离屏测量时 container 被移到了 body 再移除）
+    var finalX = (document.body.clientWidth - w) / 2;
+    var finalY = (document.body.clientHeight - h) / 2;
 
-    // 获取触发组件的位置
-    var triggerPos = self.getTriggerPosition();
-
-    var wnd = new mxWindow(panel.name || '控制面板', container, x, y, w, h, false, true);
-
-    // 9. 配置窗口行为属性
-    wnd.minimizable = false;
-    wnd.maximizable = false;
-    wnd.setScrollable(false);
-    wnd.setResizable(false);
-    wnd.setClosable(true);
-
-    // 10. 设置无边框窗口 (Chromeless) 的自定义样式
-    var wndBorderColor = panelStroke || '#1e3a6e';
-    if (wnd.table != null && wnd.table.rows.length > 0) {
-        wnd.table.rows[0].style.display = 'none';
-    }
-    if (wnd.div != null) {
-        wnd.div.style.boxShadow = '0 0 20px rgba(0,0,0,0.8)';
-        wnd.div.style.border = '1px solid ' + wndBorderColor;
-        wnd.div.style.borderRadius = '2px';
-        wnd.div.style.background = container.style.background;
-
-        // 计算从触发位置到目标位置的偏移
-        var offsetX = triggerPos.x - x;
-        var offsetY = triggerPos.y - y;
-
-        // 设置初始状态：从触发位置开始，缩小
-        wnd.div.style.opacity = '0';
-        wnd.div.style.transformOrigin = 'center center';
-        wnd.div.style.transform = 'translate(' + offsetX + 'px, ' + offsetY + 'px) scale(0.1)';
-        wnd.div.style.transition = 'opacity 0.3s ease-out, transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1)';
-
-        // 触发动画：扩展到目标位置
-        setTimeout(function() {
-            wnd.div.style.opacity = '1';
-            wnd.div.style.transform = 'translate(0, 0) scale(1)';
-        }, 10);
-    }
+    // 将新的 container 替换 shellContainer 放入 wnd.td
     if (wnd.td != null) {
-        wnd.td.style.background = 'transparent';
-        wnd.td.style.border = 'none';
-        wnd.td.style.padding = '0px';
+        // 清空 wnd.td 中的旧内容（shellContainer + loading 元素）
+        while (wnd.td.firstChild) {
+            wnd.td.removeChild(wnd.td.firstChild);
+        }
+        wnd.td.appendChild(container);
     }
 
-    // 11. 在右上角集成自定义关闭按钮
+    // 添加关闭按钮到新容器
     var closeBtn = document.createElement('div');
     closeBtn.innerHTML = '✕';
-    closeBtn.style.position = 'absolute';
-    closeBtn.style.top = '8px';
-    closeBtn.style.right = '10px';
-    closeBtn.style.width = '24px';
-    closeBtn.style.height = '24px';
-    closeBtn.style.lineHeight = '24px';
-    closeBtn.style.textAlign = 'center';
-    closeBtn.style.fontSize = '16px';
-    closeBtn.style.color = '#333'; // 白色页眉背景下的默认按钮颜色
-    closeBtn.style.cursor = 'pointer';
-    closeBtn.style.zIndex = '10000';
-    closeBtn.style.transition = 'color 0.2s';
+    closeBtn.style.cssText = 'position:absolute;top:8px;right:10px;width:24px;height:24px;line-height:24px;text-align:center;font-size:16px;color:#ccc;cursor:pointer;z-index:10000;transition:color 0.2s;';
     closeBtn.title = '关闭';
-
     closeBtn.onmouseover = function () { this.style.color = '#ff4d4f'; };
-    closeBtn.onmouseout = function () { this.style.color = '#333'; };
-
+    closeBtn.onmouseout = function () { this.style.color = '#ccc'; };
     mxEvent.addListener(closeBtn, 'click', function (evt) {
         evt.stopPropagation();
         self.closeWindowWithAnimation(wnd);
     });
-
     container.appendChild(closeBtn);
 
-    // 点击外部关闭面板
-    var outsideClickHandler = function(evt) {
+    // 更新窗口样式和尺寸
+    var wndBorderColor = panelStroke || '#1e3a6e';
+    if (wnd.div != null) {
+        wnd.div.style.border = '1px solid ' + wndBorderColor;
+        wnd.div.style.background = container.style.background;
+
+        // 确保初始展开动画（从组件位置到 loading 壳体中央）已完成
+        // 清除 transform（loading 阶段的展开动画可能还在播放）
+        wnd.div.style.transition = 'none';
+        wnd.div.style.transform = 'translate(0, 0) scale(1)';
+        wnd.div.style.opacity = '1';
+
+        // 强制 reflow，让 transition:none 和 transform 重置立即生效
+        void wnd.div.offsetHeight;
+
+        // 设置 CSS transition 用于平滑过渡位置和尺寸
+        wnd.div.style.transition = 'left 0.35s cubic-bezier(0.22, 1, 0.36, 1), ' +
+                                   'top 0.35s cubic-bezier(0.22, 1, 0.36, 1), ' +
+                                   'width 0.35s cubic-bezier(0.22, 1, 0.36, 1), ' +
+                                   'height 0.35s cubic-bezier(0.22, 1, 0.36, 1)';
+
+        // 更新窗口位置和尺寸（触发平滑过渡动画）
+        wnd.div.style.left = finalX + 'px';
+        wnd.div.style.top = finalY + 'px';
+        wnd.div.style.width = w + 'px';
+        wnd.div.style.height = h + 'px';
+
+        // 更新保存的最终位置信息（供关闭动画使用）
+        wnd._rcFinalPos = { x: finalX, y: finalY, w: w, h: h };
+
+        // 过渡完成后清除 transition，避免影响后续窗口操作
+        setTimeout(function () {
+            if (wnd.div) {
+                wnd.div.style.transition = 'none';
+            }
+        }, 400);
+    }
+
+    // 9. 点击外部关闭
+    var outsideClickHandler = function (evt) {
         if (wnd.div && !wnd.div.contains(evt.target)) {
             self.closeWindowWithAnimation(wnd);
             document.removeEventListener('click', outsideClickHandler);
         }
     };
-
-    // 延迟添加监听器，避免立即触发
-    setTimeout(function() {
+    setTimeout(function () {
         document.addEventListener('click', outsideClickHandler);
-    }, 100);
+    }, 500);
 
-    // 窗口销毁时移除监听器
+    // 窗口销毁时清理
     var originalDestroy = wnd.destroy;
-    wnd.destroy = function() {
+    wnd.destroy = function () {
         document.removeEventListener('click', outsideClickHandler);
+        self.app.removeListener(updateListener);
         originalDestroy.call(wnd);
     };
 
-    // 12. 注册数据更新监听器，实现弹窗内容实时刷新
+    // 10. 注册数据更新监听器
     var updateListener = mxUtils.bind(this, function (sender, evt) {
-        // 当主应用收到新 MQTT 数据时触发
+        var message = evt.getProperty('message');
         var allCells = graph.model.cells;
         for (var id in allCells) {
             var cell = allCells[id];
             if (!graph.getModel().isRoot(cell)) {
-                // 重新映射数据点值
                 self.app.mappingCellDprop(graph, cell);
+
+                // 向趋势图组件推送实时数据
+                try {
+                    var cellState = graph.getView().getState(cell);
+                    if (cellState && cellState.shape && cellState.shape.cst &&
+                        cellState.shape.cst.SHAPE_NAME === 'mxgraph.rc.mxRc_trendChart') {
+                        cellState.shape.appendRealtimePoint(message);
+                    }
+                } catch (trendErr) {
+                    // 趋势图更新失败不影响其他组件
+                }
             }
         }
     });
     self.app.addListener('deviceDataUpdated', updateListener);
 
-    // 窗口销毁时移除监听器，防止内存泄漏
-    wnd.addListener(mxEvent.DESTROY, function () {
-        self.app.removeListener(updateListener);
-    });
-
-    wnd.setVisible(true);
-
-    // 如果内容缩放比例发生变化，则重新进行验证更新
     graph.view.revalidate();
 
-    // 【特效2】为控制面板内的交互按钮绑定按压感特效
-    // 延迟 200ms 确保 mxGraph 的 SVG DOM 节点已完成渲染和挂载
+    // 11. 绑定按压感特效
     setTimeout(function () {
         self.applyButtonPressEffects(graph);
         self.applyValueControlInteractions(graph);
-    }, 200);
+    }, 400);
 };
 
-// 获取触发组件的屏幕位置
-ControlPanelDisplayDialog.prototype.getTriggerPosition = function() {
-    if (this.triggerCell && this.app && this.app.editor && this.app.editor.graph) {
-        var graph = this.app.editor.graph;
-        var state = graph.view.getState(this.triggerCell);
-        if (state) {
-            var container = graph.container;
-            var rect = container.getBoundingClientRect();
-            return {
-                x: rect.left + state.x + state.width / 2,
-                y: rect.top + state.y + state.height / 2
-            };
-        }
-    }
-    return { x: document.body.clientWidth / 2, y: document.body.clientHeight / 2 };
-};
 
-// 带动画的关闭窗口方法
-ControlPanelDisplayDialog.prototype.closeWindowWithAnimation = function(wnd) {
-    if (!wnd || !wnd.div) return;
-
-    wnd.div.style.opacity = '0';
-    wnd.div.style.transform = 'scale(0.1)';
-
-    setTimeout(function() {
-        wnd.destroy();
-    }, 300);
-};
 
 /**
  * 【特效2】为控制面板内的交互按钮绑定按压感特效与悬浮高亮特效
@@ -1599,5 +2312,3 @@ ControlPanelDisplayDialog.prototype.applyValueControlInteractions = function (gr
         clearStepperTimers();
     });
 };
-
-
