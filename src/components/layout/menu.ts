@@ -24,7 +24,7 @@ export const pvMenuList = [
     name: '趋势分析',
     children: [
       { id: 'pv-data-trend-query', name: '数据趋势查询', path: '/pv/analysis/data-trend-query' },
-      { id: 'pv-energy-consumption', name: '能耗数据分析', path: '/pv/analysis/energy-consumption' },
+      { id: 'pv-energy-consumption', name: '能耗数据分析（演示）', path: '/pv/analysis/energy-consumption' },
     ],
   },
   {
@@ -35,7 +35,7 @@ export const pvMenuList = [
       { id: 'pv-alarm-realtime', name: '实时告警', path: '/pv/diagnosis/alarm-realtime' },
       { id: 'pv-alarm-history', name: '历史告警', path: '/pv/diagnosis/alarm-history' },
       { id: 'pv-alarm-rules', name: '告警规则', path: '/pv/diagnosis/alarm-rules' },
-      { id: 'pv-alarm-statistics', name: '告警统计', path: '/pv/diagnosis/alarm-statistics' },
+      { id: 'pv-alarm-statistics', name: '告警统计(演示)', path: '/pv/diagnosis/alarm-statistics' },
     ],
   },
   {
@@ -85,7 +85,7 @@ export const esMenuList = [
     name: '趋势分析',
     children: [
       { id: 'es-data-trend-query', name: '数据趋势查询', path: '/es/analysis/data-trend-query' },
-      { id: 'es-energy-consumption', name: '能耗数据分析', path: '/es/analysis/energy-consumption' },
+      { id: 'es-energy-consumption', name: '能耗数据分析（演示）', path: '/es/analysis/energy-consumption' },
       {
         id: 'es-device-data',
         name: '设备数据',
@@ -102,7 +102,7 @@ export const esMenuList = [
       { id: 'es-alarm-realtime', name: '实时告警', path: '/es/diagnosis/alarm-realtime' },
       { id: 'es-alarm-history', name: '历史告警', path: '/es/diagnosis/alarm-history' },
       { id: 'es-alarm-rules', name: '告警规则', path: '/es/diagnosis/alarm-rules' },
-      { id: 'es-alarm-statistics', name: '告警统计', path: '/es/diagnosis/alarm-statistics' },
+      { id: 'es-alarm-statistics', name: '告警统计(演示)', path: '/es/diagnosis/alarm-statistics' },
     ],
   },
   {

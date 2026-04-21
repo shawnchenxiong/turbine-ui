@@ -97,36 +97,27 @@
               <el-radio-button label="history">历史数据</el-radio-button>
             </el-radio-group>
 
-            <!-- 历史数据查询条件 -->
+            <!-- 历史数据查询条件：粒度选择 + 统一范围选择器 -->
             <template v-if="dataMode === 'history'">
-              <el-select v-model="historyDateType" size="default" style="width: 80px;" :disabled="!!historyDateRange">
+              <!-- 粒度选择 -->
+              <el-select v-model="historyDateType" size="default" style="width: 80px;" @change="historyDateRange = null">
+                <el-option label="按小时" value="hour" />
                 <el-option label="按日" value="date" />
                 <el-option label="按月" value="month" />
                 <el-option label="按年" value="year" />
               </el-select>
-              <el-date-picker
-                v-model="historyDate"
-                :type="historyDateType"
-                placeholder="基准时间"
-                :format="historyDateType === 'year' ? 'YYYY' : (historyDateType === 'month' ? 'YYYY-MM' : 'YYYY-MM-DD')"
-                :value-format="historyDateType === 'year' ? 'YYYY' : (historyDateType === 'month' ? 'YYYY-MM' : 'YYYY-MM-DD')"
-                size="default"
-                clearable
-                :disabled="!!historyDateRange"
-                style="width: 130px;"
-              />
+              <!-- 统一范围选择器，根据粒度切换类型 -->
               <el-date-picker
                 v-model="historyDateRange"
-                type="datetimerange"
+                :type="historyRangePickerType"
                 range-separator="至"
                 start-placeholder="开始时间"
                 end-placeholder="结束时间"
-                format="YYYY-MM-DD HH:mm"
-                value-format="YYYY-MM-DD HH:mm"
+                :format="historyDateFormat"
+                :value-format="historyDateFormat"
                 size="default"
                 clearable
-                :disabled="!!historyDate"
-                style="width: 380px;"
+                :style="historyDateType === 'hour' ? 'width: 400px;' : 'width: 340px;'"
               />
               <el-button type="primary" :icon="Search" @click="handleHistoryQuery" :loading="historyLoading">
                 查询
@@ -151,33 +142,7 @@
           </div>
         </div>
 
-        <!-- 统计信息（按监控点分组） -->
-        <div class="summary-info">
-          <template v-if="selectedPoints.length === 0">
-            <div class="info-item">
-              <span class="label">数据点数</span>
-              <span class="value highlight">0</span>
-              <span class="unit">条</span>
-            </div>
-            <div class="info-item"><span class="label">最新值</span><span class="value highlight">--</span><span class="unit">-</span></div>
-            <div class="info-item"><span class="label">最大值</span><span class="value highlight">--</span><span class="unit">-</span></div>
-            <div class="info-item"><span class="label">最小值</span><span class="value highlight">--</span><span class="unit">-</span></div>
-          </template>
-          <template v-else>
-            <div
-              v-for="pt in selectedPoints"
-              :key="pt.value"
-              class="info-group"
-              :style="{ borderLeftColor: getSeriesColor(pt.value, 0.8) }"
-            >
-              <span class="group-name" :style="{ color: getSeriesColor(pt.value, 1) }">{{ pt.label }}</span>
-              <span class="group-stat">点数: <b>{{ getPointStats(pt.value).count }}</b></span>
-              <span class="group-stat">最新: <b>{{ getPointStats(pt.value).latest }}</b></span>
-              <span class="group-stat">最大: <b>{{ getPointStats(pt.value).max }}</b></span>
-              <span class="group-stat">最小: <b>{{ getPointStats(pt.value).min }}</b></span>
-            </div>
-          </template>
-        </div>
+        <!-- 统计信息区已移除，避免与左侧树选中状态不一致的问题 -->
 
         <!-- 图表区域 -->
         <div class="chart-wrapper">
@@ -694,10 +659,38 @@ const handleManualTest = () => {
 }
 
 // ==================== 历史数据 ====================
-const historyDateType = ref<'date' | 'month' | 'year'>('date')
-const historyDate = ref<string>(new Date().toISOString().slice(0, 10))
+/** 查询粒度：按小时 / 按日 / 按月 / 按年 */
+const historyDateType = ref<'hour' | 'date' | 'month' | 'year'>('date')
+
+/** 时间范围（统一用范围选择器，[startStr, endStr]） */
 const historyDateRange = ref<[string, string] | null>(null)
+
 const historyLoading = ref(false)
+
+/**
+ * 根据粒度计算 el-date-picker 的 type
+ * hour → datetimerange，date → daterange，month → monthrange，year → yearrange
+ */
+const historyRangePickerType = computed(() => {
+  const map: Record<string, string> = {
+    hour: 'datetimerange',
+    date: 'daterange',
+    month: 'monthrange',
+    year: 'yearrange',
+  }
+  return map[historyDateType.value] ?? 'daterange'
+})
+
+/** 根据粒度计算日期格式字符串 */
+const historyDateFormat = computed(() => {
+  const map: Record<string, string> = {
+    hour: 'YYYY-MM-DD HH:mm',
+    date: 'YYYY-MM-DD',
+    month: 'YYYY-MM',
+    year: 'YYYY',
+  }
+  return map[historyDateType.value] ?? 'YYYY-MM-DD'
+})
 
 /** 模式切换 */
 const handleModeChange = (mode: string | number | boolean | undefined) => {
@@ -716,23 +709,35 @@ const handleModeChange = (mode: string | number | boolean | undefined) => {
 
 /** 查询指定点位的历史数据 */
 const queryHistoryForPoints = async (pointIds: string[]) => {
-  if (!historyDate.value && !historyDateRange.value) {
-    ElMessage.warning('请选择基准时间或时间范围')
+  if (!historyDateRange.value) {
+    ElMessage.warning('请选择查询时间范围')
     return
   }
 
   historyLoading.value = true
   chartLoading.value = true
   try {
+    const [startRaw, endRaw] = historyDateRange.value
     const promises = pointIds.map(async (pointId) => {
       const params: any = { pointId }
-      if (historyDate.value) {
-        if (historyDateType.value === 'year') params.date = historyDate.value.substring(0, 4)
-        else if (historyDateType.value === 'month') params.date = historyDate.value.substring(0, 7)
-        else params.date = historyDate.value.substring(0, 10)
-      } else if (historyDateRange.value) {
-        params.startTime = historyDateRange.value[0]
-        params.endTime = historyDateRange.value[1]
+      // 统一传 startTime / endTime，后端按范围查询
+      // 非小时粒度时，将日期字符串补全为完整时间段边界
+      if (historyDateType.value === 'hour') {
+        // 按小时：用户已选完整时刻，直接传
+        params.startTime = startRaw
+        params.endTime = endRaw
+      } else if (historyDateType.value === 'date') {
+        // 按日：补全为当天起止（开始 00:00，结束 23:59）
+        params.startTime = startRaw + ' 00:00'
+        params.endTime = endRaw + ' 23:59'
+      } else if (historyDateType.value === 'month') {
+        // 按月：开始月第1天，结束月最后一天
+        params.startTime = dayjs(startRaw).startOf('month').format('YYYY-MM-DD 00:00')
+        params.endTime = dayjs(endRaw).endOf('month').format('YYYY-MM-DD 23:59')
+      } else if (historyDateType.value === 'year') {
+        // 按年：开始年1月1日，结束年12月31日
+        params.startTime = startRaw + '-01-01 00:00'
+        params.endTime = endRaw + '-12-31 23:59'
       }
 
       const points = await getHistoricalData(params)
@@ -760,6 +765,10 @@ const queryHistoryForPoints = async (pointIds: string[]) => {
 const handleHistoryQuery = async () => {
   if (selectedPoints.value.length === 0) {
     ElMessage.warning('请先从左侧勾选监控点')
+    return
+  }
+  if (!historyDateRange.value) {
+    ElMessage.warning('请选择查询时间范围')
     return
   }
   multiDataMap.value.clear()

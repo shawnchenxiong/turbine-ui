@@ -322,3 +322,121 @@ export async function getDailyOperation(item: number): Promise<number> {
   return typeof response === 'number' ? response : 0
 }
 
+/**
+ * 获取告警次数统计（柱状图数据）
+ * @param item 时间范围（1=24h, 3=3天, 7=7天, 15=15天, 30=30天）
+ * 复用 /index/timeIntervalLogs 接口，汇总三级告警数据为柱状图格式
+ */
+export async function getAlarmCountStats(item: number): Promise<{
+  timeList: string[]
+  newAlarmList: number[]
+  confirmAlarmList: number[]
+  alarmSum: number
+  confirmAlarmSum: number
+  falseAlarmSum: number
+  accuracy: string
+}> {
+  interface TI { time_interval: string; total_data: number }
+  interface TIResp { '1': TI[]; '2': TI[]; '3': TI[] }
+  interface TIWrapper { code?: number; message?: string; result?: TIResp; data?: TIResp }
+
+  const raw = await request.get<TIWrapper | TIResp>('/index/timeIntervalLogs', { params: { item } })
+
+  let resp: TIResp
+  if (raw && typeof raw === 'object' && ('result' in raw || 'data' in raw)) {
+    const w = raw as TIWrapper
+    resp = w.result || w.data || { '1': [], '2': [], '3': [] }
+  } else {
+    resp = raw as TIResp
+  }
+
+  const commonly: TI[] = resp['1'] || []
+  const serious: TI[]  = resp['2'] || []
+  const emergent: TI[] = resp['3'] || []
+
+  const timeList = commonly.map(d => d.time_interval)
+  const newAlarmList = commonly.map((d, i) =>
+    d.total_data + (serious[i]?.total_data || 0) + (emergent[i]?.total_data || 0)
+  )
+  // 已确认采用普通级别告警次数近似（后端无细粒度已确认数据）
+  const confirmAlarmList = commonly.map(d => d.total_data)
+
+  const alarmSum        = newAlarmList.reduce((a, b) => a + b, 0)
+  const confirmAlarmSum = confirmAlarmList.reduce((a, b) => a + b, 0)
+  const falseAlarmSum   = Math.max(0, alarmSum - confirmAlarmSum)
+  const accuracy        = alarmSum > 0 ? ((confirmAlarmSum / alarmSum) * 100).toFixed(1) : '0.0'
+
+  return { timeList, newAlarmList, confirmAlarmList, alarmSum, confirmAlarmSum, falseAlarmSum, accuracy }
+}
+
+/**
+ * 获取设备告警TOP10（横条图数据）
+ * @param item 时间范围（1=24h, 3=3天, 7=7天, 15=15天, 30=30天）
+ * 调用 /deviceLog/list 拉取告警日志，按 source 分组统计后取TOP10
+ */
+export async function getDeviceAlarmTop10(item: number): Promise<Array<{
+  deviceName: string
+  alarmcount: number
+}>> {
+  const now = new Date()
+  const startDate = new Date(now.getTime() - item * 24 * 60 * 60 * 1000)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+
+  interface LogItem { source?: string; sn?: string; [key: string]: any }
+
+  // 类型不用精确，直接 any 拦截各种格式的响应
+  const raw: any = await request.get('/deviceLog/list', {
+    params: { page: 1, pageSize: 500, type: '0', startTime: fmt(startDate), endTime: fmt(now) }
+  })
+
+  let list: LogItem[] = []
+  if (raw) {
+    if (Array.isArray(raw.data)) {
+      list = raw.data
+    } else if (raw.result && Array.isArray(raw.result.data)) {
+      list = raw.result.data
+    } else if (Array.isArray(raw.result)) {
+      list = raw.result
+    }
+  }
+
+  const countMap: Record<string, number> = {}
+  for (const log of list) {
+    const name = log.source || log.sn || '未知设备'
+    countMap[name] = (countMap[name] || 0) + 1
+  }
+
+  return Object.entries(countMap)
+    .map(([deviceName, alarmcount]) => ({ deviceName, alarmcount }))
+    .sort((a, b) => b.alarmcount - a.alarmcount)
+    .slice(0, 10)
+}
+
+/**
+ * 获取设备选择列表（左侧设备树数据源）
+ * 调用 /device/deviceSelection 获取当前租户所有设备
+ */
+export async function getDeviceSelectionList(): Promise<Array<{
+  id: string | number
+  name: string
+  sn?: string
+  [key: string]: any
+}>> {
+  const raw: any = await request.post('/device/deviceSelection')
+
+  let list: any[] = []
+  if (raw) {
+    if (Array.isArray(raw.result)) list = raw.result
+    else if (Array.isArray(raw.data)) list = raw.data
+    else if (Array.isArray(raw)) list = raw
+  }
+
+  return list.map(item => ({
+    id: item.id,
+    name: item.name || item.deviceName || '未知设备',
+    sn: item.sn || item.snSerial || '',
+    ...item
+  }))
+}
