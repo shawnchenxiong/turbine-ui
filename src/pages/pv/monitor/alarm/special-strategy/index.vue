@@ -111,7 +111,7 @@
             <el-table-column prop="deviceType" label="设备类型" width="100" />
             <el-table-column prop="productName" label="产品名称" width="150" />
             <el-table-column prop="meteName" label="测点名称" width="150" />
-            <el-table-column prop="advice" label="处理建议" width="150" />
+            <el-table-column prop="advice" label="整改建议" width="150" />
             <el-table-column prop="createUser" label="创建人" width="100" />
             <el-table-column prop="createTime" label="创建时间" width="180" />
             

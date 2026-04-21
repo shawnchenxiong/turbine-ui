@@ -142,14 +142,14 @@
           />
         </div>
 
-        <!-- 处理建议 -->
+        <!-- 整改建议 -->
         <div class="suggestion-section">
-          <div class="suggestion-title">处理建议</div>
+          <div class="suggestion-title">整改建议</div>
           <el-input
             v-model="suggestions"
             type="textarea"
             :rows="3"
-            placeholder="请输入处理建议..."
+            placeholder="请输入整改建议..."
             class="suggestion-textarea"
           />
         </div>

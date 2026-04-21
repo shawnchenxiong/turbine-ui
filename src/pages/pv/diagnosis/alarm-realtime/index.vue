@@ -169,7 +169,7 @@
             <div class="detail-row"><span class="detail-label">设备名称：</span><span class="detail-value">{{ selectedAlarm.deviceName }}</span></div>
             <div class="detail-row"><span class="detail-label">设备类型：</span><span class="detail-value">{{ selectedAlarm.deviceType }}</span></div>
             <div class="detail-row"><span class="detail-label">告警时间：</span><span class="detail-value">{{ selectedAlarm.time }}</span></div>
-            <div class="detail-row"><span class="detail-label">处理建议：</span><span class="detail-value">{{ selectedAlarm.suggest }}</span></div>
+            <div class="detail-row"><span class="detail-label">整改建议：</span><span class="detail-value">{{ selectedAlarm.suggest }}</span></div>
             <div class="detail-row">
               <span class="detail-label">确认状态：</span>
               <span :style="{ color: selectedAlarm.isConfirm === 1 ? '#67c23a' : selectedAlarm.isConfirm === 2 ? '#0096ff' : '#ff4444' }">

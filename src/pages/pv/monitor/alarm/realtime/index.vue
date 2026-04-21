@@ -157,7 +157,7 @@
             </el-table-column>
             <el-table-column prop="deviceType" label="设备类型" width="100" />
             <el-table-column prop="time" label="告警产生时间" width="180" />
-            <el-table-column prop="suggest" label="处理建议" />
+            <el-table-column prop="suggest" label="整改建议" />
             <el-table-column prop="isConfirm" label="确认状态" width="100">
               <template #default="{ row }">
                 <el-tag :class="`confirm-status-tag confirm-status-${row.isConfirm}`" effect="dark">

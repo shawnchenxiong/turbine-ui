@@ -104,7 +104,7 @@
             <span v-else>{{ row.alarmTime }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="处理建议" prop="suggestion" :min-width="isMobile ? 150 : 180" />
+        <el-table-column label="整改建议" prop="suggestion" :min-width="isMobile ? 150 : 180" />
         <el-table-column label="确认状态" prop="confirmStatus" :width="isMobile ? 80 : 100">
           <template #default="{ row }">
             <el-tag 

@@ -130,9 +130,11 @@
                 <div class="panel-title">
                   告警次数统计
                   <div class="period-tabs">
-                    <span :class="{ active: barPeriod === 0 }" @click="switchBarPeriod(0)">近7天</span>
-                    <span :class="{ active: barPeriod === 1 }" @click="switchBarPeriod(1)">月</span>
-                    <span :class="{ active: barPeriod === 2 }" @click="switchBarPeriod(2)">年</span>
+                    <span :class="{ active: barPeriod === 1 }" @click="switchBarPeriod(1)">24小时</span>
+                    <span :class="{ active: barPeriod === 3 }" @click="switchBarPeriod(3)">3天</span>
+                    <span :class="{ active: barPeriod === 7 }" @click="switchBarPeriod(7)">7天</span>
+                    <span :class="{ active: barPeriod === 15 }" @click="switchBarPeriod(15)">15天</span>
+                    <span :class="{ active: barPeriod === 30 }" @click="switchBarPeriod(30)">30天</span>
                   </div>
                 </div>
                 <div class="panel-body">
@@ -190,7 +192,7 @@ import dayjs from 'dayjs'
 import {
   getDeviceAlarmRate,
   getTimeIntervalLogs,
-  getAlarmCountTrend,
+  getAlarmCountStats,
   getAlarmRank,
   getAlertDevicesNum,
   getAllDevices,
@@ -257,7 +259,7 @@ let topChart: echarts.ECharts | null = null
 // ==================== 切换周期（使用 API dateType） ====================
 const alarmRatePeriod = ref(1)    // 设备告警率：1=24小时, 7=7天, 30=30天
 const timeIntervalPeriod = ref(1) // 时间区间：1=24h, 3=3天, 7=7天
-const barPeriod = ref(0)          // 告警趋势：0=近7天, 1=月, 2=年
+const barPeriod = ref(7)          // 告警趋势：1=24h, 3=3天, 7=7天, 15=15天, 30=30天
 const topPeriod = ref(0)          // TOP排名：0=近7天, 1=月, 2=年
 
 // ==================== 统计数据 ====================
@@ -309,26 +311,19 @@ async function loadTimeIntervalData() {
 
 /**
  * 加载告警数量趋势（柱状图）
- * 调用真实API: /auxsysAlarm/alarmQuery/selectAlarmCountTrend
+ * 调用真实API: /index/timeIntervalLogs?item=N
  */
 async function loadAlarmTrendData() {
   try {
-    const regionId = selectedNode.value || 'LHYR98NH00000001' // 默认区域ID
-    const result = await getAlarmCountTrend({
-      regionId,
-      dateType: barPeriod.value
-    })
-    
-    if (result.code === 200 && result.data) {
-      const trendData = result.data
-      barSummary.value = {
-        alarmSum: trendData.alarmSum,
-        confirmAlarmSum: trendData.confirmAlarmSum,
-        falseAlarmSum: trendData.falseAlarmSum,
-        accuracy: trendData.accuracy
-      }
-      nextTick(() => initBarChart(trendData))
+    const result = await getAlarmCountStats(barPeriod.value)
+
+    barSummary.value = {
+      alarmSum: result.alarmSum,
+      confirmAlarmSum: result.confirmAlarmSum,
+      falseAlarmSum: result.falseAlarmSum,
+      accuracy: result.accuracy
     }
+    nextTick(() => initBarChart(result))
   } catch (error) {
     console.error('[告警概览] 获取告警趋势失败:', error)
   }

@@ -105,7 +105,7 @@
             <span v-else>{{ row.clearTime || '-' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="处理建议" prop="suggestion" :min-width="isMobile ? 120 : 180" />
+        <el-table-column label="整改建议" prop="suggestion" :min-width="isMobile ? 120 : 180" />
         <el-table-column label="状态" prop="confirmStatus" :width="isMobile ? 80 : 100" fixed="right">
           <template #default="{ row }">
             <el-tag 

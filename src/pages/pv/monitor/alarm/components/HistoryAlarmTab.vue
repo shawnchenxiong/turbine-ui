@@ -108,7 +108,7 @@
           </template>
         </el-table-column>
         
-        <el-table-column prop="suggest" label="处理建议" min-width="120" />
+        <el-table-column prop="suggest" label="整改建议" min-width="120" />
         
         <el-table-column label="确认状态" width="100" align="center">
           <template #default="{ row }">

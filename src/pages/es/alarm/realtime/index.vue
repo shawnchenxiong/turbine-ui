@@ -144,7 +144,7 @@
             <el-table-column prop="deviceName" label="告警设备" width="150" />
             <el-table-column prop="deviceType" label="设备类型" width="100" />
             <el-table-column prop="alarmTime" label="告警产生时间" width="160" />
-            <el-table-column prop="suggestion" label="处理建议" width="150" show-overflow-tooltip />
+            <el-table-column prop="suggestion" label="整改建议" width="150" show-overflow-tooltip />
             <el-table-column prop="confirmStatus" label="确认状态" width="100">
               <template #default="{ row }">
                 {{ getStatusText(row.confirmStatus) }}

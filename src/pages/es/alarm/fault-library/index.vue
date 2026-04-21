@@ -105,7 +105,7 @@
         <el-table-column prop="faultDescription" label="故障表现" min-width="200" show-overflow-tooltip />
         <el-table-column prop="impactScope" label="影响范围" min-width="250" show-overflow-tooltip />
         <el-table-column prop="possibleCause" label="可能原因" min-width="300" show-overflow-tooltip />
-        <el-table-column prop="solutionSuggestion" label="处理建议" min-width="300" show-overflow-tooltip />
+        <el-table-column prop="solutionSuggestion" label="整改建议" min-width="300" show-overflow-tooltip />
         <el-table-column prop="relatedAlarmCount" label="关联告警" width="100" align="center">
           <template #default="{ row }">
             <span>{{ row.relatedAlarmCount }}</span>
@@ -222,7 +222,7 @@
 
       <el-row :gutter="20">
         <el-col :span="24">
-          <el-form-item label="处理建议" prop="solutionSuggestion" required>
+          <el-form-item label="整改建议" prop="solutionSuggestion" required>
             <el-input
               v-model="formData.solutionSuggestion"
               type="textarea"
@@ -389,7 +389,7 @@ const formRules = {
     { required: true, message: '请输入可能原因', trigger: 'blur' }
   ],
   solutionSuggestion: [
-    { required: true, message: '请输入处理建议', trigger: 'blur' }
+    { required: true, message: '请输入整改建议', trigger: 'blur' }
   ]
 }
 

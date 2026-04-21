@@ -189,7 +189,7 @@
             <div class="detail-row"><span class="detail-label">产生时间：</span><span>{{ selectedAlarm.time }}</span></div>
             <div class="detail-row"><span class="detail-label">消除时间：</span><span>{{ selectedAlarm.eliminationTime || '--' }}</span></div>
             <div class="detail-row"><span class="detail-label">确认状态：</span><span>{{ getConfirmText(selectedAlarm.isConfirm) }}</span></div>
-            <div class="detail-row"><span class="detail-label">处理建议：</span><span>{{ selectedAlarm.suggest }}</span></div>
+            <div class="detail-row"><span class="detail-label">整改建议：</span><span>{{ selectedAlarm.suggest }}</span></div>
           </div>
           <template #footer>
             <el-button @click="detailVisible = false">关闭</el-button>

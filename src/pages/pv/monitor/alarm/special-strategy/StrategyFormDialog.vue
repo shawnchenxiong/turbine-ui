@@ -260,8 +260,8 @@
         />
       </el-form-item>
 
-      <!-- 处理建议 -->
-      <el-form-item label="处理建议">
+      <!-- 整改建议 -->
+      <el-form-item label="整改建议">
         <el-input
           v-model="formData.suggest"
           type="textarea"
@@ -677,7 +677,7 @@ async function handleSubmit() {
       submitData.duration = '';
     }
 
-    // 处理建议
+    // 整改建议
     if (formData.suggest) {
       submitData.suggest = formData.suggest;
     }

@@ -122,7 +122,7 @@
         
         <el-table-column prop="alarmTime" label="告警产生时间" width="160" align="center" />
         
-        <el-table-column prop="suggestion" label="处理建议" min-width="120" />
+        <el-table-column prop="suggestion" label="整改建议" min-width="120" />
         
         <el-table-column label="确认状态" width="100" align="center">
           <template #default="{ row }">

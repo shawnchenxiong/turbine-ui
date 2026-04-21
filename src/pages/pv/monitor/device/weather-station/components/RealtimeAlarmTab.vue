@@ -91,7 +91,7 @@
             {{ isMobile ? formatMobileTime(row.time) : row.time }}
           </template>
         </el-table-column>
-        <el-table-column prop="suggestion" label="处理建议" width="250" />
+        <el-table-column prop="suggestion" label="整改建议" width="250" />
         <el-table-column prop="status" label="确认状态" width="100">
           <template #default="{ row }">
             <el-tag :type="row.status === 'confirmed' ? 'success' : 'warning'" :size="isMobile ? 'small' : 'default'">

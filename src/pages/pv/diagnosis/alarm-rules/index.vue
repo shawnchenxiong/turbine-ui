@@ -110,7 +110,7 @@
             </el-table-column>
             <el-table-column label="设备类型" width="100" prop="deviceType" align="center" />
             <el-table-column label="监测点位" width="120" prop="meteName" show-overflow-tooltip />
-            <el-table-column label="处理建议" min-width="160" prop="advice" show-overflow-tooltip />
+            <el-table-column label="整改建议" min-width="160" prop="advice" show-overflow-tooltip />
             <el-table-column label="创建人" width="80" prop="createUser" align="center" />
             <el-table-column label="创建时间" width="158" prop="createTime" align="center" />
             <el-table-column label="操作" width="120" align="center" fixed="right">
@@ -213,9 +213,9 @@
               <el-input v-model="form.categorize" placeholder="请输入可能原因" maxlength="50" show-word-limit />
             </el-form-item>
 
-            <!-- 处理建议 -->
-            <el-form-item label="处理建议：">
-              <el-input v-model="form.suggest" placeholder="请输入处理建议" maxlength="100" show-word-limit />
+            <!-- 整改建议 -->
+            <el-form-item label="整改建议：">
+              <el-input v-model="form.suggest" placeholder="请输入整改建议" maxlength="100" show-word-limit />
             </el-form-item>
           </el-form>
 
