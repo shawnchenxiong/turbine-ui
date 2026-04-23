@@ -6,16 +6,34 @@
 export const mxImageBasePath = '/static';
 export const mxBasePath = '/static';
 
-// todo syz
-export const mxRemoteServerRoot = import.meta.env.VITE_APP_API_URL;
-export const mxRemoteImageRoot = import.meta.env.VITE_APP_API_URL;
+/**
+ * 编辑器后端根地址
+ *
+ * 优先使用 VITE_API_BASE_URL（相对路径，如 /jeecg-boot），
+ * 该路径与主应用 axios 实例共用同一个 Vite 代理，确保登录 token 有效。
+ *
+ * 若 VITE_API_BASE_URL 未配置（生产环境独立部署），则回退到
+ * VITE_APP_API_URL（绝对地址）。
+ *
+ * 注意：不能直接用 VITE_APP_API_URL 作为 baseURL，因为开发时
+ * 主应用走代理（/jeecg-boot）登录，而绝对地址可能指向不同的后端
+ * 实例（如内网穿透地址），两者 JWT 密钥不同，会导致 token 校验失败。
+ */
+export const mxRemoteServerRoot =
+    import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_APP_API_URL;
+export const mxRemoteImageRoot =
+    import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_APP_API_URL;
 
-// todo syz
-// export const mxRemoteServerRoot = `${window.location.protocol}//${window.location.hostname}:8088/jeecg-boot`;
-// export const mxRemoteImageRoot = `${window.location.protocol}//${window.location.hostname}:8088/jeecg-boot`;
+// === 备用直连配置（如需编辑器单独指向特定后端，取消下方注释并注释上方配置）===
+// export const mxRemoteServerRoot = import.meta.env.VITE_APP_API_URL;
+// export const mxRemoteImageRoot  = import.meta.env.VITE_APP_API_URL;
 
-// export const mxRemoteServerRoot = `${window.location.protocol}//${window.location.hostname}:8090`;
-// export const mxRemoteImageRoot = `${window.location.protocol}//${window.location.hostname}:8090`;
+// RC-MQTT 组态数据通道配置（从 .env 读取 EMQX 地址）
+export const rcMqttConfig = {
+    url: import.meta.env.VITE_APP_RC_MQTT_URL || '',
+    username: import.meta.env.VITE_APP_RC_MQTT_USERNAME || '',
+    password: import.meta.env.VITE_APP_RC_MQTT_PASSWORD || '',
+};
 
 export const PRESENT_COLORS = [
     "E6D0DE",

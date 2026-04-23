@@ -8,7 +8,7 @@ import request from './request';
 const api = {};
 
 // 获取 token 和 tenant-id
-const token = localStorage.getItem('Access-Token');
+const token = localStorage.getItem('token') || localStorage.getItem('Access-Token');
 const tenantId = localStorage.getItem('TENANT_ID');
 
 // 设置 headers

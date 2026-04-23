@@ -13,7 +13,7 @@ import HttpData from './js/utils/HttpData';
 import echarts from './js/expands/echarts-common.js';
 import { mxClient, mxEvent, mxEventObject, mxResources, mxUtils, mxPoint } from './core/mxgraph';
 
-import { mxBasePath } from './constant';
+import { mxBasePath, rcMqttConfig } from './constant';
 import request from "@/components/editor/js/utils/request.js";
 import $ from "jquery";
 import ErchenchiControlDialog from './js/dialogs/ErchenchiControlDialog';
@@ -143,6 +143,9 @@ App.prototype.init = function () {
 App.prototype.destroy = function () {
     if (this.mqttClient) {
         this.mqttClient.close();
+    }
+    if (this.rcMqttClient) {
+        this.rcMqttClient.close();
     }
     if (this.websocketClient) {
         this.websocketClient.close();
@@ -1463,6 +1466,12 @@ App.prototype.checkDataCenter = function () {
         this.checkStartMqtt(mqttOption);
         return;
     }
+    // RC-MQTT：使用 .env 配置的 EMQX 接收后端推送的组态实时数据
+    if (slaveJson.source === 'rc-mqtt') {
+        this.GLOBAL_CONFIG['DATA_SOURCE_TYPE'] = 'rc-mqtt';
+        this.checkStartRcMqtt();
+        return;
+    }
     if (slaveJson.source === 'websocket') {
         if (mxUtils.isNullOrUndefined(slaveJson.wsUrl)) {
             console.log('checkDataCenter--失败---websocket slaveJson.wsUrl 信息不存在')
@@ -1615,6 +1624,60 @@ App.prototype.checkStartMqtt = function (mqttOption) {
             this.mqttClient = client;
         }
     }
+};
+
+// RC-MQTT：从 .env 读取 EMQX 配置，订阅 rc/{deviceId}/realtime 接收后端推送的组态数据
+App.prototype.checkStartRcMqtt = function () {
+    if (this.rcMqttClient) {
+        this.rcMqttClient.close();
+        this.rcMqttClient = null;
+    }
+    if (!rcMqttConfig.url) {
+        console.log('[RC-MQTT] 未配置 VITE_APP_RC_MQTT_URL，跳过连接');
+        return;
+    }
+    var deviceId = this.GLOBAL_CONFIG.deviceId;
+    var topic = 'rc/' + deviceId + '/realtime';
+    var mqttOption = {
+        mqttUrl: rcMqttConfig.url,
+        mqttClientId: 'rc_preview_' + deviceId + '_' + mxUtils.uuid(),
+        mqttUsername: rcMqttConfig.username,
+        mqttPassword: rcMqttConfig.password,
+    };
+    var client = null;
+    try {
+        client = new CustomMqtt(mqttOption);
+    } catch (e) {
+        console.error('[RC-MQTT] 创建客户端失败', e);
+        return;
+    }
+    var cacheKey = 'rc_mqtt_last_' + deviceId;
+    client.onOpen(mxUtils.bind(this, function () {
+        console.log('[RC-MQTT] 连接成功，订阅 topic:', topic);
+        // 订阅前先用缓存数据初始化，避免刷新后显示 0
+        var cached = localStorage.getItem(cacheKey);
+        if (cached && mxUtils.isJSON(cached)) {
+            this.doDeviceDatas(JSON.parse(cached));
+        }
+        client.subscribe(topic, function (err) {
+            if (err) {
+                console.error('[RC-MQTT] 订阅失败:', err);
+            } else {
+                console.log('[RC-MQTT] 订阅成功:', topic);
+            }
+        });
+    }));
+    client.onMessage(mxUtils.bind(this, function (t, message) {
+        if (mxUtils.isJSON(message)) {
+            localStorage.setItem(cacheKey, message);
+            this.doDeviceDatas(JSON.parse(message));
+        }
+    }));
+    client.onError(function (err) {
+        console.error('[RC-MQTT] 连接错误:', err);
+    });
+    client.connect();
+    this.rcMqttClient = client;
 };
 
 App.prototype.doDeviceDatas = function (message) {
