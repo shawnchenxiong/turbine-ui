@@ -3010,3 +3010,22 @@ element.style {}
 .select2-container{
 	z-index: 99999;
 }
+
+.geToolbarContainer .geToolbar .geSprite-regex-bind {
+  background: none;
+  padding-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.geToolbarContainer .geToolbar .geSprite-regex-bind::before {
+  content: "REGEX";
+  font-size: 10px;
+  font-weight: bold;
+  color: #fff;
+  background: #fa8c16;
+  border-radius: 3px;
+  padding: 2px 5px;
+  letter-spacing: 0.5px;
+  line-height: 16px;
+}

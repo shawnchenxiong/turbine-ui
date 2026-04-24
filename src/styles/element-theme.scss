@@ -328,7 +328,10 @@
     padding: 0 !important; // 统一由内层 .el-dropdown-item-inner 控制左右 7.6562px
     line-height: 42px !important; // 增加行高以适应较大字体
     transition: all 0.2s;
-    border: 1px solid rgba(255, 255, 255, 0.8) !important; // 带边框线
+    border-top: 1px solid rgba(255, 255, 255, 0.8) !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.8) !important;
+    border-left: none !important;
+    border-right: none !important;
     margin-top: -1px; // 重叠相邻边框
     background-color: transparent !important;
     text-align: center !important; // 居中对齐

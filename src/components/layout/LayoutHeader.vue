@@ -1508,7 +1508,10 @@ onBeforeUnmount(() => {
   position: relative;
   box-sizing: border-box;
   margin-top: -1px; /* 重叠上面边框 */
-  border: 1px solid rgba(255, 255, 255, 0.8) !important; /* 增加外部边框 */
+  border-top: 1px solid rgba(255, 255, 255, 0.8) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.8) !important;
+  border-left: none !important;
+  border-right: none !important;
   
   .menu-name {
     flex: auto;
@@ -1575,7 +1578,10 @@ onBeforeUnmount(() => {
   transition: all 0.3s;
   white-space: nowrap;
   text-align: center; /* 居中 */
-  border: 1px solid rgba(255, 255, 255, 0.8); /* 增加内部线条 */
+  border-top: 1px solid rgba(255, 255, 255, 0.8);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.8);
+  border-left: none;
+  border-right: none;
   margin-top: -1px; /* 避免双重线条 */
   
   &:hover {

@@ -697,6 +697,7 @@ selectNone=全不选
 selectTemplate=选择模板
 selectVertices=选择顶点
 sendBackward=下移一层
+sendBackward2=下移两层
 sendMessage=发送
 sendYourFeedback=发送您的反馈
 sequenceDiagram=Sequence Diagram
