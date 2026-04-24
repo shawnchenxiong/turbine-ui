@@ -299,15 +299,15 @@ import api from '../utils/api';
         const fns = [];
         let closeImg = `/rcscada/images/usr/switch/1.svg`;
         let openImg = `/rcscada/images/usr/switch/2.svg`;
-        let s = `shape=mxgraph.rc.mxRc_stateSwitch;readonly=1;rcSprop=openStateImg,closeStateImg;rcDprop=openCloseValues;igDprop=commonStrokeColor;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=切换开关;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+        let s = `shape=mxgraph.rc.mxRc_stateSwitch;readonly=1;rcSprop=imageScaleMode,imageSliceH,imageSliceV,openStateImg,closeStateImg;rcDprop=openCloseValues;igDprop=commonStrokeColor;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=切换开关;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 150, 150, '', '切换开关', true, '', '', mxUtils.staticImg(closeImg), ''));
         let defaultImg = `/rcscada/images/usr/light/1.png`;
-        s = `shape=mxgraph.rc.mxRc_stateImage;readonly=1;igDprop=commonStrokeColor;rcSprop=defaultImg,commonOpacity;rcDprop=stateImageValues;defaultImg=${defaultImg};stateImage=;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=状态图片1;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+        s = `shape=mxgraph.rc.mxRc_stateImage;readonly=1;igDprop=commonStrokeColor;rcSprop=imageScaleMode,imageSliceH,imageSliceV,defaultImg,commonOpacity;rcDprop=stateImageValues;defaultImg=${defaultImg};stateImage=;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=状态图片1;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 150, 150, '', '状态图片', true, '', '', mxUtils.staticImg(defaultImg), ''));
 
         // 多变量组件 - 每个状态条件可绑定不同点位变量
         let multiVarDefaultImg = `/rcscada/menu/ic_menu_multi_var.png`;
-        s = `shape=mxgraph.rc.singleImage;igDprop=commonStrokeColor;rcSprop=commonOpacity;rcDprop=multiVarStateImageValues;imgUrl=${multiVarDefaultImg};stateImage=;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+        s = `shape=mxgraph.rc.singleImage;igDprop=commonStrokeColor;rcSprop=imageScaleMode,imageSliceH,imageSliceV,commonOpacity;rcDprop=multiVarStateImageValues;imgUrl=${multiVarDefaultImg};stateImage=;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 60, 60, '', '多变量组件', true, '', '', mxUtils.staticImg(multiVarDefaultImg), ''));
 
         defaultImg = `/rcscada/menu/ic_menu_text.svg`;
@@ -319,10 +319,10 @@ import api from '../utils/api';
 
         defaultImg = `/rcscada/menu/ic_menu_pip_flow.gif`;
         fns.push(this.createEdgeTemplateEntry(
-            'html=1;endArrow=none;endFill=0;enableFlow=1;strokeWidth=10;strokeColor=#409eff;pipWidth=18;pipDash=20;strokeBgColor=#d3d3d3;flowDirection=1;pipRound=1;flowRound=1;',
+            'html=1;endArrow=none;endFill=0;enableFlow=1;strokeWidth=10;strokeColor=#409eff;pipWidth=18;pipDash=20;strokeBgColor=#d3d3d3;flowDirection=1;pipRound=0;flowRound=0;',
             200, 200, '', '流动条', null, null, null, true, mxUtils.staticImg(defaultImg), ''));
         fns.push(this.createEdgeTemplateEntry(
-            'html=1;endArrow=none;endFill=0;enableFlow=1;enableGlow=1;strokeWidth=10;strokeColor=#409eff;pipWidth=18;pipDash=20;strokeBgColor=#d3d3d3;flowDirection=1;pipRound=1;flowRound=1;',
+            'html=1;endArrow=none;endFill=0;enableFlow=1;enableGlow=1;strokeWidth=10;strokeColor=#409eff;pipWidth=18;pipDash=20;strokeBgColor=#d3d3d3;flowDirection=1;pipRound=0;flowRound=0;glowSpeed=1;',
             200, 200, '', '发光流动条', null, null, null, true, mxUtils.staticImg(defaultImg), ''));
 
         defaultImg = `/rcscada/menu/ic_menu_trough.svg`;//troughMinScale=0;troughMaxScale=100;
@@ -482,9 +482,10 @@ import api from '../utils/api';
         var sStatus = 'shape=hexagon;perimeter=hexagonPerimeter2;whiteSpace=wrap;html=1;fixedSize=1;erchenchiType=statusIndicator;rcDprop=erchenchiStatusValues;fillColor=none;strokeColor=#ff4d4f;fontColor=#ff4d4f;strokeWidth=2;fontSize=12;fontStyle=1;opacity=100;ctrlPanel=1;connectable=0;';
         fns.push(sb.createVertexTemplateEntry(sStatus, 60, 50, 'STOP', '状态指示灯', null, null, '状态指示灯'));
 
-        // 操作按钮
-        var sCtrlBtn = 'rounded=1;whiteSpace=wrap;html=1;fillColor=#007bff;strokeColor=none;fontColor=#ffffff;fontSize=12;arcSize=10;opacity=100;ctrlPanel=1;connectable=0;';
-        fns.push(sb.createVertexTemplateEntry(sCtrlBtn, 80, 32, '操作按钮', '按钮', null, null, '操作按钮'));
+        // 操作按钮 - 自定义shape，支持右侧面板配置和正则绑定
+        defaultImg = `/rcscada/menu/ic_menu_button_control.svg`;
+        s = `shape=mxgraph.rc.mxRc_buttonControl;rcDprop=buttonControlValues;rcSprop=btnText,btnBgColor,btnBgImage,btnTextColor,btnFontSize,btnRadius;btnCommandValue=1;btnOutputType=numeric;btnText=操作按钮;btnBgColor=#007bff;btnTextColor=#ffffff;btnFontSize=12;btnRadius=10;readonly=1;igStroke=1;igRound=1;igBackground=1;igDprop=commonRotateAnim,commonTwinkleAnim,commonStrokeColor,commonFontColor;html=1;shadow=0;dashed=0;strokeWidth=0;strokeColor=none;fontColor=#333;fontSize=12;title=操作按钮;fillColor=none;ctrlPanel=1;connectable=0;regexField=;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+        fns.push(this.createVertexTemplateEntry(s, 80, 32, '', '操作按钮', true, '', '', mxUtils.staticImg(defaultImg), ''));
 
         // 文本标签：用于控制面板中显示参数名称的纯文字标签，无边框无背景
         var sCtrlLabel = 'text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#ffffff;fontSize=12;opacity=100;ctrlPanel=1;connectable=0;';
@@ -626,6 +627,14 @@ import api from '../utils/api';
             'showValue=1;gaugeUnit=m/s;gaugeTitle=;fontSize=14;fontColor=#ffffff;rcDprop=gaugeValues;regexField=;';
         fns.push(sb.createVertexTemplateEntry(sGauge, 200, 120, '', '半圆仪表盘', null, null, '半圆仪表盘 Gauge'));
 
+        // 圆形迷你仪表盘
+        var sMiniGauge = 'shape=mxgraph.rc.mxRc_miniGauge;html=1;whiteSpace=wrap;opacity=100;ctrlPanel=1;connectable=0;' +
+            'gaugeMin=0;gaugeMax=100;gaugeValue=50;gaugeUnit=;' +
+            'ringColor=#1e90ff;innerColor=#0d1b3e;tickColor=#7ab5ff;pointerColor=#ff6b00;dotColor=#1e90ff;' +
+            'showMinMax=1;showValue=1;fontSize=10;fontColor=#00eeff;' +
+            'rcDprop=gaugeValues;regexField=;';
+        fns.push(sb.createVertexTemplateEntry(sMiniGauge, 100, 100, '', '圆形迷你仪表盘', null, null, '圆形迷你仪表盘 MiniGauge'));
+
         // 旋钮组件
         var sKnob = 'shape=mxgraph.rc.mxRc_panelKnob;html=1;whiteSpace=wrap;opacity=100;ctrlPanel=1;connectable=0;' +
             'knobMin=0;knobMax=100;knobValue=65;knobUnit=%;knobLabel=旋钮;' +
@@ -658,48 +667,48 @@ import api from '../utils/api';
         const fns = [];
         let closeImg = `/rcscada/images/usr/switch/1.svg`;
         let openImg = `/rcscada/images/usr/switch/2.svg`;
-        let s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关1;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+        let s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=imageScaleMode,imageSliceH,imageSliceV,openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关1;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 80, 80, '', '控制开关1', true, '', '', mxUtils.staticImg(closeImg), ''));
 
         closeImg = `/rcscada/images/usr/switch/3.svg`;
         openImg = `/rcscada/images/usr/switch/4.svg`;
-        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关2;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=imageScaleMode,imageSliceH,imageSliceV,openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关2;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 80, 80, '', '控制开关2', true, '', '', mxUtils.staticImg(closeImg), ''));
         closeImg = `/rcscada/images/usr/switch/6.svg`;
         openImg = `/rcscada/images/usr/switch/5.svg`;
-        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关3;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=imageScaleMode,imageSliceH,imageSliceV,openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关3;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 80, 80, '', '控制开关3', true, '', '', mxUtils.staticImg(closeImg), ''));
         closeImg = `/rcscada/images/usr/switch/8.svg`;
         openImg = `/rcscada/images/usr/switch/7.svg`;
-        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关4;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=imageScaleMode,imageSliceH,imageSliceV,openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关4;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 80, 80, '', '控制开关4', true, '', '', mxUtils.staticImg(closeImg), ''));
         closeImg = `/rcscada/images/usr/switch/20.svg`;
         openImg = `/rcscada/images/usr/switch/9.svg`;
-        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关5;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=imageScaleMode,imageSliceH,imageSliceV,openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关5;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 80, 80, '', '控制开关5', true, '', '', mxUtils.staticImg(closeImg), ''));
         closeImg = `/rcscada/images/usr/switch/19.svg`;
         openImg = `/rcscada/images/usr/switch/10.svg`;
-        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关6;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=imageScaleMode,imageSliceH,imageSliceV,openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关6;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 80, 80, '', '控制开关6', true, '', '', mxUtils.staticImg(closeImg), ''));
         closeImg = `/rcscada/images/usr/switch/11.svg`;
         openImg = `/rcscada/images/usr/switch/12.svg`;
-        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关7;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=imageScaleMode,imageSliceH,imageSliceV,openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关7;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 80, 80, '', '控制开关7', true, '', '', mxUtils.staticImg(closeImg), ''));
         closeImg = `/rcscada/images/usr/switch/13.svg`;
         openImg = `/rcscada/images/usr/switch/14.svg`;
-        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关8;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=imageScaleMode,imageSliceH,imageSliceV,openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关8;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 80, 80, '', '控制开关8', true, '', '', mxUtils.staticImg(closeImg), ''));
         closeImg = `/rcscada/images/usr/switch/16.svg`;
         openImg = `/rcscada/images/usr/switch/15.svg`;
-        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关9;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=imageScaleMode,imageSliceH,imageSliceV,openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关9;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 80, 80, '', '控制开关9', true, '', '', mxUtils.staticImg(closeImg), ''));
         closeImg = `/rcscada/images/usr/switch/18.svg`;
         openImg = `/rcscada/images/usr/switch/17.svg`;
-        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关10;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=imageScaleMode,imageSliceH,imageSliceV,openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关10;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 80, 80, '', '控制开关10', true, '', '', mxUtils.staticImg(closeImg), ''));
         closeImg = `/rcscada/images/usr/switch/21.svg`;
         openImg = `/rcscada/images/usr/switch/22.svg`;
-        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关11;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+        s = `shape=mxgraph.rc.mxRc_stateSwitch;igDprop=commonStrokeColor;rcDprop=openCloseValues;rcSprop=imageScaleMode,imageSliceH,imageSliceV,openStateImg,closeStateImg;openStateImg=${openImg};closeStateImg=${closeImg};html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=控制开关11;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 80, 80, '', '控制开关11', true, '', '', mxUtils.staticImg(closeImg), ''));
         this.addPaletteFunctions('mxRc_stateSwitch', '控制开关', false, fns);
     };

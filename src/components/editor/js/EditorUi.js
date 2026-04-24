@@ -331,8 +331,15 @@ EditorUi.prototype.refreshCellTwinkleAnim = function (cell) {
     if (mxUtils.isNotNullOrUndefined(twinkleAnimState) && twinkleAnimState == '1') {
         const twinkleSpeed = mxUtils.getValue(style, 'twinkleSpeed', null);
         if (mxUtils.isNotNullOrUndefined(twinkleSpeed)) {
-            let zp = twinkleSpeed == '1' ? '5' : twinkleSpeed == '2' ? '2.5' : '1';
-            styleId = `win_animation_twinkle_style_${twinkleSpeed}_infinite`;
+            let zp;
+            let speedKey = twinkleSpeed;
+            if (twinkleSpeed === 'custom') {
+                zp = mxUtils.getValue(style, 'twinkleCustomSpeed', '2.5');
+                speedKey = 'custom_' + zp;
+            } else {
+                zp = twinkleSpeed == '1' ? '5' : twinkleSpeed == '2' ? '2.5' : '1';
+            }
+            styleId = `win_animation_twinkle_style_${speedKey}_infinite`;
             const el = document.getElementsByName(styleId);
             if (!el || el.length <= 0) {
                 const keyframes = `${styleId}_keyframes`;
@@ -411,13 +418,17 @@ EditorUi.prototype.refreshCellRotateAnim = function (cell) {
         const rotateDirection = mxUtils.getValue(style, 'rotateDirection', null);
         const rotateSpeed = mxUtils.getValue(style, 'rotateSpeed', null);
         if (mxUtils.isNotNullOrUndefined(rotateDirection) && mxUtils.isNotNullOrUndefined(rotateSpeed)) {
-            styleId = `win_animation_rotate_style_direction${rotateDirection}_speed${rotateSpeed}`;
+            let actualSpeed = rotateSpeed;
+            if (rotateSpeed === 'custom') {
+                actualSpeed = mxUtils.getValue(style, 'rotateCustomSpeed', '3');
+            }
+            styleId = `win_animation_rotate_style_direction${rotateDirection}_speed${rotateSpeed === 'custom' ? 'custom_' + actualSpeed : rotateSpeed}`;
             const el = document.getElementsByName(styleId);
             if (!el || el.length <= 0) {
                 const keyframes = `${styleId}_keyframes`;
                 const styleBody = `.${styleId} {
                             transform-box: fill-box;
-                            animation: ${keyframes} ${rotateSpeed}s linear infinite;
+                            animation: ${keyframes} ${actualSpeed}s linear infinite;
                             transform-origin: center;
                         }
                         @keyframes ${keyframes}{
@@ -497,15 +508,16 @@ EditorUi.prototype.refreshCellPip = function (cell) {
         // time = pipFlow == '1' ? this.flowSpeedArr[time] : '0.0';
         let timeName = this.flowSpeedArr[time];
         timeName = timeName.replaceAll('.', '');
-        const styleId = `pipAnimation_${flowDirection}_${2 * dash}_t${timeName}`;
+        const linecap = flowRound == '1' ? 'round' : 'butt';
+		const styleId = `pipAnimation_${flowDirection}_${2 * dash}_t${timeName}_r${flowRound}`;
+        const duration = this.flowSpeedArr[time];
         const el = document.getElementsByName(styleId);
         if (!el || el.length <= 0) {
             const keyframes = `${styleId}_keyframes`;
-            const duration = this.flowSpeedArr[time];
             const animProp = (duration === '0.0' || duration === 0 || time === 0) ? 'none' : `${keyframes} ${duration}s linear infinite`;
             const styleBody = `.${styleId} {
 		stroke-dasharray: ${dash};
-		stroke-linecap:round;
+		stroke-linecap:${linecap};
 		animation: ${animProp};
 		}
 		@keyframes ${keyframes}{
@@ -521,28 +533,49 @@ EditorUi.prototype.refreshCellPip = function (cell) {
         }
         state.shape.node.getElementsByTagName('path')[1].setAttribute('class', styleId);
 
-        // 发光流动条：同色系霓虹灯外发光效果
+        // 发光流动条：明暗闪烁发光
+        const fluidPath = state.shape.node.getElementsByTagName('path')[1];
         const enableGlow = mxUtils.getValue(state.style, 'enableGlow', null);
         if (enableGlow == '1') {
             const baseColor = mxUtils.getValue(state.style, 'strokeColor', '#409eff');
-            const pipeNode = state.shape.node;
-            const fluidPath = pipeNode.getElementsByTagName('path')[1];
+            const glowSpeedVal = parseFloat(mxUtils.getValue(state.style, 'glowSpeed', '1')) || 1;
+            const glowPeriodMs = 1000 / Math.max(0.1, Math.min(10, glowSpeedVal));
 
-            // 恢复流体为其原始颜色（如果之前被修改过）
-            fluidPath.setAttribute('stroke', baseColor);
+            // 只在参数变化时重建动画，避免运行时数据刷新导致闪烁重置
+            if (fluidPath._glowAnim && fluidPath._glowParams === baseColor + '_' + glowPeriodMs) {
+                // 参数未变，保持动画运行
+            } else {
+                // 参数变化或首次创建：清理旧动画
+                if (fluidPath._glowAnim) {
+                    fluidPath._glowAnim.cancel();
+                    fluidPath._glowAnim = null;
+                    fluidPath.style.filter = '';
+                }
+                const oldGlow = state.shape.node.querySelector('.glow-edge');
+                if (oldGlow) oldGlow.parentNode.removeChild(oldGlow);
 
-            // 清理之前添加的渐变边缘层（为了向后兼容和热更新清理）
-            const edgePath = pipeNode.querySelector('.glow-edge');
-            if (edgePath) {
-                edgePath.parentNode.removeChild(edgePath);
+                fluidPath.setAttribute('stroke', baseColor);
+                const glowFilter = `drop-shadow(0 0 3px ${baseColor}) drop-shadow(0 0 8px ${baseColor}) drop-shadow(0 0 14px ${baseColor})`;
+                fluidPath._glowParams = baseColor + '_' + glowPeriodMs;
+                fluidPath._glowAnim = fluidPath.animate([
+                    { filter: glowFilter },
+                    { filter: 'none' }
+                ], {
+                    duration: glowPeriodMs,
+                    iterations: Infinity,
+                    easing: 'ease-in-out',
+                    direction: 'alternate'
+                });
             }
-
-            // 添加多层同色外发光，模拟霓虹灯的发光质感，而不改变流体本身的颜色
-            // 第一层小范围强发光，第二层大范围柔和发光
-            fluidPath.style.filter = `drop-shadow(0 0 3px ${baseColor}) drop-shadow(0 0 8px ${baseColor})`;
-
-            // 可选：稍微提高流体内部的亮度，以增加"光源"的质感，但不要变白
-            fluidPath.style.mixBlendMode = 'screen';
+        } else {
+            // 发光被关闭：清理
+            if (fluidPath._glowAnim) {
+                fluidPath._glowAnim.cancel();
+                fluidPath._glowAnim = null;
+                fluidPath._glowAnim = null;
+                fluidPath.style.filter = '';
+                fluidPath._glowParams = null;
+            }
         }
     }
 };

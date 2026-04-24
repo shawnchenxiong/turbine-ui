@@ -907,11 +907,37 @@ Actions.prototype.init = function () {
         null,
         Editor.ctrlKey + '+Shift+B'
     );
+    // Move selected cells by N steps in z-order (step>0=forward/up, step<0=backward/down)
+    var moveCellsByStep = function (g, step) {
+        var cells = mxUtils.sortCells(g.getSelectionCells(), step < 0);
+        if (!cells || cells.length === 0) return;
+        g.model.beginUpdate();
+        try {
+            for (var i = 0; i < cells.length; i++) {
+                var parent = g.model.getParent(cells[i]);
+                var count = g.model.getChildCount(parent);
+                for (var j = 0; j < count; j++) {
+                    if (g.model.getChildAt(parent, j) === cells[i]) {
+                        var newIdx = Math.max(0, Math.min(j + step, count - 1));
+                        if (newIdx !== j) {
+                            g.model.add(parent, cells[i], newIdx);
+                        }
+                        break;
+                    }
+                }
+            }
+        } finally {
+            g.model.endUpdate();
+        }
+    };
     this.addAction('bringForward', function (evt) {
-        graph.orderCells(false, null, true);
+        moveCellsByStep(graph, 1);
     });
     this.addAction('sendBackward', function (evt) {
-        graph.orderCells(true, null, true);
+        moveCellsByStep(graph, -1);
+    });
+    this.addAction('sendBackward2', function (evt) {
+        moveCellsByStep(graph, -2);
     });
     this.addAction(
         'group',

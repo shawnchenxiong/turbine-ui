@@ -1517,7 +1517,20 @@ Menus.prototype.addPopupMenuArrangeItems = function (menu, cell, evt) {
     const graph = this.editorUi.editor.graph;
 
     if (!graph.isSelectionEmpty()) {
-        this.addMenuItems(menu, ['-', 'toFront', 'toBack'], null, evt);
+        // Show current layer index for single selection
+        if (graph.getSelectionCount() === 1) {
+            var selCell = graph.getSelectionCell();
+            var parent = graph.model.getParent(selCell);
+            var childCount = graph.model.getChildCount(parent);
+            for (var ci = 0; ci < childCount; ci++) {
+                if (graph.model.getChildAt(parent, ci) === selCell) {
+                    var layerNum = childCount - ci;
+                    menu.addItem('当前层级: ' + layerNum + ' / ' + childCount, null, null, null, null, false);
+                    break;
+                }
+            }
+        }
+        this.addMenuItems(menu, ['-', 'toFront', 'toBack', 'bringForward', 'sendBackward', 'sendBackward2'], null, evt);
         // Explicitly add the menu item with a label to avoid undefined resources
         // Only show if the selection is a Control Panel (checked by style 'ctrlPanel=1')
         var cells = graph.getSelectionCells();

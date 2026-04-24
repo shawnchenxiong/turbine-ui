@@ -895,7 +895,7 @@ ElementStylePanel.prototype.addLayerOpsView = function (ss) {
     const graph = this.editorUi.editor.graph;
     const ui = this.editorUi;
     const setLayerOpsRow = this.createLabelRowActionButtonsCell('层次设置', {
-        options: ['toFront', 'toBack', 'bringForward', 'sendBackward'].map(item => {
+        options: ['toFront', 'toBack', 'bringForward', 'sendBackward', 'sendBackward2'].map(item => {
             return {key: item, title: mxResources.get(item)};
         })
     }, null, mxUtils.bind(this, function (val, evt) {
