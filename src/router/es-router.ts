@@ -15,7 +15,7 @@ export const esRouter = {
     {
       path: 'dashboard',
       name: 'EsDashboard',
-      component: () => import('@/pages/pv/dashboard/index.vue'),
+      component: () => import('@/pages/es/dashboard/index.vue'),
       meta: { title: '综合信息', requiresAuth: true, breadcrumb: ['综合信息'] },
     },
     // ==================== 工艺流程模块（静态路由，复用一期页面） ====================
