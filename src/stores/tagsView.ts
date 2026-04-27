@@ -10,9 +10,42 @@ export interface TagView extends Partial<RouteLocationNormalized> {
   meta?: any
 }
 
+/**
+ * 标签关闭事件的回调函数类型。
+ * @param closedView - 被关闭的标签信息
+ */
+type TagCloseCallback = (closedView: TagView) => void
+
 export const useTagsViewStore = defineStore('tagsView', () => {
   const visitedViews = ref<TagView[]>([])
   const cachedViews = ref<string[]>([])
+
+  // ==================== 标签关闭事件订阅机制 ====================
+  /**
+   * 标签关闭事件的订阅者集合。
+   * 用于通知 SCADA 预览组件等需要在标签关闭时执行清理操作的消费者。
+   */
+  const _tagCloseCallbacks = new Set<TagCloseCallback>()
+
+  /**
+   * 订阅标签关闭事件。
+   * @param callback - 标签关闭时的回调函数
+   * @returns 取消订阅的函数
+   */
+  function onTagClose(callback: TagCloseCallback): () => void {
+    _tagCloseCallbacks.add(callback)
+    return () => { _tagCloseCallbacks.delete(callback) }
+  }
+
+  /**
+   * 触发标签关闭事件，通知所有订阅者。
+   * @param view - 被关闭的标签信息
+   */
+  function _emitTagClose(view: TagView) {
+    _tagCloseCallbacks.forEach(cb => {
+      try { cb(view) } catch (e) { console.error('[tagsView] 标签关闭回调执行异常:', e) }
+    })
+  }
 
   // 根据路由对象获取显示标题
   const getTitle = (view: RouteLocationNormalized) => {
@@ -64,6 +97,8 @@ export const useTagsViewStore = defineStore('tagsView', () => {
 
   function delView(view: TagView) {
     return new Promise<{visitedViews: TagView[], cachedViews: string[]}>((resolve) => {
+      // 触发标签关闭事件，通知 iframe 等资源执行清理
+      _emitTagClose(view)
       delVisitedView(view)
       delCachedView(view)
       resolve({
@@ -101,6 +136,12 @@ export const useTagsViewStore = defineStore('tagsView', () => {
 
   function delOthersViews(view: TagView) {
     return new Promise((resolve) => {
+      // 通知所有被关闭的标签
+      visitedViews.value.forEach(v => {
+        if (!v.meta?.affix && v.path !== view.path) {
+          _emitTagClose(v)
+        }
+      })
       delOthersVisitedViews(view)
       resolve({
         visitedViews: [...visitedViews.value],
@@ -120,6 +161,12 @@ export const useTagsViewStore = defineStore('tagsView', () => {
 
   function delAllViews() {
     return new Promise((resolve) => {
+      // 通知所有被关闭的标签
+      visitedViews.value.forEach(v => {
+        if (!v.meta?.affix) {
+          _emitTagClose(v)
+        }
+      })
       delAllVisitedViews()
       cachedViews.value = []
       resolve({
@@ -147,6 +194,7 @@ export const useTagsViewStore = defineStore('tagsView', () => {
     delVisitedView,
     delCachedView,
     delOthersViews,
-    delAllViews
+    delAllViews,
+    onTagClose
   }
 })
