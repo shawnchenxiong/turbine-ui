@@ -109,7 +109,8 @@ import { User, Lock, Picture, Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { useRouter, useRoute } from 'vue-router'
-import { loginApi, getCaptchaImageApi } from '@/api'
+import { loginApi, getCaptchaImageApi } from '@/api/authApi'
+import { queryUserRoleApi, queryAllRolesApi } from '@/api/systemApi'
 import LoginSelectTenant from '@/components/common/LoginSelectTenant.vue'
 import { useTenantStore } from '@/stores/tenant'
 import type { LoginResponse } from '@/types/user'
@@ -245,16 +246,39 @@ const handleLogin = async () => {
 /**
  * 租户选择成功回调
  */
-const handleTenantSelectSuccess = (tenantId: number, tenantName: string) => {
+const handleTenantSelectSuccess = async (tenantId: number, tenantName: string) => {
   const loginResult = currentLoginResponse.value
   if (!loginResult) return
-  
+
   // 保存 Token 等信息
   localStorage.setItem('token', loginResult.token || '')
   localStorage.setItem('isLoggedIn', 'true')
   localStorage.setItem('userInfo', JSON.stringify(loginResult.userInfo || {}))
   localStorage.setItem('username', loginForm.username)
-  
+
+  // 尝试拉取角色数据并存储其角色编码
+  try {
+    const userId = loginResult.userInfo?.id
+    if (userId) {
+      const [roleIdsRes, allRolesRes] = await Promise.all([
+        queryUserRoleApi({ userid: userId }),
+        queryAllRolesApi()
+      ])
+      if (roleIdsRes.success && allRolesRes.success) {
+        const userRoleIds = roleIdsRes.result || [] // array of role IDs
+        const allRoles = allRolesRes.result || []
+        // 映射出当前用户的所有 roleCode
+        const userRoleCodes = allRoles
+          .filter((r: any) => userRoleIds.includes(r.id))
+          .map((r: any) => r.roleCode)
+
+        localStorage.setItem('userRoleCodes', JSON.stringify(userRoleCodes))
+      }
+    }
+  } catch (error) {
+    console.error('获取用户角色信息失败', error)
+  }
+
   // 更新 Pinia状态
   if (loginResult.token) {
     userStore.token = loginResult.token

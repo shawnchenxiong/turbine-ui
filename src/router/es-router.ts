@@ -149,7 +149,13 @@ export const esRouter = {
       path: 'user-management',
       name: 'EsUserManagement',
       component: () => import('@/pages/pv/user-management/index.vue'),
-      meta: { title: '用户管理', requiresAuth: true, breadcrumb: ['用户管理'] },
+      meta: { title: '用户列表', requiresAuth: true, breadcrumb: ['用户管理', '用户列表'] },
+    },
+    {
+      path: 'role-management',
+      name: 'EsRoleManagement',
+      component: () => import('@/pages/pv/role-management/index.vue'),
+      meta: { title: '角色管理', requiresAuth: true, breadcrumb: ['用户管理', '角色管理'] },
     },
     // ==================== 系统管理 ====================
     {

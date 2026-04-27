@@ -80,26 +80,34 @@ service.interceptors.response.use(
     if (data && (data.code === 200 || data.code === 0 || data.code === '200' || data.success)) {
       return data
     }
-    
-    // 如果没有显示 token 失效，但是有错误，这里可以加个全局错误提示 (可选)
-    // ElMessage.error(data.message || 'Error')
+
+    // 全局错误提示：处理业务异常
+    ElMessage.error(data.message || '服务器处理异常')
 
     // 拦截特定后端错误并抛出
     return Promise.reject(new Error(data.message || 'Error'))
   },
   (error) => {
     console.error('Response error:', error)
-    
+
     // HTTP 状态码 401 统一处理 token 失效
     if (error.response && error.response.status === 401) {
       handleTokenExpired()
     } else if (error.response && error.response.status === 403) {
       handleTokenExpired()
+    } else if (error.response && error.response.status === 500) {
+      // Token失效的情况，JeecgBoot有时会返回500 + 特定信息
+      if (error.response.data && error.response.data.message &&
+         (error.response.data.message.includes('Token失效') || error.response.data.message.includes('token失效'))) {
+        handleTokenExpired()
+      } else {
+        ElMessage.error(error.response.data?.message || '服务器内部错误')
+      }
     } else {
-      // 网络错误等其他错误，可选给个提示
-      // ElMessage.error(error.message || '请求失败')
+      // 网络错误等其他错误
+      ElMessage.error(error.message || '请求失败')
     }
-    
+
     return Promise.reject(error)
   }
 )

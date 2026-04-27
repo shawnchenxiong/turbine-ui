@@ -106,8 +106,43 @@
                 <el-option label="按月" value="month" />
                 <el-option label="按年" value="year" />
               </el-select>
-              <!-- 统一范围选择器，根据粒度切换类型 -->
+              <!-- 按小时模式：日期范围 + 起止小时分开选择，可同时输入 -->
+              <template v-if="historyDateType === 'hour'">
+                <el-date-picker
+                  v-model="historyDateRange"
+                  type="daterange"
+                  range-separator="至"
+                  start-placeholder="开始日期"
+                  end-placeholder="结束日期"
+                  format="YYYY-MM-DD"
+                  value-format="YYYY-MM-DD"
+                  size="default"
+                  clearable
+                  style="width: 260px;"
+                />
+                <el-time-select
+                  v-model="historyStartHour"
+                  placeholder="起始小时"
+                  start="00:00"
+                  step="01:00"
+                  end="23:00"
+                  size="default"
+                  style="width: 120px;"
+                />
+                <span style="color: rgba(255,255,255,0.6);">至</span>
+                <el-time-select
+                  v-model="historyEndHour"
+                  placeholder="结束小时"
+                  start="00:00"
+                  step="01:00"
+                  end="23:00"
+                  size="default"
+                  style="width: 120px;"
+                />
+              </template>
+              <!-- 其他粒度：统一范围选择器 -->
               <el-date-picker
+                v-else
                 v-model="historyDateRange"
                 :type="historyRangePickerType"
                 range-separator="至"
@@ -117,7 +152,7 @@
                 :value-format="historyDateFormat"
                 size="default"
                 clearable
-                :style="historyDateType === 'hour' ? 'width: 400px;' : 'width: 340px;'"
+                style="width: 340px;"
               />
               <el-button type="primary" :icon="Search" @click="handleHistoryQuery" :loading="historyLoading">
                 查询
@@ -664,6 +699,9 @@ const historyDateType = ref<'hour' | 'date' | 'month' | 'year'>('date')
 
 /** 时间范围（统一用范围选择器，[startStr, endStr]） */
 const historyDateRange = ref<[string, string] | null>(null)
+/** 按小时模式下的起止小时 */
+const historyStartHour = ref('00:00')
+const historyEndHour = ref('23:00')
 
 const historyLoading = ref(false)
 
@@ -723,9 +761,9 @@ const queryHistoryForPoints = async (pointIds: string[]) => {
       // 统一传 startTime / endTime，后端按范围查询
       // 非小时粒度时，将日期字符串补全为完整时间段边界
       if (historyDateType.value === 'hour') {
-        // 按小时：用户已选完整时刻，直接传
-        params.startTime = startRaw
-        params.endTime = endRaw
+        // 按小时：日期范围 + 起止小时拼接
+        params.startTime = startRaw + ' ' + (historyStartHour.value || '00:00')
+        params.endTime = endRaw + ' ' + (historyEndHour.value || '23:00')
       } else if (historyDateType.value === 'date') {
         // 按日：补全为当天起止（开始 00:00，结束 23:59）
         params.startTime = startRaw + ' 00:00'

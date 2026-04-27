@@ -22,6 +22,7 @@ import ControlPanelDisplayDialog from './js/dialogs/ControlPanelDisplayDialog';
 import DataDetailPanelDialog from './js/dialogs/DataDetailPanelDialog';
 import ConfigurablePanelDialog from './js/dialogs/ConfigurablePanelDialog';
 import { StaticPointPropMap } from './js/panels/datas/StaticPropMap';
+import { ElMessage } from 'element-plus';
 //getStencil
 export default App;
 
@@ -1257,6 +1258,29 @@ App.prototype.triggerCellGlowEffect = function (cell, contextGraph) {
 };
 
 App.prototype.sendReverseControlMsg = function (msg) {
+    try {
+        const userRoleCodesStr = localStorage.getItem('userRoleCodes');
+        if (userRoleCodesStr) {
+            const userRoleCodes = JSON.parse(userRoleCodesStr);
+            if (Array.isArray(userRoleCodes) && userRoleCodes.includes('SCADAobserver')) {
+                ElMessage.warning('当前用户没有操作权限，请联系管理员');
+                return;
+            }
+        } else {
+            // 如果没找到 userRoleCodes，作为兜底也检查一下 userInfo 里面是否有
+            const userInfoStr = localStorage.getItem('userInfo');
+            if (userInfoStr) {
+                const userInfo = JSON.parse(userInfoStr);
+                if (userInfo && userInfo.roles && userInfo.roles.includes('SCADAobserver')) {
+                    ElMessage.warning('当前用户没有操作权限，请联系管理员');
+                    return;
+                }
+            }
+        }
+    } catch (e) {
+        console.error('权限校验失败:', e);
+    }
+
     console.log('[CX] sendReverseControlMsg---start', msg);
     if (this.GLOBAL_CONFIG['DATA_SOURCE_TYPE'] === 'mqtt') {
         if (this.mqttClient != null) {

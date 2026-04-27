@@ -49,7 +49,10 @@ export const pvMenuList = [
   {
     id: 'pv-user-management',
     name: '用户管理',
-    path: '/pv/user-management'
+    children: [
+      { id: 'pv-user-list', name: '用户列表', path: '/pv/user-management' },
+      { id: 'pv-role-management', name: '角色管理', path: '/pv/role-management' }
+    ]
   },
   {
     id: 'pv-system-management',
@@ -116,7 +119,10 @@ export const esMenuList = [
   {
     id: 'es-user-management',
     name: '用户管理',
-    path: '/es/user-management'
+    children: [
+      { id: 'es-user-list', name: '用户列表', path: '/es/user-management' },
+      { id: 'es-role-management', name: '角色管理', path: '/es/role-management' }
+    ]
   },
   {
     id: 'es-system-management',
