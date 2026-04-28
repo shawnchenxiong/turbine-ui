@@ -1320,6 +1320,18 @@ App.prototype.sendReverseControlMsg = function (msg) {
         } else {
             console.log('[CX] 反向控制消息未发送', 'http', '无 httpClient 实例');
         }
+    } else if (this.GLOBAL_CONFIG['DATA_SOURCE_TYPE'] === 'rc-mqtt') {
+        // RC-MQTT 通道：通过 .env 配置的 EMQX 发送反向控制命令
+        if (this.rcMqttClient != null) {
+            if (this.rcMqttClient.connected) {
+                console.log('[CX] 反向控制消息已发送', 'rc-mqtt', msg);
+                this.rcMqttClient.publish('topic/client/changePoint', msg);
+            } else {
+                console.log('[CX] 反向控制消息未发送', 'rc-mqtt', '未连接');
+            }
+        } else {
+            console.log('[CX] 反向控制消息未发送', 'rc-mqtt', '无 rcMqttClient 实例');
+        }
     }
 
     // 修复：同时调用后端的数据下发接口，确保记录和下发逻辑正确

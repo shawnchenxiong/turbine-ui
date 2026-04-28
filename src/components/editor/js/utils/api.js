@@ -151,9 +151,11 @@ api.uploadContent = function (deviceId, file) {
 api.downloadFile = function (path, progressCallBack) {
     // 确保下载路径是规范化的
     const normalizedPath = api.normalizePath(path);
+    // 文件下载直接使用后端绝对地址，避免走 Vite 代理导致 404
+    const absoluteUrl = (import.meta.env.VITE_APP_API_URL || '') + normalizedPath;
     return request({
         'method': 'get',
-        'url': normalizedPath,
+        'url': absoluteUrl,
         'responseType': 'text',
         onDownloadProgress: function (progressEvent) {
             if (progressCallBack) {
