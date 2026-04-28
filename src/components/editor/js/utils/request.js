@@ -52,10 +52,7 @@ service.interceptors.request.use(
 		 */
 		const requestUrl = config.url || '';
 		const isAbsoluteUrl = /^https?:\/\//i.test(requestUrl);
-		const isStaticResource = isAbsoluteUrl && (
-			requestUrl.includes('/profile/') ||
-			requestUrl.includes('/upload/')
-		);
+		const isStaticResource = requestUrl.includes('/profile/') || requestUrl.includes('/upload/');
 
 		if (!isStaticResource) {
 			// 非静态资源请求：附加 Token（优先从 localStorage 取，其次从 URL 参数取）
@@ -114,7 +111,13 @@ service.interceptors.response.use(
 		console.log('err' + error); // for debug
 
 		if (error.response && (error.response.status === 401 || error.response.status === 403)) {
-			handleTokenExpired();
+			// 静态资源下载（组态文件等）的 401 不触发全局登出，
+			// 仅 reject 让 SCADA 引擎自行处理错误
+			const errUrl = (error.config && error.config.url) || '';
+			const isFileDownload = errUrl.includes('/profile/') || errUrl.includes('/upload/');
+			if (!isFileDownload) {
+				handleTokenExpired();
+			}
 		}
 
 		return Promise.reject(error);
