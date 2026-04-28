@@ -5,9 +5,6 @@ import { ElMessage } from 'element-plus';
 
 import { mxRemoteServerRoot } from '../../constant';
 
-// 是否正在处理 token 失效跳转，防止多个请求同时失败导致多次弹窗
-let isTokenExpired = false;
-
 // SCADA 编辑器的请求不应触发主应用的全局登出。
 // 仅打印警告，不清除 localStorage，不跳转登录页。
 const handleTokenExpired = () => {
@@ -33,36 +30,17 @@ service.interceptors.request.use(
 			}
 		}
 
-		/**
-		 * 判断是否为绝对 URL 的静态资源请求（如 /profile/upload/ 下的 .txt 组态文件）。
-		 *
-		 * Jeecg-Boot 的 Shiro 配置中，/profile/** 被设置为 anon（匿名可访问），
-		 * 但只要请求 Header 中携带了 X-Access-Token，JwtFilter 就会强制校验其有效性。
-		 * 若 token 来自不同后端实例（如切换穿透地址后 token 已失效），就会触发 401。
-		 *
-		 * 因此：对绝对 URL 的资源下载请求，不附加鉴权 Header，让 Shiro anon 规则真正生效。
-		 */
-		const requestUrl = config.url || '';
-		const isAbsoluteUrl = /^https?:\/\//i.test(requestUrl);
-		const isStaticResource = requestUrl.includes('/profile/') || requestUrl.includes('/upload/');
-
-		if (!isStaticResource) {
-			// 非静态资源请求：附加 Token（优先从 localStorage 取，其次从 URL 参数取）
-			const searchParams = window.location.search ? new URLSearchParams(window.location.search) : new URLSearchParams();
-			const hashParams = window.location.hash.split('?')[1] ? new URLSearchParams(window.location.hash.split('?')[1]) : new URLSearchParams();
-			const urlParams = searchParams.toString() ? searchParams : hashParams;
-			const token = localStorage.getItem('token') || localStorage.getItem('Access-Token') || urlParams.get('token') || urlParams.get('tt');
-			if (token) {
-				config.headers['X-Access-Token'] = token;
-				config.headers['Authorization'] = `Bearer ${token}`;
-			}
-			const tenantId = localStorage.getItem('TENANT_ID') || localStorage.getItem('tenantId') || localStorage.getItem('tenant_id') || urlParams.get('tenantId') || '0';
-			config.headers['tenant-id'] = tenantId;
-		} else {
-			// 静态资源请求（/profile/upload/** 等匿名路径）：
-			// 不附加任何鉴权 Header，让 Shiro 的 anon 规则直接放行，避免 JwtFilter 校验失效 token。
-			console.log('[request.js] 静态资源请求，跳过 Token 附加:', requestUrl);
+		// 所有请求统一附加 Token 和 tenant-id
+		const searchParams = window.location.search ? new URLSearchParams(window.location.search) : new URLSearchParams();
+		const hashParams = window.location.hash.split('?')[1] ? new URLSearchParams(window.location.hash.split('?')[1]) : new URLSearchParams();
+		const urlParams = searchParams.toString() ? searchParams : hashParams;
+		const token = localStorage.getItem('token') || localStorage.getItem('Access-Token') || urlParams.get('token') || urlParams.get('tt');
+		if (token) {
+			config.headers['X-Access-Token'] = token;
+			config.headers['Authorization'] = `Bearer ${token}`;
 		}
+		const tenantId = localStorage.getItem('TENANT_ID') || localStorage.getItem('tenantId') || localStorage.getItem('tenant_id') || urlParams.get('tenantId') || '0';
+		config.headers['tenant-id'] = tenantId;
 
 		return config;
 	},
@@ -103,13 +81,7 @@ service.interceptors.response.use(
 		console.log('err' + error); // for debug
 
 		if (error.response && (error.response.status === 401 || error.response.status === 403)) {
-			// 静态资源下载（组态文件等）的 401 不触发全局登出，
-			// 仅 reject 让 SCADA 引擎自行处理错误
-			const errUrl = (error.config && error.config.url) || '';
-			const isFileDownload = errUrl.includes('/profile/') || errUrl.includes('/upload/');
-			if (!isFileDownload) {
-				handleTokenExpired();
-			}
+			handleTokenExpired();
 		}
 
 		return Promise.reject(error);

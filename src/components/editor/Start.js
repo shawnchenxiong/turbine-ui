@@ -42,8 +42,9 @@ Start.home = function (root, option) {
     });
     api.getConfigurationInfo(option)
         .then(async (res) => {
+            console.log('[SCADA Start] getConfigurationInfo 响应:', JSON.stringify(res));
             if (res.code !== 200) {
-                throw new Error(res.msg);
+                throw new Error(res.msg || res.message || ('请求失败 code=' + res.code));
             }
             if (!res.data || !res.data.device || !res.data.device.id) {
                 throw new Error('数据异常');
