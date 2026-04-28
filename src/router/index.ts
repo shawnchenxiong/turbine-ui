@@ -68,8 +68,9 @@ const router = createRouter({
 
 // 路由守卫
 router.beforeEach((to, _from, next) => {
-  // 设置页面标题
-  document.title = `${to.meta.title || '鹤问湖水质净化厂'} - 鹤问湖水质净化厂`
+  // 设置页面标题（区分一期/二期）
+  const phaseLabel = to.path.startsWith('/es') ? '（二期）' : to.path.startsWith('/pv') ? '（一期）' : ''
+  document.title = `${to.meta.title || '鹤问湖水质净化厂'}${phaseLabel} - 鹤问湖水质净化厂`
 
   // 权限验证（使用 localStorage 的登录标记或 token）
   const isLoggedIn = localStorage.getItem('isLoggedIn') === 'true' || !!localStorage.getItem('token')

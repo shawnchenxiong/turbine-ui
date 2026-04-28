@@ -1,5 +1,5 @@
 <template>
-    <div style="padding: 0;margin: 0;width: 100vw; height: 100vh;overflow: hidden;">
+    <div class="scada-preview-root">
         <SJEditor :initOptions="initOptions" :previewMode="true"/>
     </div>
 </template>
@@ -27,43 +27,35 @@ createdInit();
 @import "/static/rcscada/mystyle.css";
 @import "/static/rcscada/animation.css";
 @import "/static/rcscada/datav.css";
-</style>
 
-<style scoped>
-
-.a1 {
-    border-bottom: 1px solid red;
-    position: absolute;
-    width: 100px;
-    text-align: center;
-    font-size: 18px;
-    font-weight: 700;
-    top: 0px;
-    left: calc(50% - 50px);
-
-    width: 100%;
-    height: 1px;
-    position: absolute;
-    background-color: #ECECEC;
-    margin-top: 10px;
-    overflow-y: scroll;
-
-    flex-direction: row;
-    justify-content: flex-end;
-    align-items: center;
-
-    text-align: center;
-    line-height: 300px;
-    position: relative;
-    position: absolute;
-    display: flex;
-    flex-wrap: wrap;
-
-    display: flex;
-    flex-direction: column;
-
-    display: flex;
-    flex-direction: row;
+/* 抵消主应用全局样式对 SCADA 渲染的干扰 */
+.scada-preview-root {
+    padding: 0;
+    margin: 0;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
 }
 
+/* 恢复 SCADA 画布内 SVG/DOM 元素被全局 reset 影响的样式 */
+.scada-preview-root svg {
+    box-sizing: content-box;
+}
+
+.scada-preview-root svg * {
+    box-sizing: content-box;
+}
+
+/* 抵消 UnoCSS/Tailwind reset 对 SVG 的 border-width 覆盖 */
+.scada-preview-root svg,
+.scada-preview-root svg * {
+    border-width: initial;
+    border-style: initial;
+}
+
+/* 抵消 global.css 中 * { margin:0; padding:0 } 对 SCADA 形状的影响 */
+.scada-preview-root .geEditor {
+    margin: 0;
+    padding: 0;
+}
 </style>

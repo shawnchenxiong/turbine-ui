@@ -9,24 +9,14 @@ export const mxBasePath = '/static';
 /**
  * 编辑器后端根地址
  *
- * 优先使用 VITE_API_BASE_URL（相对路径，如 /jeecg-boot），
- * 该路径与主应用 axios 实例共用同一个 Vite 代理，确保登录 token 有效。
- *
- * 若 VITE_API_BASE_URL 未配置（生产环境独立部署），则回退到
- * VITE_APP_API_URL（绝对地址）。
- *
- * 注意：不能直接用 VITE_APP_API_URL 作为 baseURL，因为开发时
- * 主应用走代理（/jeecg-boot）登录，而绝对地址可能指向不同的后端
- * 实例（如内网穿透地址），两者 JWT 密钥不同，会导致 token 校验失败。
+ * SCADA 编辑器/预览器使用绝对地址（VITE_APP_API_URL）直连后端，
+ * 不走主应用的 Vite 代理路径（/jeecg-boot），以确保：
+ * 1. iframe 内的 SCADA 组态能正确加载图片和资源
+ * 2. MQTT/WebSocket 数据通道连接正确的后端实例
+ * 3. 与 rc-scada 原项目行为保持一致
  */
-export const mxRemoteServerRoot =
-    import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_APP_API_URL;
-export const mxRemoteImageRoot =
-    import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_APP_API_URL;
-
-// === 备用直连配置（如需编辑器单独指向特定后端，取消下方注释并注释上方配置）===
-// export const mxRemoteServerRoot = import.meta.env.VITE_APP_API_URL;
-// export const mxRemoteImageRoot  = import.meta.env.VITE_APP_API_URL;
+export const mxRemoteServerRoot = import.meta.env.VITE_APP_API_URL;
+export const mxRemoteImageRoot = import.meta.env.VITE_APP_API_URL;
 
 // RC-MQTT 组态数据通道配置（从 .env 读取 EMQX 地址）
 export const rcMqttConfig = {

@@ -47,26 +47,35 @@ export const useTagsViewStore = defineStore('tagsView', () => {
     })
   }
 
+  // 根据路由路径判断一期/二期后缀
+  const getPhaseSuffix = (path: string): string => {
+    if (path.startsWith('/es')) return '（二期）'
+    if (path.startsWith('/pv')) return '（一期）'
+    return ''
+  }
+
   // 根据路由对象获取显示标题
   const getTitle = (view: RouteLocationNormalized) => {
+    const phaseSuffix = getPhaseSuffix(view.path)
     // 优先从查询参数中获取标题，这样动态SCADA和流程页面可以显示真实名称
     if (view.query && view.query.title) {
-      return view.query.title as string
+      return (view.query.title as string) + phaseSuffix
     }
     if (view.meta?.title) {
-      return view.meta.title as string
+      return (view.meta.title as string) + phaseSuffix
     }
     const breadcrumb = view.meta?.breadcrumb as string[] | undefined
     if (breadcrumb && breadcrumb.length > 0) {
-      return breadcrumb[breadcrumb.length - 1]
+      return breadcrumb[breadcrumb.length - 1] + phaseSuffix
     }
     // 特殊处理一些常见路径
     if (view.path.includes('/dashboard')) {
-      return view.path.includes('pv') ? '光伏工作台' : '储能工作台'
+      return view.path.includes('es') ? '综合信息（二期）' : '综合信息（一期）'
     }
     // 如果都没有，取路径最后一段
     const pathParts = view.path.split('/').filter(Boolean)
-    return pathParts.length > 0 ? pathParts[pathParts.length - 1] : '首页'
+    const baseName = pathParts.length > 0 ? pathParts[pathParts.length - 1] : '首页'
+    return baseName + phaseSuffix
   }
 
   function addView(view: RouteLocationNormalized) {

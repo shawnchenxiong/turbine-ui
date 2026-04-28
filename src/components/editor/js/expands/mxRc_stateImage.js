@@ -171,9 +171,16 @@ mxRc_stateImage.prototype.foreground = function (c, x, y, w, h) {
             var borderRadius = hasRadius ? (style.arcSize || 1) : 0;
             var border = hasBorder ? style.strokeWidth + 'px ' + borderStyle + ' ' + style.strokeColor : '';
             var padding = style.perimeterSpacing || 0;
-            var scaleMode = mxUtils.getValue(style, 'imageScaleMode', 'regular');
+            var scaleMode = mxUtils.getValue(style, 'imageScaleMode', 'fill');
 
-            if (scaleMode === 'nineSlice') {
+            if (scaleMode === 'fill') {
+                htmlStr = '<div id="' + divId + '" class="rc_custom_view_outer_div singleImage" style="'
+                    + (hasBorder ? 'border:' + border + ';' + (borderSpace ? 'border-spacing:' + borderSpace + ';' : '') : '') + ' '
+                    + (hasRadius ? 'border-radius:' + borderRadius + 'px;' : '') + ' '
+                    + 'width:' + w + 'px;height:' + h + 'px;background:' + background + ';padding:' + padding + 'px;box-sizing:border-box;overflow:hidden;">'
+                    + '<img id="' + imgId + '"  src="' + svgStretch(stateImg) + '" style="width:100%;height:100%;object-fit:fill;"/>'
+                    + '</div>';
+            } else if (scaleMode === 'nineSlice') {
                 var sliceH = Math.max(1, Math.min(parseInt(mxUtils.getValue(style, 'imageSliceH', '10')) || 1, Math.floor(w / 2)));
                 var sliceV = Math.max(1, Math.min(parseInt(mxUtils.getValue(style, 'imageSliceV', '10')) || 1, Math.floor(h / 2)));
                 var baseW = parseFloat(mxUtils.getValue(style, 'imageSliceBaseW', '')) || 0;
