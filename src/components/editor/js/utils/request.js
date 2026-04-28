@@ -8,18 +8,10 @@ import { mxRemoteServerRoot } from '../../constant';
 // 是否正在处理 token 失效跳转，防止多个请求同时失败导致多次弹窗
 let isTokenExpired = false;
 
+// SCADA 编辑器的请求不应触发主应用的全局登出。
+// 仅打印警告，不清除 localStorage，不跳转登录页。
 const handleTokenExpired = () => {
-	if (isTokenExpired) return;
-	isTokenExpired = true;
-	ElMessage.error('登录已失效，请重新登录');
-	localStorage.removeItem('token');
-	localStorage.removeItem('Access-Token');
-	localStorage.removeItem('isLoggedIn');
-
-	setTimeout(() => {
-		isTokenExpired = false;
-		window.location.href = '#/login';
-	}, 1500);
+	console.warn('[SCADA request] 收到 401/403 响应，SCADA 编辑器不触发全局登出');
 };
 
 // 创建axios实例
