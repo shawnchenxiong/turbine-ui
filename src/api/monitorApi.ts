@@ -217,3 +217,14 @@ export function getLeafNodes(node: MonitorTreeNode): MonitorTreeNode[] {
 export function clearMonitorCache(): void {
   cachedTreeData = null
 }
+
+/**
+ * 获取监控点分页列表（用于权限配置等场景）
+ */
+export async function getMonitorListApi(params: {
+  pageNo: number
+  pageSize: number
+  name?: string
+}): Promise<any> {
+  return request.get('/device/list', { params })
+}

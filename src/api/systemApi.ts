@@ -70,3 +70,51 @@ export const queryDepartTreeListApi = async () => {
 export const getUserDepartListApi = async (params: { userId: string }) => {
   return request.get('/sys/user/userDepartList', { params })
 }
+
+// 角色用户关联 API
+export const addSysUserRoleApi = async (data: { roleId: string; userIdList: string[] }) => {
+  return request.post('/sys/user/addSysUserRole', data)
+}
+
+export const deleteUserRoleApi = async (params: { roleId: string; userId: string }) => {
+  return request.delete('/sys/user/deleteUserRole', { params })
+}
+
+export const deleteUserRoleBatchApi = async (data: { roleId: string; userIds: string }) => {
+  return request.delete('/sys/user/deleteUserRoleBatch', { data })
+}
+
+// 获取所有用户列表（用于添加到角色）
+export const getAllUserListApi = async (params: any) => {
+  return request.get('/sys/user/list', { params })
+}
+
+// ==================== SCADA 组件权限管理 API ====================
+
+// 获取用户的组件权限列表
+export const getUserComponentPermissionsApi = async (params: { userId: string }) => {
+  return request.get('/sys/user/componentPermissions', { params })
+}
+
+// 保存用户的组件权限
+export const saveUserComponentPermissionsApi = async (data: {
+  userId: string
+  roleId: string
+  permissions: Array<{
+    componentId: string
+    canView: boolean
+    canOperate: boolean
+  }>
+}) => {
+  return request.post('/sys/user/saveComponentPermissions', data)
+}
+
+// 删除用户的组件权限
+export const deleteUserComponentPermissionsApi = async (params: { userId: string; roleId: string }) => {
+  return request.delete('/sys/user/deleteComponentPermissions', { params })
+}
+
+// 获取组态面板的所有组件
+export const getPanelComponentsApi = async (params: { deviceId: string }) => {
+  return request.get('/rcscada/rcCell/getPanelComponents', { params })
+}

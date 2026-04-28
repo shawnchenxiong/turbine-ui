@@ -870,6 +870,16 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
     const graph = contextGraph || this.editor.graph;
     const cellStyle = graph.getCellStyle(oneCell);
 
+    // [SCADA权限] 检查 SCADAparticipator 用户的组件操作权限
+    if (type === 'click' || type === 'dbClick') {
+        const cellId = oneCell.id;
+        if (!this.checkComponentOperatePermission(cellId)) {
+            console.warn('[SCADA权限] 组件操作被拦截:', cellId);
+            ElMessage.warning('您没有操作该组件的权限，请联系管理员');
+            return;
+        }
+    }
+
     // 移除：二沉池组件 (pump/valve) 的硬编码双击/单击弹窗逻辑
     // const erchenchiType = mxUtils.getValue(cellStyle, 'erchenchiType');
     // if ((erchenchiType === 'pump' || erchenchiType === 'valve') && type === 'click') {
@@ -1370,6 +1380,208 @@ App.prototype.sendReverseControlMsg = function (msg) {
         console.error('%c[CX] ❌ 数据下发接口调用失败', 'color: red; font-weight: bold;', err);
         console.log('[CX] 📤 下发请求详情:', JSON.stringify(commandPayload, null, 2));
     });
+};
+
+/**
+ * [新增] 加载 SCADAparticipator 用户的组件权限
+ * @returns {Promise<Object>} 权限配置对象
+ */
+App.prototype.loadSCADAparticipatorPermissions = function () {
+    return new Promise((resolve) => {
+        try {
+            const userRoleCodesStr = localStorage.getItem('userRoleCodes');
+            if (!userRoleCodesStr) {
+                resolve({});
+                return;
+            }
+
+            const userRoleCodes = JSON.parse(userRoleCodesStr);
+            if (!userRoleCodes.includes('SCADAparticipator')) {
+                resolve({});
+                return;
+            }
+
+            const userInfoStr = localStorage.getItem('userInfo');
+            if (!userInfoStr) {
+                resolve({});
+                return;
+            }
+
+            const userInfo = JSON.parse(userInfoStr);
+            const deviceId = this.GLOBAL_CONFIG?.deviceId;
+            if (!deviceId) {
+                resolve({});
+                return;
+            }
+
+            // 先尝试从 localStorage 获取缓存的权限
+            const permissionKey = `${userInfo.id}_${deviceId}`;
+            const cachedPermissions = localStorage.getItem(`scada_permissions_${permissionKey}`);
+            if (cachedPermissions) {
+                try {
+                    const permissions = JSON.parse(cachedPermissions);
+                    console.log('[SCADA权限] 使用缓存的权限配置:', permissions);
+                    resolve(permissions);
+                    return;
+                } catch (e) {
+                    console.warn('[SCADA权限] 缓存权限解析失败，将从后端重新加载');
+                }
+            }
+
+            // 从后端获取权限
+            fetch(`/sys/user/componentPermissions?userId=${userInfo.id}`, {
+                headers: {
+                    'X-Access-Token': localStorage.getItem('token') || localStorage.getItem('Access-Token'),
+                    'tenant-id': localStorage.getItem('tenant_id') || '0',
+                    'Content-Type': 'application/json'
+                }
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success && data.result) {
+                    // 将后端返回的权限数组转换为对象格式
+                    const permissions = {};
+                    data.result.forEach(item => {
+                        // 只处理当前设备的权限
+                        if (item.deviceId === deviceId) {
+                            permissions[item.componentId] = {
+                                canView: item.canView,
+                                canOperate: item.canOperate
+                            };
+                        }
+                    });
+
+                    // 缓存到 localStorage
+                    localStorage.setItem(`scada_permissions_${permissionKey}`, JSON.stringify(permissions));
+                    console.log('[SCADA权限] 从后端加载权限配置:', permissions);
+                    resolve(permissions);
+                } else {
+                    resolve({});
+                }
+            })
+            .catch(err => {
+                console.error('[SCADA权限] 从后端加载权限失败:', err);
+                resolve({});
+            });
+        } catch (e) {
+            console.error('[SCADA权限] 加载权限异常:', e);
+            resolve({});
+        }
+    });
+};
+
+/**
+ * [新增] 应用 SCADAparticipator 角色权限过滤
+ * 对用户配置为 SCADAparticipator 角色的用户，根据其组件权限过滤可见和可操作的组件
+ */
+App.prototype.applySCADAparticipatorPermissions = function () {
+    try {
+        const userRoleCodesStr = localStorage.getItem('userRoleCodes');
+        if (!userRoleCodesStr) return;
+
+        const userRoleCodes = JSON.parse(userRoleCodesStr);
+        // 只处理 SCADAparticipator 角色的用户
+        if (!userRoleCodes.includes('SCADAparticipator')) return;
+
+        console.log('[SCADA权限] 当前用户为 SCADAparticipator，开始应用组件权限过滤');
+
+        // 获取当前设备ID
+        const deviceId = this.GLOBAL_CONFIG?.deviceId;
+        if (!deviceId) {
+            console.warn('[SCADA权限] 未找到设备ID');
+            return;
+        }
+
+        // 从 localStorage 获取用户的组件权限配置
+        // 权限配置格式: { userId_deviceId: { componentId: { canView: boolean, canOperate: boolean } } }
+        const userInfoStr = localStorage.getItem('userInfo');
+        if (!userInfoStr) return;
+
+        const userInfo = JSON.parse(userInfoStr);
+        const permissionKey = `${userInfo.id}_${deviceId}`;
+        const permissionsStr = localStorage.getItem(`scada_permissions_${permissionKey}`);
+
+        if (!permissionsStr) {
+            console.log('[SCADA权限] 未找到权限配置，显示全部组件');
+            return;
+        }
+
+        const permissions = JSON.parse(permissionsStr);
+        console.log('[SCADA权限] 权限配置:', permissions);
+
+        // 存储权限到全局，供后续控制操作检查
+        this.GLOBAL_CONFIG.componentPermissions = permissions;
+
+        // 遍历所有组件，应用可见性过滤
+        const graph = this.editor.graph;
+        const model = graph.model;
+        const root = model.root;
+
+        // 遍历所有子节点
+        const childCount = model.getChildCount(root);
+        for (let i = 0; i < childCount; i++) {
+            const cell = model.getChildAt(root, i);
+            this.applyCellPermission(cell, permissions, graph);
+        }
+
+        console.log('[SCADA权限] 组件权限过滤完成');
+    } catch (e) {
+        console.error('[SCADA权限] 应用权限过滤失败:', e);
+    }
+};
+
+/**
+ * [新增] 递归应用单元格权限
+ * @param {mxCell} cell - 单元格对象
+ * @param {Object} permissions - 权限配置对象
+ * @param {mxGraph} graph - 图形对象
+ */
+App.prototype.applyCellPermission = function (cell, permissions, graph) {
+    if (!cell) return;
+
+    const cellId = cell.id;
+    const perm = permissions[cellId];
+
+    // 如果有权限配置且不可见，隐藏该组件
+    if (perm && !perm.canView) {
+        console.log(`[SCADA权限] 隐藏组件: ${cellId}`);
+        graph.getModel().setVisible(cell, false);
+    }
+
+    // 递归处理子节点
+    if (cell.children && cell.children.length > 0) {
+        for (let i = 0; i < cell.children.length; i++) {
+            this.applyCellPermission(cell.children[i], permissions, graph);
+        }
+    }
+};
+
+/**
+ * [新增] 检查用户是否有对特定组件的操作权限
+ * @param {string} componentId - 组件ID
+ * @returns {boolean} 是否有操作权限
+ */
+App.prototype.checkComponentOperatePermission = function (componentId) {
+    try {
+        const userRoleCodesStr = localStorage.getItem('userRoleCodes');
+        if (!userRoleCodesStr) return true; // 默认允许
+
+        const userRoleCodes = JSON.parse(userRoleCodesStr);
+        // 非 SCADAparticipator 用户不受限制
+        if (!userRoleCodes.includes('SCADAparticipator')) return true;
+
+        // 检查全局权限配置
+        const permissions = this.GLOBAL_CONFIG?.componentPermissions;
+        if (!permissions) return true; // 没有配置，默认允许
+
+        const perm = permissions[componentId];
+        if (!perm) return true; // 没有配置该组件，默认允许
+
+        return perm.canOperate;
+    } catch (e) {
+        console.error('[SCADA权限] 检查操作权限失败:', e);
+        return true; // 出错时默认允许
+    }
 };
 
 /**
@@ -2449,6 +2661,9 @@ App.prototype.previewLoad = function () {
             this.editor.fireEvent(new mxEventObject('setViewState', 'change', this));
             graph.gridEnabled = graph.gridEnabled && !this.editor.isChromelessView();
             this.editor.fireEvent(new mxEventObject('pageSelected', 'change', this));
+
+            // 应用 SCADAparticipator 权限过滤
+            this.applySCADAparticipatorPermissions();
         } else {
             this.createFirstPage();
         }

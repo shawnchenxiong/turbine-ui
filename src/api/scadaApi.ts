@@ -25,3 +25,11 @@ scadaHttp.interceptors.request.use((config) => {
 export const getScadaList = () => {
     return scadaHttp.get('/app/none/configuration/list');
 };
+
+export const getScadaConfigInfo = (deviceId: string) => {
+    return scadaHttp.get(`/app/none/configuration/${deviceId}`);
+};
+
+export const downloadScadaFile = (path: string) => {
+    return scadaHttp.get(path, { responseType: 'text' });
+};
