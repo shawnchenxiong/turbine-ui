@@ -6,6 +6,7 @@
     :close-on-click-modal="false"
     :close-on-press-escape="false"
     :show-close="false"
+    class="login-tenant-dialog"
   >
     <el-form :model="formData">
       <!-- 租户选择 -->
@@ -24,6 +25,7 @@
           class="w-full"
           :class="{ 'valid-error': validateStatus.tenant === 'error' }"
           @change="handleTenantChange"
+          popper-class="dark-tenant-select-dropdown"
         >
           <el-option
             v-for="tenant in tenantList"
@@ -213,6 +215,121 @@ defineExpose({
   :deep(.el-input__wrapper) {
     border-color: var(--el-color-danger);
     box-shadow: 0 0 0 1px var(--el-color-danger) inset;
+  }
+}
+</style>
+
+<style lang="scss">
+/* 全局覆盖弹窗样式，使得登录页面的租户选择框符合深色科幻UI风格 */
+.login-tenant-dialog {
+  background: rgba(10, 24, 45, 0.95) !important;
+  border: 1px solid rgba(37, 157, 241, 0.5);
+  box-shadow: 0 0 20px rgba(37, 157, 241, 0.3) !important;
+  border-radius: 8px !important;
+
+  .el-dialog__header {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    margin-right: 0;
+    padding-bottom: 15px;
+
+    .el-dialog__title {
+      color: rgba(255, 255, 255, 0.9);
+      font-weight: 500;
+      letter-spacing: 1px;
+    }
+  }
+
+  .el-dialog__body {
+    padding: 30px 20px;
+  }
+
+  .el-form-item__label {
+    color: rgba(255, 255, 255, 0.8);
+  }
+
+  .label-with-icon {
+    color: rgba(255, 255, 255, 0.8);
+  }
+
+  /* 覆盖下拉框在深色主题下的输入框样式 */
+  .el-select .el-input__wrapper {
+    background: rgba(255, 255, 255, 0.1);
+    border: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.3);
+    box-shadow: none !important;
+    border-radius: 0;
+    transition: all 0.3s;
+
+    &:hover {
+      border-bottom-color: rgba(255, 255, 255, 0.5);
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    &.is-focus {
+      border-bottom-color: #00d4ff;
+      background: rgba(255, 255, 255, 0.12);
+    }
+  }
+
+  .el-select .el-input__inner {
+    color: #ffffff;
+  }
+
+  .el-dialog__footer {
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    padding-top: 15px;
+
+    .el-button--primary {
+      background: #259df1;
+      border: none;
+      color: #fff;
+      padding: 8px 24px;
+      transition: all 0.3s;
+      border-radius: 4px;
+
+      &:hover {
+        background: #1a8dd9;
+        box-shadow: 0 6px 16px rgba(37, 157, 241, 0.4);
+      }
+    }
+    
+    .el-button--default {
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+      color: rgba(255, 255, 255, 0.8);
+      
+      &:hover {
+        border-color: rgba(255, 255, 255, 0.5);
+        color: #fff;
+      }
+    }
+  }
+}
+
+/* 租户选择下拉菜单的深色样式 */
+.dark-tenant-select-dropdown {
+  background: rgba(10, 24, 45, 0.95) !important;
+  border: 1px solid rgba(37, 157, 241, 0.5) !important;
+  backdrop-filter: blur(10px);
+
+  .el-select-dropdown__item {
+    color: rgba(255, 255, 255, 0.7);
+
+    &.hover, &:hover {
+      background-color: rgba(255, 255, 255, 0.1) !important;
+      color: #ffffff;
+    }
+
+    &.selected {
+      color: #00d4ff !important;
+      background-color: rgba(0, 212, 255, 0.1) !important;
+      font-weight: 600;
+    }
+  }
+
+  .el-popper__arrow::before {
+    background: rgba(10, 24, 45, 0.95) !important;
+    border: 1px solid rgba(37, 157, 241, 0.5) !important;
   }
 }
 </style>

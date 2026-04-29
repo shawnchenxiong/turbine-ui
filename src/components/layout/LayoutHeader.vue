@@ -725,15 +725,8 @@ const handleMenuClick = (menu: any) => {
   // 如果有直接路径且没有子菜单，直接跳转
   if (menu.path && !menu.children) {
     router.push(menu.path)
-  } else if (menu.children && menu.children.length > 0) {
-    // 如果有子菜单，跳转到第一个子菜单
-    const firstChild = menu.children[0]
-    if (firstChild.path) {
-      router.push(firstChild.path)
-    } else if (firstChild.children && firstChild.children[0]) {
-      router.push(firstChild.children[0].path)
-    }
   }
+  // 如果有子菜单，不做路由跳转，仅高亮并由组件自身的 hover 触发下拉展示
 }
 
 // 第三级菜单点击
@@ -751,13 +744,7 @@ const handleThirdMenuChange = (menuId: string) => {
 
 // 有子菜单的二级菜单项点击（如"智能告警"）
 const handleSecondMenuWithChildrenClick = (menu: any) => {
-  if (menu.children && menu.children.length > 0) {
-    // 跳转到第一个子菜单
-    const firstChild = menu.children[0]
-    if (firstChild.path) {
-      router.push(firstChild.path)
-    }
-  }
+  // 点击父菜单本身时不要跳转，只通过 hover 显示下拉菜单
 }
 
 // 下拉菜单命令处理

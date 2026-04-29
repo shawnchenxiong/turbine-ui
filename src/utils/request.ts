@@ -76,8 +76,18 @@ service.interceptors.response.use(
       return Promise.reject(new Error(data.message || '登录失效'))
     }
 
-    // 如果返回 code 为 200, 0 或者 success 为 true 视为成功
-    if (data && (data.code === 200 || data.code === 0 || data.code === '200' || data.success)) {
+    // 如果返回 code 为 200, 0 或者 success 为 true，或者返回了没有code和success的原始数据，视为成功
+    if (
+      data !== undefined &&
+      data !== null &&
+      (data.code === 200 ||
+        data.code === 0 ||
+        data.code === '200' ||
+        data.success ||
+        (data.code === undefined && data.success === undefined) ||
+        Array.isArray(data) ||
+        typeof data !== 'object')
+    ) {
       return data
     }
 

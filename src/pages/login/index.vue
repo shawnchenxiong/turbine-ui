@@ -414,6 +414,16 @@ const handleTenantSelectSuccess = async (tenantId: number, tenantName: string) =
   color: rgba(255, 255, 255, 0.4);
 }
 
+/* 解决浏览器自动填充导致输入框背景变色、字体变黑的问题 */
+:deep(.el-input__inner:-webkit-autofill),
+:deep(.el-input__inner:-webkit-autofill:hover),
+:deep(.el-input__inner:-webkit-autofill:focus),
+:deep(.el-input__inner:-webkit-autofill:active) {
+  -webkit-transition-delay: 99999s;
+  -webkit-transition: color 99999s ease-out, background-color 99999s ease-out;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
 :deep(.el-input__prefix) {
   color: rgba(255, 255, 255, 0.6);
 }
