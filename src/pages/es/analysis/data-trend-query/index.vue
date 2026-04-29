@@ -100,44 +100,34 @@
             <!-- 历史数据查询条件：粒度选择 + 统一范围选择器 -->
             <template v-if="dataMode === 'history'">
               <!-- 粒度选择 -->
-              <el-select v-model="historyDateType" size="default" style="width: 80px;" @change="historyDateRange = null">
+              <el-select v-model="historyDateType" size="default" style="width: 80px;" @change="historyDateRange = null; historyStartDateTime = ''; historyEndDateTime = ''">
                 <el-option label="按小时" value="hour" />
                 <el-option label="按日" value="date" />
                 <el-option label="按月" value="month" />
                 <el-option label="按年" value="year" />
               </el-select>
-              <!-- 按小时模式：日期范围 + 起止小时分开选择，可同时输入 -->
+              <!-- 按小时模式：独立的起始/结束日期时间选择器，可同时选日期和小时 -->
               <template v-if="historyDateType === 'hour'">
                 <el-date-picker
-                  v-model="historyDateRange"
-                  type="daterange"
-                  range-separator="至"
-                  start-placeholder="开始日期"
-                  end-placeholder="结束日期"
-                  format="YYYY-MM-DD"
-                  value-format="YYYY-MM-DD"
+                  v-model="historyStartDateTime"
+                  type="datetime"
+                  placeholder="开始时间"
+                  format="YYYY-MM-DD HH:00"
+                  value-format="YYYY-MM-DD HH:00"
                   size="default"
                   clearable
-                  style="width: 260px;"
+                  style="width: 190px;"
                 />
-                <el-time-select
-                  v-model="historyStartHour"
-                  placeholder="起始小时"
-                  start="00:00"
-                  step="01:00"
-                  end="23:00"
+                <span style="color: rgba(255,255,255,0.6); margin: 0 4px;">至</span>
+                <el-date-picker
+                  v-model="historyEndDateTime"
+                  type="datetime"
+                  placeholder="结束时间"
+                  format="YYYY-MM-DD HH:00"
+                  value-format="YYYY-MM-DD HH:00"
                   size="default"
-                  style="width: 120px;"
-                />
-                <span style="color: rgba(255,255,255,0.6);">至</span>
-                <el-time-select
-                  v-model="historyEndHour"
-                  placeholder="结束小时"
-                  start="00:00"
-                  step="01:00"
-                  end="23:00"
-                  size="default"
-                  style="width: 120px;"
+                  clearable
+                  style="width: 190px;"
                 />
               </template>
               <!-- 其他粒度：统一范围选择器 -->
@@ -699,9 +689,9 @@ const historyDateType = ref<'hour' | 'date' | 'month' | 'year'>('date')
 
 /** 时间范围（统一用范围选择器，[startStr, endStr]） */
 const historyDateRange = ref<[string, string] | null>(null)
-/** 按小时模式下的起止小时 */
-const historyStartHour = ref('00:00')
-const historyEndHour = ref('23:00')
+/** 按小时模式：独立的起止日期时间 */
+const historyStartDateTime = ref<string>('')
+const historyEndDateTime = ref<string>('')
 
 const historyLoading = ref(false)
 
@@ -745,40 +735,80 @@ const handleModeChange = (mode: string | number | boolean | undefined) => {
   }
 }
 
+/**
+ * 按指定时间粒度对原始数据做聚合（求平均）
+ * hour  → 原样返回
+ * date  → 按天分组求平均，时间标签取 "YYYY-MM-DD"
+ * month → 按月分组求平均，时间标签取 "YYYY-MM"
+ * year  → 按年分组求平均，时间标签取 "YYYY"
+ */
+const aggregateByGranularity = (data: MonitorDataPoint[], granularity: 'hour' | 'date' | 'month' | 'year'): MonitorDataPoint[] => {
+  if (granularity === 'hour' || data.length === 0) return data
+
+  const groups = new Map<string, number[]>()
+  for (const p of data) {
+    let key = ''
+    if (granularity === 'date') {
+      key = p.time.substring(0, 10)           // "2026-04-29"
+    } else if (granularity === 'month') {
+      key = p.time.substring(0, 7)            // "2026-04"
+    } else if (granularity === 'year') {
+      key = p.time.substring(0, 4)            // "2026"
+    }
+    if (!key) continue
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(p.value)
+  }
+
+  const result: MonitorDataPoint[] = []
+  for (const [key, values] of groups) {
+    const avg = values.reduce((s, v) => s + v, 0) / values.length
+    result.push({ time: key, value: Number(avg.toFixed(2)) })
+  }
+  return result.sort((a, b) => a.time.localeCompare(b.time))
+}
+
 /** 查询指定点位的历史数据 */
 const queryHistoryForPoints = async (pointIds: string[]) => {
-  if (!historyDateRange.value) {
-    ElMessage.warning('请选择查询时间范围')
-    return
+  // 按小时模式使用独立选择器
+  if (historyDateType.value === 'hour') {
+    if (!historyStartDateTime.value || !historyEndDateTime.value) {
+      ElMessage.warning('请选择查询时间范围')
+      return
+    }
+  } else {
+    if (!historyDateRange.value) {
+      ElMessage.warning('请选择查询时间范围')
+      return
+    }
   }
 
   historyLoading.value = true
   chartLoading.value = true
   try {
-    const [startRaw, endRaw] = historyDateRange.value
-    const promises = pointIds.map(async (pointId) => {
-      const params: any = { pointId }
-      // 统一传 startTime / endTime，后端按范围查询
-      // 非小时粒度时，将日期字符串补全为完整时间段边界
-      if (historyDateType.value === 'hour') {
-        // 按小时：日期范围 + 起止小时拼接
-        params.startTime = startRaw + ' ' + (historyStartHour.value || '00:00')
-        params.endTime = endRaw + ' ' + (historyEndHour.value || '23:00')
-      } else if (historyDateType.value === 'date') {
-        // 按日：补全为当天起止（开始 00:00，结束 23:59）
-        params.startTime = startRaw + ' 00:00'
-        params.endTime = endRaw + ' 23:59'
+    let startTime = ''
+    let endTime = ''
+    if (historyDateType.value === 'hour') {
+      startTime = historyStartDateTime.value
+      endTime = historyEndDateTime.value
+    } else {
+      const [startRaw, endRaw] = historyDateRange.value!
+      if (historyDateType.value === 'date') {
+        startTime = startRaw + ' 00:00'
+        endTime = endRaw + ' 23:59'
       } else if (historyDateType.value === 'month') {
-        // 按月：开始月第1天，结束月最后一天
-        params.startTime = dayjs(startRaw).startOf('month').format('YYYY-MM-DD 00:00')
-        params.endTime = dayjs(endRaw).endOf('month').format('YYYY-MM-DD 23:59')
+        startTime = dayjs(startRaw).startOf('month').format('YYYY-MM-DD 00:00')
+        endTime = dayjs(endRaw).endOf('month').format('YYYY-MM-DD 23:59')
       } else if (historyDateType.value === 'year') {
-        // 按年：开始年1月1日，结束年12月31日
-        params.startTime = startRaw + '-01-01 00:00'
-        params.endTime = endRaw + '-12-31 23:59'
+        startTime = startRaw + '-01-01 00:00'
+        endTime = endRaw + '-12-31 23:59'
       }
+    }
 
-      const points = await getHistoricalData(params)
+    const promises = pointIds.map(async (pointId) => {
+      const params: any = { pointId, startTime, endTime }
+      const rawPoints = await getHistoricalData(params)
+      const points = aggregateByGranularity(rawPoints, historyDateType.value)
       multiDataMap.value.set(pointId, points)
     })
 
@@ -805,9 +835,16 @@ const handleHistoryQuery = async () => {
     ElMessage.warning('请先从左侧勾选监控点')
     return
   }
-  if (!historyDateRange.value) {
-    ElMessage.warning('请选择查询时间范围')
-    return
+  if (historyDateType.value === 'hour') {
+    if (!historyStartDateTime.value || !historyEndDateTime.value) {
+      ElMessage.warning('请选择查询时间范围')
+      return
+    }
+  } else {
+    if (!historyDateRange.value) {
+      ElMessage.warning('请选择查询时间范围')
+      return
+    }
   }
   multiDataMap.value.clear()
   await queryHistoryForPoints(selectedPoints.value.map(p => p.value))
@@ -1034,6 +1071,8 @@ const flushLineChartUpdate = () => {
   if (!chartInstance) return
 
   const series: any[] = []
+  const isAggregated = historyDateType.value !== 'hour'
+  const aggLabel = isAggregated ? '（平均值）' : ''
 
   for (const pt of selectedPoints.value) {
     const data = multiDataMap.value.get(pt.value) || []
@@ -1042,12 +1081,13 @@ const flushLineChartUpdate = () => {
 
     series.push({
       id: pt.value,
-      name: pt.label,
+      name: pt.label + aggLabel,
       type: 'line',
       data: data.map(p => [getPointTimeValue(p.time), p.value]),
       smooth: true,
-      symbol: 'none',
-      showSymbol: false,
+      symbol: isAggregated ? 'circle' : 'none',
+      showSymbol: isAggregated,
+      symbolSize: 6,
       sampling: 'lttb',
       animation: false,
       animationDurationUpdate: 0,
@@ -1070,7 +1110,16 @@ const flushLineChartUpdate = () => {
   chartInstance.setOption({
     series,
     legend: {
-      data: selectedPoints.value.map(pt => pt.label),
+      data: selectedPoints.value.map(pt => pt.label + aggLabel),
+    },
+    yAxis: {
+      name: isAggregated ? '平均值' : '数值',
+    },
+    tooltip: {
+      trigger: 'axis',
+      valueFormatter: isAggregated
+        ? (val: number) => val != null ? `${val}（平均值）` : '--'
+        : undefined,
     },
   }, { replaceMerge: ['series'], lazyUpdate: true, silent: true })
 }
@@ -1078,7 +1127,9 @@ const flushLineChartUpdate = () => {
 const flushHeatmapChartUpdate = () => {
   if (!chartInstance) return
 
-  const pointLabels = selectedPoints.value.map(pt => pt.label)
+  const isAggregated = historyDateType.value !== 'hour'
+  const aggLabel = isAggregated ? '（平均值）' : ''
+  const pointLabels = selectedPoints.value.map(pt => pt.label + aggLabel)
   const heatmapData: any[] = []
 
   selectedPoints.value.forEach((pt, rowIndex) => {
@@ -1089,10 +1140,11 @@ const flushHeatmapChartUpdate = () => {
 
       const endValue = startValue + getTimeCellDuration(points, index)
       heatmapData.push({
-        value: [startValue, endValue, rowIndex, point.value, getThresholdColor(point.value), pt.label],
-        pointLabel: pt.label,
+        value: [startValue, endValue, rowIndex, point.value, getThresholdColor(point.value), pt.label + aggLabel],
+        pointLabel: pt.label + aggLabel,
         rawTime: point.time,
         numericValue: point.value,
+        isAggregated,
         itemStyle: {
           color: getThresholdColor(point.value),
         },
@@ -1104,6 +1156,21 @@ const flushHeatmapChartUpdate = () => {
 
   chartInstance.setOption({
     ...baseOption,
+    tooltip: {
+      ...baseOption.tooltip,
+      formatter: (params: any) => {
+        const data = params?.data
+        if (!data) return ''
+        const value = Array.isArray(data.value) ? data.value : []
+        const numVal = Number(data.numericValue ?? value[3] ?? 0).toFixed(2)
+        const avgTag = data.isAggregated ? '（平均值）' : ''
+        return [
+          `监控点：${data.pointLabel || value[5] || '--'}`,
+          `时间：${data.rawTime || dayjs(value[0]).format('YYYY-MM-DD HH:mm:ss')}`,
+          `数值：${numVal}${avgTag}`
+        ].join('<br/>')
+      }
+    },
     yAxis: {
       ...(baseOption.yAxis as any),
       data: pointLabels,
