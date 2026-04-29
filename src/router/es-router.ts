@@ -182,5 +182,12 @@ export const esRouter = {
       component: () => import('@/pages/pv/system/operation-log/index.vue'),
       meta: { title: '操作记录', requiresAuth: true, breadcrumb: ['系统管理', '操作记录'] },
     },
+    // ==================== 设备管理 ====================
+    {
+      path: 'device/manage',
+      name: 'EsDeviceManage',
+      component: () => import('@/pages/es/device/manage/index.vue'),
+      meta: { title: '设备管理', requiresAuth: true, breadcrumb: ['设备管理'] },
+    },
   ],
 }
