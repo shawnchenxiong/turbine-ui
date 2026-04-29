@@ -329,8 +329,9 @@ export async function getDailyOperation(item: number): Promise<number> {
  */
 export async function getAlarmCountStats(item: number): Promise<{
   timeList: string[]
-  newAlarmList: number[]
-  confirmAlarmList: number[]
+  commonlyList: number[]
+  seriousList: number[]
+  emergentList: number[]
   alarmSum: number
   confirmAlarmSum: number
   falseAlarmSum: number
@@ -355,18 +356,21 @@ export async function getAlarmCountStats(item: number): Promise<{
   const emergent: TI[] = resp['3'] || []
 
   const timeList = commonly.map(d => d.time_interval)
-  const newAlarmList = commonly.map((d, i) =>
-    d.total_data + (serious[i]?.total_data || 0) + (emergent[i]?.total_data || 0)
-  )
-  // 已确认采用普通级别告警次数近似（后端无细粒度已确认数据）
-  const confirmAlarmList = commonly.map(d => d.total_data)
+  const commonlyList = commonly.map(d => Number(d.total_data || 0))
+  const seriousList = commonly.map((d, i) => Number(serious[i]?.total_data || 0))
+  const emergentList = commonly.map((d, i) => Number(emergent[i]?.total_data || 0))
 
-  const alarmSum        = newAlarmList.reduce((a, b) => a + b, 0)
-  const confirmAlarmSum = confirmAlarmList.reduce((a, b) => a + b, 0)
+  const commonlySum = commonlyList.reduce((a, b) => a + b, 0)
+  const seriousSum = seriousList.reduce((a, b) => a + b, 0)
+  const emergentSum = emergentList.reduce((a, b) => a + b, 0)
+
+  const alarmSum        = commonlySum + seriousSum + emergentSum
+  // 已确认采用普通级别告警次数近似（后端无细粒度已确认数据）
+  const confirmAlarmSum = commonlySum
   const falseAlarmSum   = Math.max(0, alarmSum - confirmAlarmSum)
   const accuracy        = alarmSum > 0 ? ((confirmAlarmSum / alarmSum) * 100).toFixed(1) : '0.0'
 
-  return { timeList, newAlarmList, confirmAlarmList, alarmSum, confirmAlarmSum, falseAlarmSum, accuracy }
+  return { timeList, commonlyList, seriousList, emergentList, alarmSum, confirmAlarmSum, falseAlarmSum, accuracy }
 }
 
 /**

@@ -685,7 +685,7 @@ const handleManualTest = () => {
 
 // ==================== 历史数据 ====================
 /** 查询粒度：按小时 / 按日 / 按月 / 按年 */
-const historyDateType = ref<'hour' | 'date' | 'month' | 'year'>('date')
+const historyDateType = ref<'hour' | 'date' | 'month' | 'year'>('hour')
 
 /** 时间范围（统一用范围选择器，[startStr, endStr]） */
 const historyDateRange = ref<[string, string] | null>(null)

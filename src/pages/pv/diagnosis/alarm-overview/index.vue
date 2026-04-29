@@ -547,20 +547,22 @@ const initDeviceDonut = () => {
   })
 }
 
-// ==================== 图表4: 告警次数统计（API驱动柱状图） ====================
+// ==================== 图表4: 告警次数统计（改为折线图） ====================
 const initBarChart = (trendData?: any) => {
   if (!barChartRef.value) return
   if (barChart) barChart.dispose()
   barChart = echarts.init(barChartRef.value)
   
   let labels: string[] = []
-  let newAlarmData: number[] = []
-  let confirmAlarmData: number[] = []
+  let emergentData: number[] = []
+  let seriousData: number[] = []
+  let commonlyData: number[] = []
   
   if (trendData && trendData.timeList) {
     labels = trendData.timeList
-    newAlarmData = trendData.newAlarmList || []
-    confirmAlarmData = trendData.confirmAlarmList || []
+    emergentData = trendData.emergentList || []
+    seriousData = trendData.seriousList || []
+    commonlyData = trendData.commonlyList || []
   }
 
   barChart.setOption({
@@ -571,9 +573,10 @@ const initBarChart = (trendData?: any) => {
       textStyle: { color: '#fff' }
     },
     legend: {
-      data: ['新增告警', '已确认告警'],
+      data: ['紧急警告', '重要警告', '普通警告'],
       textStyle: { color: 'rgba(255,255,255,0.7)', fontSize: 10 },
-      top: 0
+      top: 0,
+      icon: 'emptyCircle'
     },
     grid: { left: 35, right: 12, top: 35, bottom: 22 },
     xAxis: {
@@ -584,16 +587,20 @@ const initBarChart = (trendData?: any) => {
     yAxis: {
       type: 'value', minInterval: 1,
       axisLabel: { color: 'rgba(255,255,255,0.5)', fontSize: 10 },
-      splitLine: { lineStyle: { color: 'rgba(0,212,255,0.1)', type: 'dashed' } }
+      splitLine: { lineStyle: { color: 'rgba(0,212,255,0.1)', type: 'solid' } }
     },
     series: [
       {
-        name: '新增告警', type: 'bar', data: newAlarmData,
-        itemStyle: { color: '#ff4444' }, barWidth: '35%'
+        name: '紧急警告', type: 'line', data: emergentData,
+        itemStyle: { color: '#ff4d4f' }, lineStyle: { width: 2 }, symbol: 'circle', symbolSize: 6
       },
       {
-        name: '已确认告警', type: 'bar', data: confirmAlarmData,
-        itemStyle: { color: '#67c23a' }, barWidth: '35%'
+        name: '重要警告', type: 'line', data: seriousData,
+        itemStyle: { color: '#ff7a45' }, lineStyle: { width: 2 }, symbol: 'circle', symbolSize: 6
+      },
+      {
+        name: '普通警告', type: 'line', data: commonlyData,
+        itemStyle: { color: '#a0d911' }, lineStyle: { width: 2 }, symbol: 'circle', symbolSize: 6
       },
     ]
   }, true)
