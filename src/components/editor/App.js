@@ -170,6 +170,78 @@ App.prototype.destroy = function () {
 };
 
 /**
+ * 自定义确认弹窗（替代浏览器原生 confirm，风格与 SCADA 深色主题一致）
+ * @param {string} message - 提示内容（支持 \n 换行）
+ * @param {string} [title='操作确认'] - 弹窗标题
+ * @returns {Promise<boolean>} 用户点击确认返回 true，取消返回 false
+ */
+App.prototype.showConfirmDialog = function (message, title) {
+    return new Promise((resolve) => {
+        // 遮罩层
+        var overlay = document.createElement('div');
+        overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:99998;display:flex;align-items:center;justify-content:center;';
+
+        // 弹窗卡片
+        var dialog = document.createElement('div');
+        dialog.style.cssText = 'background:linear-gradient(135deg,#2a2a3e 0%,#1a1a2e 100%);border:1px solid rgba(79,172,254,0.3);border-radius:12px;padding:28px 32px;min-width:320px;max-width:440px;box-shadow:0 8px 32px rgba(0,0,0,0.4);display:flex;flex-direction:column;gap:20px;';
+
+        // 标题行
+        var header = document.createElement('div');
+        header.style.cssText = 'display:flex;align-items:center;gap:12px;';
+        var iconWrap = document.createElement('div');
+        iconWrap.style.cssText = 'width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#4facfe,#00f2fe);display:flex;align-items:center;justify-content:center;flex-shrink:0;';
+        iconWrap.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 22C6.477 22 2 17.523 2 12S6.477 2 12 2s10 4.477 10 10-4.477 10-10 10zm-1-7v2h2v-2h-2zm0-8v6h2V7h-2z" fill="#fff"/></svg>';
+        var titleText = document.createElement('div');
+        titleText.style.cssText = 'color:#e0e0e0;font-size:16px;font-weight:600;';
+        titleText.textContent = title || '操作确认';
+        header.appendChild(iconWrap);
+        header.appendChild(titleText);
+
+        // 内容区
+        var body = document.createElement('div');
+        body.style.cssText = 'color:rgba(255,255,255,0.85);font-size:14px;line-height:1.8;white-space:pre-wrap;word-break:break-all;padding-left:52px;';
+        body.textContent = message;
+
+        // 按钮行
+        var footer = document.createElement('div');
+        footer.style.cssText = 'display:flex;justify-content:flex-end;gap:12px;padding-left:52px;';
+
+        var btnCancel = document.createElement('button');
+        btnCancel.textContent = '取消';
+        btnCancel.style.cssText = 'background:transparent;border:1px solid rgba(255,255,255,0.2);color:rgba(255,255,255,0.7);padding:8px 24px;border-radius:8px;font-size:14px;cursor:pointer;transition:all 0.2s;';
+        btnCancel.onmouseover = function () { this.style.borderColor = 'rgba(255,255,255,0.4)'; this.style.color = '#fff'; };
+        btnCancel.onmouseout = function () { this.style.borderColor = 'rgba(255,255,255,0.2)'; this.style.color = 'rgba(255,255,255,0.7)'; };
+
+        var btnConfirm = document.createElement('button');
+        btnConfirm.textContent = '确定';
+        btnConfirm.style.cssText = 'background:linear-gradient(135deg,#4facfe,#00f2fe);border:none;color:#fff;padding:8px 24px;border-radius:8px;font-size:14px;cursor:pointer;font-weight:500;transition:all 0.2s;box-shadow:0 2px 8px rgba(79,172,254,0.3);';
+        btnConfirm.onmouseover = function () { this.style.boxShadow = '0 4px 16px rgba(79,172,254,0.5)'; };
+        btnConfirm.onmouseout = function () { this.style.boxShadow = '0 2px 8px rgba(79,172,254,0.3)'; };
+
+        function close(result) {
+            overlay.style.opacity = '0';
+            overlay.style.transition = 'opacity 0.2s';
+            setTimeout(function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }, 200);
+            resolve(result);
+        }
+
+        btnCancel.onclick = function () { close(false); };
+        btnConfirm.onclick = function () { close(true); };
+
+        footer.appendChild(btnCancel);
+        footer.appendChild(btnConfirm);
+
+        dialog.appendChild(header);
+        dialog.appendChild(body);
+        dialog.appendChild(footer);
+        overlay.appendChild(dialog);
+        document.body.appendChild(overlay);
+
+        btnConfirm.focus();
+    });
+};
+
+/**
  * 显示临时提示消息（用于验证反向控制等功能）
  * @param {string} message - 提示内容
  * @param {string} type - 类型：'success' | 'error' | 'info'
@@ -180,29 +252,41 @@ App.prototype.showTemporaryMessage = function (message, type, duration) {
     const container = this.editor.graph.container;
     if (!container) return;
 
-    // 创建提示元素
     const toast = document.createElement('div');
     toast.className = 'rc-temp-toast rc-temp-toast-' + type;
-    toast.innerText = message;
 
-    // 样式
-    const bgColor = type === 'success' ? '#52c41a' : type === 'error' ? '#ff4d4f' : '#1890ff';
+    // 与 SCADA 深色主题一致的渐变背景
+    const gradients = {
+        success: 'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)',
+        error: 'linear-gradient(135deg, #ff6b6b 0%, #ee5a24 100%)',
+        warning: 'linear-gradient(135deg, #fa709a 0%, #fee140 100%)',
+        info: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'
+    };
+    const icons = { success: '✓', error: '✕', warning: '⚠', info: 'ℹ' };
+    const bg = gradients[type] || gradients.info;
+    const icon = icons[type] || icons.info;
+
     toast.style.cssText = `
         position: fixed;
         top: 20px;
         left: 50%;
         transform: translateX(-50%);
-        background: ${bgColor};
+        background: ${bg};
         color: #fff;
-        padding: 10px 20px;
-        border-radius: 4px;
+        padding: 12px 24px;
+        border-radius: 8px;
         font-size: 14px;
+        font-weight: 500;
         z-index: 99999;
-        box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
         animation: rcToastFadeIn 0.3s ease;
+        display: flex;
+        align-items: center;
+        gap: 10px;
     `;
 
-    // 添加动画样式（如果尚未添加）
+    toast.innerHTML = `<span style="flex-shrink:0;width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,0.25);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">${icon}</span><span>${message}</span>`;
+
     if (!document.getElementById('rc-toast-style')) {
         const style = document.createElement('style');
         style.id = 'rc-toast-style';
@@ -221,7 +305,6 @@ App.prototype.showTemporaryMessage = function (message, type, duration) {
 
     document.body.appendChild(toast);
 
-    // 自动移除
     setTimeout(() => {
         toast.style.animation = 'rcToastFadeOut 0.3s ease';
         setTimeout(() => {
@@ -1058,11 +1141,25 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
             // 下发前确认：clickType 0（反向控制点位）或 1（反向控制指令）且勾选了确认框
             if ((clickEvent.clickType === 0 || clickEvent.clickType === 1) && clickEvent.confirmBeforeSend) {
                 var actionLabel = clickEvent.clickType === 0 ? '下发点位控制' : '下发控制指令';
-                if (!confirm('确定要' + actionLabel + '吗？')) {
-                    return; // 用户取消，不下发
-                }
+                var self = this;
+                self.showConfirmDialog('确定要' + actionLabel + '吗？').then(function (confirmed) {
+                    if (confirmed) {
+                        self._executeClickEvent(clickEvent, graph, oneCell);
+                    }
+                });
+                return;
             }
-            if (clickEvent.clickType === 0) {
+            this._executeClickEvent(clickEvent, graph, oneCell);
+            return;
+        }
+    }
+};
+
+/**
+ * 执行点击事件的指令下发逻辑（从 firePreviewMouseEvent 中提取）
+ */
+App.prototype._executeClickEvent = function (clickEvent, graph, oneCell) {
+    if (clickEvent.clickType === 0) {
                 if (mxUtils.isNotNullOrUndefined(clickEvent.ctrlType)) {
                     if (clickEvent.ctrlType === 0) {
                         if (mxUtils.isNotNullOrUndefined(clickEvent.pointValueDirect)) {
@@ -1199,8 +1296,6 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
                     }).show();
                 }
             }
-        }
-    }
 };
 
 /**
@@ -1608,42 +1703,45 @@ App.prototype.showCommandToast = function (message) {
         document.body.appendChild(toastContainer);
     }
 
-    // 强制赋予最新样式，采用 left:0; right:0; width:100% 加上 align-items: center 方式固定在正中央
-    toastContainer.style.cssText = 'position: fixed; top: 40px; left: 0; right: 0; width: 100%; z-index: 99999; display: flex; flex-direction: column; gap: 12px; pointer-events: none; align-items: center; justify-content: flex-start;';
+    toastContainer.style.cssText = 'position: fixed; top: 20px; right: 20px; z-index: 99999; display: flex; flex-direction: column; gap: 10px; pointer-events: none; align-items: flex-end;';
 
     const toastItem = document.createElement('div');
     toastItem.className = 'rc-command-toast-item';
 
-    // 基础样式定义，淡色半透明毛玻璃材质背景，上方滑入动画
+    // 判断是否为成功消息，选择对应渐变色
+    const isSuccess = message.includes('成功') || message.includes('✅');
+    const bgGradient = isSuccess
+        ? 'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)'
+        : 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)';
+
     toastItem.style.cssText = `
-        background: rgba(255, 255, 255, 0.85);
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
-        color: #333333;
-        padding: 10px 24px;
-        border-radius: 6px;
-        border: 1px solid rgba(0, 0, 0, 0.05);
-        box-shadow: 0 6px 16px -8px rgba(0,0,0,0.08), 0 9px 28px 0 rgba(0,0,0,0.05), 0 12px 48px 16px rgba(0,0,0,0.03);
+        background: ${bgGradient};
+        color: #ffffff;
+        padding: 12px 20px;
+        border-radius: 8px;
         font-size: 14px;
         font-weight: 500;
-        line-height: 1.5715;
+        line-height: 1.5;
         white-space: pre-wrap;
-        text-align: center;
-        min-width: 200px;
-        margin: 0 auto;
-        transform: translateY(-40px);
+        text-align: left;
+        min-width: 240px;
+        max-width: 360px;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+        transform: translateX(120%);
         opacity: 0;
         transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.3s ease;
         pointer-events: auto;
     `;
 
-    toastItem.textContent = message;
+    // 图标 + 文本布局
+    const icon = isSuccess ? '✓' : 'ℹ';
+    toastItem.innerHTML = `<div style="display:flex;align-items:flex-start;gap:10px;"><span style="flex-shrink:0;width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,0.25);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;">${icon}</span><span>${message.replace('✅ ', '')}</span></div>`;
     toastContainer.appendChild(toastItem);
 
-    // 触发进入动画 (从上方往下滑入)
+    // 触发进入动画 (从右侧滑入)
     requestAnimationFrame(() => {
         requestAnimationFrame(() => {
-            toastItem.style.transform = 'translateY(0)';
+            toastItem.style.transform = 'translateX(0)';
             toastItem.style.opacity = '1';
         });
     });
@@ -1651,7 +1749,7 @@ App.prototype.showCommandToast = function (message) {
     // 自动销毁机制
     setTimeout(() => {
         toastItem.style.opacity = '0';
-        toastItem.style.transform = 'translateY(-40px)';
+        toastItem.style.transform = 'translateX(120%)';
         toastItem.style.transition = 'all 0.4s cubic-bezier(0.6, -0.28, 0.735, 0.045)';
         setTimeout(() => {
             if (toastItem.parentNode) {
@@ -3112,9 +3210,12 @@ App.prototype.handleHtmlInputEnter = function (cell, cellStyle, inputValue) {
     var self = this;
 
     if (confirmEnabled) {
-        if (!confirm('确定要下发值 "' + inputValue + '" 吗？')) {
-            return;
-        }
+        self.showConfirmDialog('确定要下发值 "' + inputValue + '" 吗？', '下发确认').then(function (confirmed) {
+            if (confirmed) {
+                self.doHtmlInputSend(pointInfo, inputValue);
+            }
+        });
+        return;
     }
 
     self.doHtmlInputSend(pointInfo, inputValue);
@@ -3211,10 +3312,24 @@ App.prototype.handlePulseControlClick = function (cell, cellStyle) {
 
     // 下发前确认弹窗
     if (pulseConfirmEnabled) {
-        if (!confirm('确定要发送脉冲控制指令吗？\n\n高电平: ' + highValue + '  →  延迟 ' + delay + 'ms  →  低电平: ' + lowValue)) {
-            return;
-        }
+        var self = this;
+        self.showConfirmDialog('确定要发送脉冲控制指令吗？\n\n高电平: ' + highValue + '  →  延迟 ' + delay + 'ms  →  低电平: ' + lowValue, '脉冲控制确认').then(function (confirmed) {
+            if (confirmed) {
+                self._doPulseControlSend(cell, cellStyle, virvarId, highValue, lowValue, delay, outputType);
+            }
+        });
+        return;
     }
+
+    this._doPulseControlSend(cell, cellStyle, virvarId, highValue, lowValue, delay, outputType);
+};
+
+/**
+ * 脉冲控制实际下发逻辑（确认后调用）
+ */
+App.prototype._doPulseControlSend = function (cell, cellStyle, virvarId, highValue, lowValue, delay, outputType) {
+    const cellId = cell.id;
+    const graph = this.editor.graph;
 
     // 参数验证
     if (!virvarId) {
@@ -3405,12 +3520,32 @@ App.prototype.handleButtonControlClick = function (cell, cellStyle) {
     const commandValue = mxUtils.getValue(cellStyle, 'btnCommandValue', '1');
     const outputType = mxUtils.getValue(cellStyle, 'btnOutputType', 'numeric');
 
+    // 输出类型转换（提前计算，确认弹窗和下发都需要）
+    let sendVal = commandValue;
+    if (outputType === 'boolean') {
+        sendVal = commandValue == 1 || commandValue === 'true' || commandValue === '1' ? 'true' : 'false';
+    } else {
+        sendVal = String(commandValue);
+    }
+
     // 下发前确认弹窗
     if (btnConfirmEnabled) {
-        if (!confirm('确定要发送控制指令吗？\n\n下发值: ' + commandValue)) {
-            return;
-        }
+        var self = this;
+        self.showConfirmDialog('确定要发送控制指令吗？\n\n下发值: ' + commandValue, '按钮控制确认').then(function (confirmed) {
+            if (confirmed) {
+                self._doButtonControlSend(virvarId, sendVal);
+            }
+        });
+        return;
     }
+
+    this._doButtonControlSend(virvarId, sendVal);
+};
+
+/**
+ * 按钮控制实际下发逻辑（确认后调用）
+ */
+App.prototype._doButtonControlSend = function (virvarId, sendVal) {
 
     // 参数验证
     if (!virvarId) {
@@ -3441,16 +3576,6 @@ App.prototype.handleButtonControlClick = function (cell, cellStyle) {
     }
 
     const { pointKey, pointId, sxDeviceId } = pointInfo;
-
-    // 输出类型转换
-    let sendVal = commandValue;
-    if (outputType === 'boolean') {
-        sendVal = commandValue == 1 || commandValue === 'true' || commandValue === '1' ? 'true' : 'false';
-    } else if (outputType === 'string') {
-        sendVal = String(commandValue);
-    } else {
-        sendVal = String(commandValue);
-    }
 
     // 构建下发数据格式
     const commandData = {

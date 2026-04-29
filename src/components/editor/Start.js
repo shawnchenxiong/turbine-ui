@@ -120,20 +120,75 @@ Start.home = function (root, option) {
 };
 
 Start.showError = function (container, text) {
-    var node = document.createElement('div');
-    node.style.cssText = `
-        width:200px;
-        height:200px;
+    // 全屏半透明遮罩
+    var overlay = document.createElement('div');
+    overlay.style.cssText = `
+        position: absolute;
+        top: 0; left: 0; right: 0; bottom: 0;
+        background: rgba(0, 0, 0, 0.6);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 9999;
+    `;
+
+    // 错误卡片
+    var card = document.createElement('div');
+    card.style.cssText = `
+        background: linear-gradient(135deg, #2a2a3e 0%, #1a1a2e 100%);
+        border: 1px solid rgba(255, 107, 107, 0.4);
+        border-radius: 12px;
+        padding: 32px 40px;
+        max-width: 420px;
+        min-width: 280px;
         display: flex;
         flex-direction: column;
         align-items: center;
-        position: absolute;
-        top: calc(50% - 100px);
-        left: calc(50% - 100px);
+        gap: 16px;
+        box-shadow: 0 8px 32px rgba(255, 107, 107, 0.15), 0 4px 16px rgba(0, 0, 0, 0.3);
     `;
-    var lable = document.createElement('div');
-    mxUtils.write(lable, text);
-    node.appendChild(lable);
+
+    // 错误图标
+    var icon = document.createElement('div');
+    icon.style.cssText = `
+        width: 56px;
+        height: 56px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #ff6b6b 0%, #ee5a24 100%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 28px;
+        color: #fff;
+        flex-shrink: 0;
+    `;
+    icon.textContent = '⚠';
+
+    // 错误标题
+    var title = document.createElement('div');
+    title.style.cssText = `
+        color: #ff8a80;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: 1px;
+    `;
+    title.textContent = '组态加载失败';
+
+    // 错误详情
+    var detail = document.createElement('div');
+    detail.style.cssText = `
+        color: rgba(255, 255, 255, 0.85);
+        font-size: 14px;
+        line-height: 1.6;
+        text-align: center;
+        word-break: break-all;
+    `;
+    mxUtils.write(detail, text);
+
+    card.appendChild(icon);
+    card.appendChild(title);
+    card.appendChild(detail);
+    overlay.appendChild(card);
     container.innerHTML = '';
-    container.appendChild(node);
+    container.appendChild(overlay);
 };
