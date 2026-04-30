@@ -62,6 +62,11 @@
               <el-tag v-else size="small">{{ row.protocolName || '--' }}</el-tag>
             </template>
           </el-table-column>
+          <el-table-column prop="type" label="设备类型" width="120" align="center">
+            <template #default="{ row }">
+              {{ deviceTypeMap[row.type] || row.type || '--' }}
+            </template>
+          </el-table-column>
           <el-table-column prop="monitorSum" label="节点数" width="90" align="center" />
           <el-table-column prop="online" label="状态" width="90" align="center">
             <template #default="{ row }">
@@ -127,16 +132,22 @@
             </el-form-item>
             <el-form-item label="传输协议" prop="agreement">
               <el-select v-model="deviceForm.agreement" placeholder="请选择传输协议" style="width: 100%;">
-                <el-option label="MQTT" value="0" />
-                <el-option label="TCP" value="1" />
-                <el-option label="UDP" value="2" />
-                <el-option label="CoAP" value="3" />
+                <el-option
+                  v-for="item in agreementOptions"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
               </el-select>
             </el-form-item>
             <el-form-item label="设备类型" prop="type">
               <el-select v-model="deviceForm.type" placeholder="请选择设备类型" style="width: 100%;">
-                <el-option label="直连设备" value="0" />
-                <el-option label="网关设备" value="1" />
+                <el-option
+                  v-for="item in deviceTypeOptions"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
               </el-select>
             </el-form-item>
             <el-form-item label="设备说明">
@@ -156,12 +167,33 @@
             <el-form-item label="场站Key">
               <el-input v-model="deviceForm.stationKey" disabled />
             </el-form-item>
-            <el-form-item label="订阅主题">
-              <el-input v-model="deviceForm.topic" placeholder="订阅主题，如 #" />
+            <el-form-item label="SN">
+              <el-input v-model="deviceForm.snSerial" disabled />
             </el-form-item>
             <el-form-item label="数据解析脚本">
               <el-input v-model="deviceForm.parseScript" type="textarea" :rows="6" placeholder="JavaScript 数据解析脚本" />
             </el-form-item>
+            <!-- 固定主题列表 -->
+            <div v-if="deviceForm.deviceCustomList && deviceForm.deviceCustomList.length">
+              <el-form-item label="主题配置">
+                <div class="custom-topic-list">
+                  <div v-for="(custom, idx) in deviceForm.deviceCustomList.filter(item => item.fixed === 0)" :key="'fixed-'+idx" class="custom-item">
+                    <span class="topic-label">{{ custom.leftKey }}:</span>
+                    <el-input v-model="custom.rightValue" disabled class="topic-input" />
+                    <el-checkbox v-model="custom.subscribed" :true-label="1" :false-label="0" disabled>订阅</el-checkbox>
+                  </div>
+                </div>
+              </el-form-item>
+              <el-form-item label="自定义主题">
+                <div class="custom-topic-list">
+                  <div v-for="(custom, idx) in deviceForm.deviceCustomList.filter(item => item.fixed === 1)" :key="'custom-'+idx" class="custom-item">
+                    <el-input v-model="custom.leftKey" placeholder="描述" style="width:120px" />
+                    <el-input v-model="custom.rightValue" placeholder="topic" class="topic-input" />
+                    <el-checkbox v-model="custom.subscribed" :true-label="1" :false-label="0">订阅</el-checkbox>
+                  </div>
+                </div>
+              </el-form-item>
+            </div>
           </el-form>
         </el-tab-pane>
 
@@ -202,36 +234,62 @@
         <!-- ==================== 数据下发 ==================== -->
         <el-tab-pane v-if="isEditMode" label="数据下发" name="distribution">
           <div class="tab-toolbar">
-            <el-input v-model="distributionPayload" type="textarea" :rows="4" placeholder='输入下发 JSON，如 {"type":"changePointValue","data":{"key":"ATTR1","value":"1"}}' />
-            <el-button type="primary" size="small" style="margin-top:8px;" @click="handleDistribute" :loading="distributionLoading">发送下发指令</el-button>
+            <el-button size="small" type="primary" @click="distributionDialogVisible = true">数据下发</el-button>
           </div>
-          <el-table :data="distributionLog" size="small" :header-cell-style="headerCellStyle" :cell-style="cellStyle" max-height="300">
-            <el-table-column prop="time" label="时间" width="170" />
-            <el-table-column prop="payload" label="下发内容" show-overflow-tooltip />
-            <el-table-column prop="status" label="状态" width="80">
-              <template #default="{ row }">
-                <span :style="{ color: row.status === '成功' ? '#52c41a' : '#ff4d4f' }">{{ row.status }}</span>
-              </template>
-            </el-table-column>
+          <el-table :data="distributionList" size="small" :header-cell-style="headerCellStyle" :cell-style="cellStyle" max-height="350" v-loading="distributionLoading">
+            <el-table-column type="index" label="#" width="50" />
+            <el-table-column prop="dataDistributionName" label="操作名称" min-width="120" show-overflow-tooltip />
+            <el-table-column prop="dataDistributionTopic" label="下发主题" min-width="140" show-overflow-tooltip />
+            <el-table-column prop="issueCommand" label="下发命令" min-width="160" show-overflow-tooltip />
+            <el-table-column prop="createTime" label="下发时间" width="170" />
           </el-table>
+
+          <!-- 下发弹窗 -->
+          <el-dialog v-model="distributionDialogVisible" title="数据下发" width="600px" append-to-body :close-on-click-modal="false">
+            <el-form :model="distributionForm" label-width="100px">
+              <el-form-item label="操作名称">
+                <el-input v-model="distributionForm.dataDistributionName" placeholder="请输入操作名称" />
+              </el-form-item>
+              <el-form-item label="下发主题">
+                <el-input v-model="distributionForm.dataDistributionTopic" placeholder="下发主题" />
+              </el-form-item>
+              <el-form-item label="下发命令">
+                <el-input v-model="distributionForm.issueCommand" type="textarea" :rows="6" placeholder='输入下发 JSON，如 {"type":"changePointValue","data":{"key":"ATTR1","value":"1"}}' />
+              </el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="distributionDialogVisible = false">取消</el-button>
+              <el-button type="primary" @click="handlePushDistribution" :loading="distributionPushing">发送</el-button>
+            </template>
+          </el-dialog>
         </el-tab-pane>
 
         <!-- ==================== 数据历史 ==================== -->
         <el-tab-pane v-if="isEditMode" label="数据历史" name="history">
           <div class="tab-toolbar">
-            <el-date-picker v-model="historyTimeRange" type="datetimerange" range-separator="至" start-placeholder="开始时间" end-placeholder="结束时间" format="YYYY-MM-DD HH:mm" value-format="YYYY-MM-DD HH:mm" size="small" style="width:340px;" />
-            <el-button type="primary" size="small" @click="loadHistoryData">查询</el-button>
+            <span style="font-size:13px;color:rgba(255,255,255,0.6);">选择时间：</span>
+            <el-date-picker v-model="historyStartDate" type="datetime" placeholder="开始时间" size="small" style="width:180px" />
+            <span style="color:rgba(255,255,255,0.5);margin:0 4px;">至</span>
+            <el-date-picker v-model="historyEndDate" type="datetime" placeholder="结束时间" size="small" style="width:180px" />
+            <el-button type="primary" size="small" @click="loadHistoryData" style="margin-left:8px;">查询</el-button>
+            <div style="display:flex;gap:4px;margin-left:16px;">
+              <el-button
+                v-for="range in historyTimeRanges"
+                :key="range.label"
+                :type="selectedTimeRange === range.label ? 'primary' : 'default'"
+                size="small"
+                @click="setHistoryTimeRange(range.days, range.label)"
+              >{{ range.label }}</el-button>
+            </div>
           </div>
-          <div v-if="historyData.length" ref="historyChartRef" style="width:100%;height:300px;margin-top:10px;"></div>
+          <div v-if="historyLoading" v-loading="true" style="width:100%;height:400px;display:flex;align-items:center;justify-content:center;"></div>
+          <div v-else-if="historyData.length" ref="historyChartRef" style="width:100%;height:400px;margin-top:10px;"></div>
           <el-empty v-else description="请选择时间范围查询数据历史" :image-size="60" />
         </el-tab-pane>
 
         <!-- ==================== 告警规则 ==================== -->
         <el-tab-pane v-if="isEditMode" label="告警规则" name="alarmRule">
-          <div class="tab-toolbar">
-            <el-button size="small" :icon="Plus">添加规则</el-button>
-          </div>
-          <el-table :data="alarmRuleList" size="small" :header-cell-style="headerCellStyle" :cell-style="cellStyle" max-height="400">
+          <el-table :data="alarmRuleList" size="small" :header-cell-style="headerCellStyle" :cell-style="cellStyle" max-height="400" v-loading="alarmRuleLoading">
             <el-table-column prop="ruleName" label="规则名称" min-width="140" show-overflow-tooltip />
             <el-table-column prop="monitorName" label="监控点" min-width="120" show-overflow-tooltip />
             <el-table-column prop="condition" label="条件" min-width="100" />
@@ -321,14 +379,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, nextTick } from 'vue'
+import { ref, reactive, computed, onMounted, nextTick, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Refresh, Plus } from '@element-plus/icons-vue'
 import * as echarts from 'echarts'
 import {
   listDevice, addDevice, editDevice, deleteDevice,
   findDeviceById, getMonitorList, addMonitor, editMonitor, deleteMonitor,
-  findUnitByUser,
+  findUnitByUser, findAllGateway, getDeviceHistoryData,
+  getDistributionList, pushDistribution,
 } from '@/api/device/deviceManage'
 import type { DeviceItem, DeviceQueryParams } from '@/api/device/deviceManage'
 
@@ -339,6 +398,20 @@ const headerCellStyle = {
   borderColor: 'rgba(0, 212, 255, 0.2)',
 }
 const cellStyle = { borderColor: 'rgba(0, 212, 255, 0.1)' }
+
+// ==================== 字典数据 ====================
+const deviceTypeMap: Record<string, string> = {
+  '0': '直连设备', '1': '网关设备', '2': '电能表', '3': '流量计',
+  '4': '水质传感器', '5': '液位计', '6': '压力表', '7': '温度传感器', '8': '其他',
+}
+const deviceTypeOptions = Object.entries(deviceTypeMap).map(([value, label]) => ({ value, label }))
+
+const agreementOptions = [
+  { value: '0', label: 'MQTT' },
+  { value: '1', label: 'TCP' },
+  { value: '2', label: 'UDP' },
+  { value: '3', label: 'CoAP' },
+]
 
 // ==================== 设备列表 ====================
 const loading = ref(false)
@@ -371,16 +444,12 @@ const loadDeviceList = async () => {
       online: onlineOnly.value ? 1 : 0,
     }
     const res = await listDevice(params)
-    console.log('[DeviceManage] 原始响应:', res)
-    // 兼容多种响应结构: result.records / result / data.records / 直接数组
     const result = res?.result ?? res?.data ?? res
     const list = result?.records ?? (Array.isArray(result) ? result : [])
     const count = result?.total ?? list.length ?? 0
-    console.log('[DeviceManage] 解析结果:', { list, count })
     deviceList.value = list
     total.value = count
   } catch (e: any) {
-    console.error('[DeviceManage] 加载设备列表失败:', e)
     ElMessage.error('加载设备列表失败')
   } finally {
     loading.value = false
@@ -404,6 +473,7 @@ const isEditMode = ref(false)
 const deviceFormRef = ref()
 const unitList = ref<any[]>([])
 const monitorList = ref<any[]>([])
+const gatewayList = ref<any[]>([])
 
 const deviceForm = reactive<Partial<DeviceItem>>({
   id: undefined,
@@ -414,6 +484,10 @@ const deviceForm = reactive<Partial<DeviceItem>>({
   agreement: '0',
   type: '0',
   remark: '',
+  mqttId: '',
+  stationKey: '',
+  parseScript: '',
+  deviceCustomList: [],
 })
 
 const deviceRules = {
@@ -428,9 +502,9 @@ const handleAdd = () => {
   drawerTitle.value = '添加设备'
   isEditMode.value = false
   activeTab.value = 'basic'
-  Object.assign(deviceForm, { id: undefined, name: '', snSerial: '', sn: '', unitId: '', agreement: '0', type: '0', remark: '' })
+  Object.assign(deviceForm, { id: undefined, name: '', snSerial: '', sn: '', unitId: '', agreement: '0', type: '0', remark: '', mqttId: '', stationKey: '', parseScript: '', deviceCustomList: [] })
   monitorList.value = []
-  distributionLog.value = []
+  distributionList.value = []
   historyData.value = []
   alarmRuleList.value = []
   alarmDataList.value = []
@@ -441,11 +515,12 @@ const handleEdit = async (row: DeviceItem) => {
   drawerTitle.value = '编辑设备'
   isEditMode.value = true
   activeTab.value = 'basic'
-  distributionLog.value = []
+  distributionList.value = []
   historyData.value = []
   alarmRuleList.value = []
   alarmDataList.value = []
-  // 先用行数据填充表单，确保点击即开
+
+  // 先用行数据填充表单
   Object.assign(deviceForm, {
     id: row.id,
     name: row.name || '',
@@ -455,12 +530,17 @@ const handleEdit = async (row: DeviceItem) => {
     agreement: row.agreement || '0',
     type: String(row.type ?? '0'),
     remark: row.remark || '',
+    mqttId: '',
+    stationKey: '',
+    parseScript: '',
+    deviceCustomList: [],
   })
   drawerVisible.value = true
   loadMonitorList(row.id)
-  // 再异步请求详情更新
+
+  // 异步请求详情更新完整数据
   try {
-    const res = await findDeviceById(row.id)
+    const res: any = await findDeviceById(row.id)
     const detail = res?.result ?? res?.data ?? res
     if (detail && typeof detail === 'object' && !Array.isArray(detail)) {
       Object.assign(deviceForm, {
@@ -472,10 +552,14 @@ const handleEdit = async (row: DeviceItem) => {
         agreement: detail.agreement || deviceForm.agreement,
         type: String(detail.type ?? deviceForm.type),
         remark: detail.remark || deviceForm.remark,
+        mqttId: detail.mqttId != null ? String(detail.mqttId) : '',
+        stationKey: detail.stationKey || '',
+        parseScript: detail.parseScript || '',
+        deviceCustomList: detail.deviceCustomList || [],
       })
     }
-  } catch (e) {
-    // 详情获取失败不影响编辑，已有行数据兜底
+  } catch {
+    // 详情获取失败不影响编辑
   }
 }
 
@@ -597,9 +681,6 @@ const handleDeleteMonitor = async (row: any) => {
 // ==================== 抽屉 Tabs ====================
 const activeTab = ref('basic')
 
-// MQTT 网关列表
-const gatewayList = ref<any[]>([])
-
 // 节点搜索
 const monitorSearchName = ref('')
 const filteredMonitorList = computed(() => {
@@ -609,55 +690,95 @@ const filteredMonitorList = computed(() => {
 })
 
 // ==================== 数据下发 ====================
-const distributionPayload = ref('')
-const distributionLog = ref<{ time: string; payload: string; status: string }[]>([])
+const distributionList = ref<any[]>([])
 const distributionLoading = ref(false)
+const distributionDialogVisible = ref(false)
+const distributionPushing = ref(false)
+const distributionForm = reactive({
+  dataDistributionName: '',
+  dataDistributionTopic: '',
+  issueCommand: '',
+})
 
-const handleDistribute = async () => {
-  if (!distributionPayload.value.trim()) {
-    ElMessage.warning('请输入下发 JSON 内容')
-    return
-  }
+const loadDistributionList = async (deviceId: string | number) => {
   distributionLoading.value = true
-  const time = new Date().toLocaleString()
   try {
-    // 调用设备下发接口（暂用 editDevice 占位，后续对接真实下发 API）
-    await editDevice({ id: deviceForm.id, remark: distributionPayload.value } as any)
-    distributionLog.value.unshift({ time, payload: distributionPayload.value, status: '成功' })
-    ElMessage.success('下发指令已发送')
+    const res: any = await getDistributionList({ deviceId, page: 1, pageSize: 50 })
+    const result = res?.result ?? res?.data ?? res
+    distributionList.value = result?.records ?? (Array.isArray(result) ? result : [])
   } catch {
-    distributionLog.value.unshift({ time, payload: distributionPayload.value, status: '失败' })
-    ElMessage.error('下发指令失败')
+    distributionList.value = []
   } finally {
     distributionLoading.value = false
   }
 }
 
+const handlePushDistribution = async () => {
+  if (!distributionForm.issueCommand.trim()) {
+    ElMessage.warning('请输入下发命令')
+    return
+  }
+  distributionPushing.value = true
+  try {
+    await pushDistribution({
+      ...distributionForm,
+      deviceId: deviceForm.id,
+      mqttId: deviceForm.mqttId || '',
+    })
+    ElMessage.success('下发指令已发送')
+    distributionDialogVisible.value = false
+    if (deviceForm.id) loadDistributionList(deviceForm.id)
+  } catch {
+    ElMessage.error('下发指令失败')
+  } finally {
+    distributionPushing.value = false
+  }
+}
+
 // ==================== 数据历史 ====================
-const historyTimeRange = ref<[string, string] | null>(null)
+const historyStartDate = ref<Date>(new Date(Date.now() - 24 * 3600 * 1000))
+const historyEndDate = ref<Date>(new Date())
 const historyData = ref<any[]>([])
 const historyChartRef = ref<HTMLElement>()
 let historyChart: echarts.ECharts | null = null
+const selectedTimeRange = ref('一天内')
+const historyTimeRanges = [
+  { label: '一天内', days: 1 },
+  { label: '一周内', days: 7 },
+  { label: '一个月内', days: 30 },
+  { label: '三个月内', days: 90 },
+  { label: '半年内', days: 180 },
+]
+
+const historyLoading = ref(false)
+
+const setHistoryTimeRange = (days: number, label: string) => {
+  historyEndDate.value = new Date()
+  historyStartDate.value = new Date(Date.now() - days * 24 * 3600 * 1000)
+  selectedTimeRange.value = label
+}
 
 const loadHistoryData = async () => {
-  if (!historyTimeRange.value) {
-    ElMessage.warning('请选择时间范围')
-    return
-  }
+  if (!deviceForm.id) return
+  historyLoading.value = true
   try {
-    const res = await getMonitorList({ deviceId: deviceForm.id!, page: 1, pageSize: 200 })
-    const result = res?.result ?? res
-    const monitors = result?.records || result?.data?.records || result?.data || []
-    historyData.value = monitors.slice(0, 20).map((m: any, i: number) => ({
-      name: m.name,
-      value: Math.random() * 100,
-      time: new Date(Date.now() - i * 3600000).toLocaleString(),
-    }))
-    await nextTick()
-    renderHistoryChart()
+    const params = {
+      id: deviceForm.id,
+      _t: Date.now(),
+      startDate: historyStartDate.value.toISOString(),
+      endDate: historyEndDate.value.toISOString(),
+    }
+    const res: any = await getDeviceHistoryData(params)
+    const data = res?.result ?? res?.data ?? res
+    historyData.value = Array.isArray(data) ? data : (data?.records ?? [])
   } catch {
-    ElMessage.error('加载历史数据失败')
+    historyData.value = []
+  } finally {
+    historyLoading.value = false
   }
+  // loading 关闭后 DOM 才会渲染图表容器，等 nextTick 再初始化 echarts
+  await nextTick()
+  renderHistoryChart()
 }
 
 const renderHistoryChart = () => {
@@ -665,21 +786,48 @@ const renderHistoryChart = () => {
   if (!historyChart) {
     historyChart = echarts.init(historyChartRef.value)
   }
+  if (!historyData.value.length) {
+    historyChart.clear()
+    return
+  }
+  const legendData = Object.keys(historyData.value[0]).filter(key => key !== 'time')
   historyChart.setOption({
     backgroundColor: 'transparent',
+    title: { text: '数据历史', textStyle: { color: 'rgba(255,255,255,0.85)' } },
     tooltip: { trigger: 'axis' },
-    grid: { left: 50, right: 20, top: 30, bottom: 30 },
-    xAxis: { type: 'category', data: historyData.value.map(d => d.time), axisLabel: { color: 'rgba(255,255,255,0.6)', fontSize: 10 } },
-    yAxis: { type: 'value', axisLabel: { color: 'rgba(255,255,255,0.6)' }, splitLine: { lineStyle: { color: 'rgba(0,212,255,0.1)' } } },
-    series: [{ type: 'line', data: historyData.value.map(d => d.value), smooth: true, lineStyle: { color: '#00d4ff' }, itemStyle: { color: '#00d4ff' }, areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: 'rgba(0,212,255,0.3)' }, { offset: 1, color: 'rgba(0,212,255,0.02)' }]) } }],
-  })
+    legend: { top: 30, data: legendData, textStyle: { color: 'rgba(255,255,255,0.6)' } },
+    grid: { top: 80, left: 50, right: 20, bottom: 30 },
+    xAxis: {
+      type: 'category',
+      boundaryGap: false,
+      data: historyData.value.map((d: any) => d.time),
+      axisLabel: { color: 'rgba(255,255,255,0.6)', fontSize: 10 },
+    },
+    yAxis: {
+      type: 'value',
+      axisLabel: { color: 'rgba(255,255,255,0.6)' },
+      splitLine: { lineStyle: { color: 'rgba(0,212,255,0.1)' } },
+    },
+    series: legendData.map(key => ({
+      name: key,
+      type: 'line',
+      data: historyData.value.map((d: any) => d[key]),
+      smooth: true,
+    })),
+  }, true)
 }
 
 // ==================== 告警规则 ====================
 const alarmRuleList = ref<any[]>([])
+const alarmRuleLoading = ref(false)
 
 const loadAlarmRules = async () => {
-  alarmRuleList.value = []
+  alarmRuleLoading.value = true
+  try {
+    alarmRuleList.value = []
+  } finally {
+    alarmRuleLoading.value = false
+  }
 }
 
 // ==================== 告警数据 ====================
@@ -695,18 +843,42 @@ const loadAlarmData = async () => {
   }
 }
 
+// ==================== Tab 切换加载 ====================
+watch(activeTab, (tab) => {
+  if (!isEditMode.value || !deviceForm.id) return
+  if (tab === 'distribution') loadDistributionList(deviceForm.id!)
+  if (tab === 'history') {
+    // 只设置默认时间范围，不自动发请求
+    historyEndDate.value = new Date()
+    historyStartDate.value = new Date(Date.now() - 24 * 3600 * 1000)
+    selectedTimeRange.value = '一天内'
+    historyData.value = []
+  }
+  if (tab === 'alarmRule') loadAlarmRules()
+  if (tab === 'alarmData') loadAlarmData()
+})
+
 // ==================== 初始化 ====================
 const loadUnitList = async () => {
   try {
-    const res = await findUnitByUser()
+    const res: any = await findUnitByUser()
     const result = res?.result ?? res
     unitList.value = result?.data || result || []
+  } catch { /* ignore */ }
+}
+
+const loadGatewayList = async () => {
+  try {
+    const res: any = await findAllGateway()
+    const result = res?.result ?? res?.data ?? res
+    gatewayList.value = Array.isArray(result) ? result : (result?.records ?? [])
   } catch { /* ignore */ }
 }
 
 onMounted(() => {
   loadDeviceList()
   loadUnitList()
+  loadGatewayList()
 })
 </script>
 
@@ -734,10 +906,6 @@ onMounted(() => {
 
 .device-form :deep(.el-form-item__label) {
   color: rgba(255, 255, 255, 0.85);
-}
-
-.monitor-toolbar {
-  margin-bottom: 10px;
 }
 
 /* 深色主题适配 */
@@ -788,12 +956,6 @@ onMounted(() => {
 
 :deep(.el-dialog__body) {
   color: rgba(255, 255, 255, 0.85);
-}
-
-:deep(.el-divider__text) {
-  color: rgba(0, 212, 255, 0.8);
-  background: transparent;
-  font-weight: 500;
 }
 
 :deep(.el-pagination) {
@@ -854,5 +1016,28 @@ onMounted(() => {
 
 :deep(.el-empty__description p) {
   color: rgba(255, 255, 255, 0.4);
+}
+
+.custom-topic-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.custom-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.topic-label {
+  min-width: 120px;
+  color: rgba(255,255,255,0.7);
+  font-size: 13px;
+}
+
+.topic-input {
+  flex: 1;
 }
 </style>

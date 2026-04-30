@@ -97,73 +97,114 @@
               <el-radio-button label="history">历史数据</el-radio-button>
             </el-radio-group>
 
-            <!-- 历史数据查询条件：粒度选择 + 统一范围选择器 -->
-            <template v-if="dataMode === 'history'">
-              <!-- 粒度选择 -->
-              <el-select v-model="historyDateType" size="default" style="width: 80px;" @change="historyDateRange = null; historyStartDateTime = ''; historyEndDateTime = ''">
-                <el-option label="按小时" value="hour" />
-                <el-option label="按日" value="date" />
-                <el-option label="按月" value="month" />
-                <el-option label="按年" value="year" />
-              </el-select>
-              <!-- 按小时模式：独立的起始/结束日期时间选择器，可同时选日期和小时 -->
-              <template v-if="historyDateType === 'hour'">
-                <el-date-picker
-                  v-model="historyStartDateTime"
-                  type="datetime"
-                  placeholder="开始时间"
-                  format="YYYY-MM-DD HH:00"
-                  value-format="YYYY-MM-DD HH:00"
-                  size="default"
-                  clearable
-                  style="width: 190px;"
-                />
-                <span style="color: rgba(255,255,255,0.6); margin: 0 4px;">至</span>
-                <el-date-picker
-                  v-model="historyEndDateTime"
-                  type="datetime"
-                  placeholder="结束时间"
-                  format="YYYY-MM-DD HH:00"
-                  value-format="YYYY-MM-DD HH:00"
-                  size="default"
-                  clearable
-                  style="width: 190px;"
-                />
-              </template>
-              <!-- 其他粒度：统一范围选择器 -->
-              <el-date-picker
-                v-else
-                v-model="historyDateRange"
-                :type="historyRangePickerType"
-                range-separator="至"
-                start-placeholder="开始时间"
-                end-placeholder="结束时间"
-                :format="historyDateFormat"
-                :value-format="historyDateFormat"
-                size="default"
-                clearable
-                style="width: 340px;"
-              />
-              <el-button type="primary" :icon="Search" @click="handleHistoryQuery" :loading="historyLoading">
-                查询
-              </el-button>
-            </template>
-
-            <!-- 实时数据显示控制 -->
-            <template v-if="dataMode === 'realtime'">
-              <span style="color: rgba(255,255,255,0.7); font-size: 13px; margin: 0 4px 0 12px;">显示图表点数:</span>
-              <el-input-number v-model="chartMaxPoints" :min="10" :max="10000" :step="100" size="default" style="width: 120px;" controls-position="right" />
-              <span style="color: rgba(255,255,255,0.7); font-size: 13px; margin: 0 4px 0 12px;">显示表格条数:</span>
-              <el-input-number v-model="tableMaxPoints" :min="10" :max="2000" :step="50" size="default" style="width: 120px;" controls-position="right" />
-            </template>
-
+            <!-- 图表视图模式 -->
             <el-radio-group v-model="chartViewMode" size="default">
               <el-radio-button label="line">趋势曲线</el-radio-button>
               <el-radio-button label="heatmap">时间热力图</el-radio-button>
             </el-radio-group>
 
             <!-- 刷新按钮 -->
-            <el-button :icon="Refresh" @click="handleRefresh" style="margin-left: 12px;">刷新</el-button>
+            <el-button :icon="Refresh" @click="handleRefresh">刷新</el-button>
+          </div>
+        </div>
+
+        <!-- 历史数据查询条件（独立一行） -->
+        <div class="history-control-bar" v-if="dataMode === 'history'">
+          <div class="history-controls-row">
+            <!-- 粒度选择 -->
+            <el-select v-model="historyDateType" size="default" class="granularity-select" @change="handleGranularityChange">
+              <el-option label="按小时" value="hour" />
+              <el-option label="按日" value="date" />
+              <el-option label="按月" value="month" />
+              <el-option label="按年" value="year" />
+            </el-select>
+
+            <!-- 快速时间范围选择 -->
+            <div class="quick-range-group">
+              <el-button
+                v-for="item in quickRangeOptions"
+                :key="item.label"
+                :type="activeQuickRange === item.label ? 'primary' : 'default'"
+                size="small"
+                @click="applyQuickRange(item.label)"
+              >
+                {{ item.label }}
+              </el-button>
+            </div>
+
+            <!-- 按小时模式：独立的起始/结束日期时间选择器 -->
+            <template v-if="historyDateType === 'hour'">
+              <el-date-picker
+                v-model="historyStartDateTime"
+                type="datetime"
+                placeholder="开始时间"
+                format="YYYY-MM-DD HH:00"
+                value-format="YYYY-MM-DD HH:00"
+                size="default"
+                clearable
+                style="width: 190px;"
+                @change="activeQuickRange = ''"
+              />
+              <span style="color: rgba(255,255,255,0.6); margin: 0 4px;">至</span>
+              <el-date-picker
+                v-model="historyEndDateTime"
+                type="datetime"
+                placeholder="结束时间"
+                format="YYYY-MM-DD HH:00"
+                value-format="YYYY-MM-DD HH:00"
+                size="default"
+                clearable
+                style="width: 190px;"
+                @change="activeQuickRange = ''"
+              />
+            </template>
+            <!-- 其他粒度：统一范围选择器 -->
+            <el-date-picker
+              v-else
+              v-model="historyDateRange"
+              :type="historyRangePickerType"
+              range-separator="至"
+              start-placeholder="开始时间"
+              end-placeholder="结束时间"
+              :format="historyDateFormat"
+              :value-format="historyDateFormat"
+              size="default"
+              clearable
+              style="width: 340px;"
+              @change="activeQuickRange = ''"
+            />
+
+            <!-- 查询按钮 -->
+            <el-button type="primary" :icon="Search" @click="handleHistoryQuery" :loading="historyLoading">
+              查询
+            </el-button>
+
+            <!-- 求平均下拉菜单 -->
+            <el-dropdown trigger="click" @command="handleAverageCommand" :disabled="selectedPoints.length === 0 || rawDataMap.size === 0">
+              <el-button :type="averageGranularity ? 'warning' : 'default'">
+                {{ averageGranularity ? `平均(${averageGranularityLabel})` : '求平均' }}
+                <el-icon class="el-icon--right"><ArrowDown /></el-icon>
+              </el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="hour" :class="{ 'is-active': averageGranularity === 'hour' }">按小时平均</el-dropdown-item>
+                  <el-dropdown-item command="date" :class="{ 'is-active': averageGranularity === 'date' }">按日平均</el-dropdown-item>
+                  <el-dropdown-item command="week" :class="{ 'is-active': averageGranularity === 'week' }">按周平均</el-dropdown-item>
+                  <el-dropdown-item command="month" :class="{ 'is-active': averageGranularity === 'month' }">按月平均</el-dropdown-item>
+                  <el-dropdown-item command="" divided>取消平均</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </div>
+        </div>
+
+        <!-- 实时数据显示控制（独立一行） -->
+        <div class="realtime-control-bar" v-if="dataMode === 'realtime'">
+          <div class="realtime-controls-row">
+            <span class="control-label">显示图表点数:</span>
+            <el-input-number v-model="chartMaxPoints" :min="10" :max="10000" :step="100" size="default" style="width: 120px;" controls-position="right" />
+            <span class="control-label">显示表格条数:</span>
+            <el-input-number v-model="tableMaxPoints" :min="10" :max="2000" :step="50" size="default" style="width: 120px;" controls-position="right" />
           </div>
         </div>
 
@@ -253,7 +294,7 @@
  */
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Refresh, Download, Loading, Monitor, Search } from '@element-plus/icons-vue'
+import { Refresh, Download, Loading, Monitor, Search, ArrowDown } from '@element-plus/icons-vue'
 import * as echarts from 'echarts'
 import type { ECharts } from 'echarts'
 import dayjs from 'dayjs'
@@ -683,6 +724,21 @@ const handleManualTest = () => {
   }
 }
 
+/** 存储原始未聚合数据，用于切换平均显示 */
+const rawDataMap = ref<Map<string, MonitorDataPoint[]>>(new Map())
+
+/** 对已查询的原始数据重新应用/取消聚合 */
+const reapplyAggregation = () => {
+  for (const [pointId, rawPoints] of rawDataMap.value.entries()) {
+    if (averageGranularity.value) {
+      multiDataMap.value.set(pointId, aggregateByGranularity(rawPoints, averageGranularity.value as any))
+    } else {
+      multiDataMap.value.set(pointId, [...rawPoints])
+    }
+  }
+  scheduleChartUpdate(true)
+}
+
 // ==================== 历史数据 ====================
 /** 查询粒度：按小时 / 按日 / 按月 / 按年 */
 const historyDateType = ref<'hour' | 'date' | 'month' | 'year'>('hour')
@@ -694,6 +750,62 @@ const historyStartDateTime = ref<string>('')
 const historyEndDateTime = ref<string>('')
 
 const historyLoading = ref(false)
+
+/** 当前选择的平均粒度：null 表示不平均 */
+const averageGranularity = ref<'hour' | 'date' | 'week' | 'month' | ''>('')
+const averageGranularityLabel = computed(() => {
+  const map: Record<string, string> = { hour: '小时', date: '日', week: '周', month: '月' }
+  return map[averageGranularity.value] || ''
+})
+
+/** 当前激活的快速范围按钮 */
+const activeQuickRange = ref('')
+
+/** 快速时间范围选项 */
+const quickRangeOptions = [
+  { label: '一天内', days: 1 },
+  { label: '一周内', days: 7 },
+  { label: '一个月内', days: 30 },
+  { label: '三个月内', days: 90 },
+  { label: '半年内', days: 180 },
+]
+
+/** 应用快速时间范围 */
+const applyQuickRange = (label: string) => {
+  activeQuickRange.value = label
+  const option = quickRangeOptions.find(o => o.label === label)
+  if (!option) return
+
+  const now = dayjs()
+  const start = now.subtract(option.days, 'day')
+
+  if (historyDateType.value === 'hour') {
+    historyStartDateTime.value = start.format('YYYY-MM-DD HH:00')
+    historyEndDateTime.value = now.format('YYYY-MM-DD HH:00')
+  } else if (historyDateType.value === 'date') {
+    historyDateRange.value = [start.format('YYYY-MM-DD'), now.format('YYYY-MM-DD')]
+  } else if (historyDateType.value === 'month') {
+    historyDateRange.value = [start.format('YYYY-MM'), now.format('YYYY-MM')]
+  } else if (historyDateType.value === 'year') {
+    historyDateRange.value = [start.format('YYYY'), now.format('YYYY')]
+  }
+}
+
+/** 粒度切换时重置时间范围 */
+const handleGranularityChange = () => {
+  historyDateRange.value = null
+  historyStartDateTime.value = ''
+  historyEndDateTime.value = ''
+  activeQuickRange.value = ''
+}
+
+/** 处理平均下拉菜单选择 */
+const handleAverageCommand = (command: string) => {
+  averageGranularity.value = command as any
+  if (selectedPoints.value.length > 0) {
+    reapplyAggregation()
+  }
+}
 
 /**
  * 根据粒度计算 el-date-picker 的 type
@@ -737,19 +849,27 @@ const handleModeChange = (mode: string | number | boolean | undefined) => {
 
 /**
  * 按指定时间粒度对原始数据做聚合（求平均）
- * hour  → 原样返回
+ * hour  → 按小时分组，时间标签取 "YYYY-MM-DD HH:00"
  * date  → 按天分组求平均，时间标签取 "YYYY-MM-DD"
+ * week  → 按周分组求平均，时间标签取 "YYYY-wwX"
  * month → 按月分组求平均，时间标签取 "YYYY-MM"
  * year  → 按年分组求平均，时间标签取 "YYYY"
  */
-const aggregateByGranularity = (data: MonitorDataPoint[], granularity: 'hour' | 'date' | 'month' | 'year'): MonitorDataPoint[] => {
-  if (granularity === 'hour' || data.length === 0) return data
+const aggregateByGranularity = (data: MonitorDataPoint[], granularity: 'hour' | 'date' | 'week' | 'month' | 'year'): MonitorDataPoint[] => {
+  if (data.length === 0) return data
 
   const groups = new Map<string, number[]>()
   for (const p of data) {
     let key = ''
-    if (granularity === 'date') {
+    if (granularity === 'hour') {
+      key = p.time.substring(0, 13) + ':00'   // "2026-04-29 14:00"
+    } else if (granularity === 'date') {
       key = p.time.substring(0, 10)           // "2026-04-29"
+    } else if (granularity === 'week') {
+      // 用该日期所在周的周一作为分组key
+      const d = dayjs(p.time.substring(0, 10))
+      const weekStart = d.startOf('week').add(1, 'day') // Monday
+      key = weekStart.format('YYYY-MM-DD')
     } else if (granularity === 'month') {
       key = p.time.substring(0, 7)            // "2026-04"
     } else if (granularity === 'year') {
@@ -808,7 +928,10 @@ const queryHistoryForPoints = async (pointIds: string[]) => {
     const promises = pointIds.map(async (pointId) => {
       const params: any = { pointId, startTime, endTime }
       const rawPoints = await getHistoricalData(params)
-      const points = aggregateByGranularity(rawPoints, historyDateType.value)
+      rawDataMap.value.set(pointId, rawPoints)
+      const points = averageGranularity.value
+        ? aggregateByGranularity(rawPoints, averageGranularity.value as any)
+        : rawPoints
       multiDataMap.value.set(pointId, points)
     })
 
@@ -847,6 +970,7 @@ const handleHistoryQuery = async () => {
     }
   }
   multiDataMap.value.clear()
+  rawDataMap.value.clear()
   await queryHistoryForPoints(selectedPoints.value.map(p => p.value))
 }
 
@@ -1071,8 +1195,8 @@ const flushLineChartUpdate = () => {
   if (!chartInstance) return
 
   const series: any[] = []
-  const isAggregated = historyDateType.value !== 'hour'
-  const aggLabel = isAggregated ? '（平均值）' : ''
+  const isAggregated = !!averageGranularity.value
+  const aggLabel = isAggregated ? `（${averageGranularityLabel.value}平均）` : ''
 
   for (const pt of selectedPoints.value) {
     const data = multiDataMap.value.get(pt.value) || []
@@ -1127,8 +1251,8 @@ const flushLineChartUpdate = () => {
 const flushHeatmapChartUpdate = () => {
   if (!chartInstance) return
 
-  const isAggregated = historyDateType.value !== 'hour'
-  const aggLabel = isAggregated ? '（平均值）' : ''
+  const isAggregated = !!averageGranularity.value
+  const aggLabel = isAggregated ? `（${averageGranularityLabel.value}平均）` : ''
   const pointLabels = selectedPoints.value.map(pt => pt.label + aggLabel)
   const heatmapData: any[] = []
 
@@ -1484,7 +1608,6 @@ onBeforeUnmount(() => {
 /* 控制栏 */
 .control-bar {
   display: flex;
-  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
@@ -1506,6 +1629,64 @@ onBeforeUnmount(() => {
       box-shadow: -1px 0 0 0 #00d4ff;
     }
   }
+}
+
+/* 历史数据控制栏（独立行） */
+.history-control-bar {
+  padding: 12px 20px;
+  background: rgba(10, 24, 45, 0.3);
+  border-bottom: 1px solid rgba(0, 212, 255, 0.15);
+}
+
+.history-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.granularity-select {
+  width: 100px;
+  flex-shrink: 0;
+}
+
+.quick-range-group {
+  display: flex;
+  gap: 0;
+
+  .el-button {
+    border-radius: 0;
+    margin-left: 0;
+    font-size: 12px;
+    padding: 5px 10px;
+
+    &:first-child {
+      border-radius: 4px 0 0 4px;
+    }
+    &:last-child {
+      border-radius: 0 4px 4px 0;
+    }
+  }
+}
+
+/* 实时数据控制栏（独立行） */
+.realtime-control-bar {
+  padding: 12px 20px;
+  background: rgba(10, 24, 45, 0.3);
+  border-bottom: 1px solid rgba(0, 212, 255, 0.15);
+}
+
+.realtime-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.control-label {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 13px;
+  white-space: nowrap;
 }
 
 .left-controls {

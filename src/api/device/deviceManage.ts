@@ -29,6 +29,15 @@ export interface DeviceItem {
   type?: string
   remark?: string
   responsible?: string
+  mqttId?: string | number
+  stationKey?: string
+  parseScript?: string
+  topic?: string
+  sfbycj?: string
+  bycjfw?: string
+  bycjxy?: string
+  clusterId?: string | number
+  deviceCustomList?: any[]
 }
 
 /** 设备列表 */
@@ -79,4 +88,34 @@ export function deleteMonitor(data: { id: string | number }) {
 /** 查询场景（单元）列表 */
 export function findUnitByUser() {
   return request.get('/device/findUnitByUser')
+}
+
+/** 查询所有 MQTT 网关下拉 */
+export function findAllGateway() {
+  return request.get('/device/findAllGateway')
+}
+
+/** 获取设备历史数据（可能数据量大，超时设60秒） */
+export function getDeviceHistoryData(params: { id: string | number; startDate: string; endDate: string; _t?: number }) {
+  return request.get('/device/getDeviceHistoryData', { params, timeout: 60000 })
+}
+
+/** 数据下发列表 */
+export function getDistributionList(params: { deviceId: string | number; page?: number; pageSize?: number }) {
+  return request.get('/dataDistribution/list', { params })
+}
+
+/** 数据下发推送 */
+export function pushDistribution(data: any) {
+  return request.post('/dataDistribution/push', data)
+}
+
+/** 获取字典项 */
+export function getDictItems(dictCode: string) {
+  return request.get(`/sys/dict/getDictItems/${dictCode}`)
+}
+
+/** 告警日志查询 */
+export function getAlarmLogList(params: { deviceId?: string | number; page?: number; pageSize?: number }) {
+  return request.get('/log/findAlarmLogByTime', { params })
 }
