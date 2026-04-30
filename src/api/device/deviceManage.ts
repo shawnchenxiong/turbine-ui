@@ -38,7 +38,7 @@ export function listDevice(params: DeviceQueryParams) {
 
 /** 通过 ID 获取设备 */
 export function findDeviceById(id: string | number) {
-  return request.get('/device/findDeviceById', { params: { deviceId: id } })
+  return request.get('/device/findDeviceById', { params: { id } })
 }
 
 /** 添加设备 */

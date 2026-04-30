@@ -62,6 +62,7 @@ export const pvMenuList = [
       { id: 'pv-sys-notifications', name: '通知管理', path: '/pv/system/notifications' },
       { id: 'pv-sys-settings', name: '系统设置', path: '/pv/system/settings' },
       { id: 'pv-sys-operation-log', name: '操作记录', path: '/pv/system/operation-log' },
+      { id: 'pv-sys-device-manage', name: '设备管理', path: '/es/device/manage' },
     ],
   },
 ]
@@ -132,6 +133,7 @@ export const esMenuList = [
       { id: 'es-sys-notifications', name: '通知管理', path: '/es/system/notifications' },
       { id: 'es-sys-settings', name: '系统设置', path: '/es/system/settings' },
       { id: 'es-sys-operation-log', name: '操作记录', path: '/es/system/operation-log' },
+      { id: 'es-sys-device-manage', name: '设备管理', path: '/es/device/manage' },
     ],
   },
 ];

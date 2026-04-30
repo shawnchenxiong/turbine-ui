@@ -264,10 +264,6 @@
                     </div>
                   </div>
                   <el-divider style="margin: 8px 0;" />
-                  <el-dropdown-item command="/es/device/manage">
-                    <el-icon><Monitor /></el-icon>
-                    <span>设备管理</span>
-                  </el-dropdown-item>
                   <el-dropdown-item command="logout">
                     <el-icon><SwitchButton /></el-icon>
                     <span>退出登录</span>
@@ -398,7 +394,7 @@ import { useUserStore } from '@/stores/user'
 import { useSystemStore } from '@/stores/system'
 import { useTenantStore } from '@/stores/tenant'
 import { ElMessageBox, ElMessage } from 'element-plus'
-import { Message, ArrowRight, HomeFilled, Setting, Bell, ArrowDown, Menu as MenuIcon, Close, SwitchButton, Monitor } from '@element-plus/icons-vue'
+import { Message, ArrowRight, HomeFilled, Setting, Bell, ArrowDown, Menu as MenuIcon, Close, SwitchButton } from '@element-plus/icons-vue'
 import MessageCenter from '@/components/common/MessageCenter.vue'
 import TagsView from '@/components/layout/TagsView.vue'
 import { getMessageStatistics } from '@/api/common/messageCenterApi'

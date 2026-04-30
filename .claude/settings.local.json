@@ -3,7 +3,10 @@
     "allow": [
       "Bash(python3 -c \"import json; data=json.load\\(open\\('C:/mywork/hewenhu/wastewater-vue-master/public/province/360000.json'\\)\\); print\\('Type:', data.get\\('type'\\)\\); print\\('Features count:', len\\(data.get\\('features',[]\\)\\) if data.get\\('type'\\)=='FeatureCollection' else 'N/A'\\); feats=data.get\\('features',[]\\); [print\\(f['properties']\\) for f in feats[:5]]\")",
       "Bash(node *)",
-      "Bash(npx vite *)"
+      "Bash(npx vite *)",
+      "Bash(npx vue-tsc *)",
+      "Bash(npx tsc *)",
+      "Bash(npm run *)"
     ]
   }
 }
