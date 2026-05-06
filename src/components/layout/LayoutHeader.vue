@@ -987,12 +987,13 @@ onBeforeUnmount(() => {
 /* Logo 区域 */
 .sys-info {
   color: hsla(0, 0%, 100%, 0.85);
-  width: clamp(487.34896px, 35.67708vw, 35.67708vw);
+  /* 缩放适配：保持原始比例宽度，仅将最小值从 487px 降低到 280px */
+  width: clamp(280px, 35.67708vw, 35.67708vw);
   display: flex;
-  font-size: clamp(22.76667px, 1.66667vw, 1.66667vw);
+  font-size: clamp(16px, 1.66667vw, 22px); /* 缩放适配：字号下限降低 */
   font-family: Microsoft YaHei;
   font-weight: 600;
-  line-height: clamp(56.88889px, 7.40741vh, 7.40741vh);
+  line-height: clamp(50px, 7.40741vh, 7.40741vh); /* 缩放适配：行高下限降低 */
 }
 
 
@@ -1004,13 +1005,18 @@ onBeforeUnmount(() => {
 }
 
 .system-title {
-  font-size: 24.5px;
+  /* 缩放适配：字号使用 clamp，在窄视口下自动缩小 */
+  font-size: clamp(16px, 1.28vw, 24.5px);
   font-weight: 600;
   color: rgba(255, 255, 255, 0.85);
   letter-spacing: 0.5px;
   flex: 0 1 auto;
   margin: 0;
-  line-height: 62px;
+  line-height: 62px; /* 保持原始行高，与 header-top 高度一致 */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 /* Logo系统切换下拉菜单样式 */
@@ -1084,6 +1090,7 @@ onBeforeUnmount(() => {
   padding: 0;
   margin: 0;
   margin-left: 10px;
+  min-width: 0; /* 缩放适配：允许 flex 子元素收缩 */
 }
 
 .menu-wrapper {
@@ -1123,35 +1130,75 @@ onBeforeUnmount(() => {
 
 .new-menu-item {
   display: block;
-  width: 119px;
+  width: clamp(80px, 6.2vw, 119px);
   height: 42px;
   color: rgba(255, 255, 255, 0.95);
-  font-size: 16px;
+  font-size: clamp(13px, 0.83vw, 16px);
   line-height: 42px;
   text-align: center;
   cursor: pointer;
   background: url('/images/layout/menu.png') no-repeat center center;
   background-size: 100% 100%;
-  transition: all 0.3s;
-  position: static;
+  transition: color 0.3s, filter 0.3s, transform 0.3s, box-shadow 0.3s;
+  position: relative;
   padding: 0;
   margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
+/* 悬停高亮：轻柔的光晕效果，区别于选中态 */
+.new-menu-item::after {
+  content: '';
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  width: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #00d4ff, transparent);
+  transition: width 0.3s ease, left 0.3s ease;
+  border-radius: 1px;
+}
+
+.new-menu-item:hover {
+  color: rgba(0, 212, 255, 0.85);
+  filter: brightness(1.2);
+  transform: translateY(-1px);
+}
+
+.new-menu-item:hover::after {
+  width: 60%;
+  left: 20%;
+}
+
+/* 已选中态不显示底部光条 */
+.new-menu-item.active::after {
+  display: none;
+}
+
+/* 选中态：完整高亮背景 + 辉光 */
 .new-menu-item.active {
   background-image: url('/images/layout/menu-active.png');
   color: #00d4ff;
+  filter: drop-shadow(0 0 10px rgba(0, 212, 255, 0.6));
+}
+
+/* 选中态上悬停：保持选中样式，微调亮度 */
+.new-menu-item.active:hover {
+  filter: drop-shadow(0 0 12px rgba(0, 212, 255, 0.8)) brightness(1.1);
+  transform: none;
 }
 
 /* 右侧工具栏 */
 .top-opt-content {
   display: flex;
   align-items: center;
-  gap: 12px;
-  flex: 0 1 auto;
+  gap: clamp(6px, 0.625vw, 12px); /* 缩放适配：工具栏间距随视口缩放 */
+  flex: 0 0 auto; /* 不收缩，保持工具栏完整显示 */
   justify-content: flex-end;
   padding: 0;
-  margin-right: 20px;
+  margin-right: clamp(10px, 1.04vw, 20px); /* 缩放适配 */
 }
 
 .opt-item-div {
@@ -1399,14 +1446,18 @@ onBeforeUnmount(() => {
 
 /* 面包屑 */
 .menu-crumbs {
-  font-size: 16px;
+  /* 缩放适配：字号随视口缩放 */
+  font-size: clamp(13px, 0.83vw, 16px);
   font-weight: 400;
   color: rgb(255, 255, 255);
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 4px 12px;
-  width: 260px; /* 固定宽度，避免切换时影响右侧标签位置 */
+  /* 缩放适配：弹性宽度范围，替代固定 260px */
+  width: auto;
+  min-width: 180px;
+  max-width: 300px;
   flex-shrink: 0;
 }
 
@@ -1422,7 +1473,8 @@ onBeforeUnmount(() => {
 
 .sub-menu-name {
   color: rgb(255, 255, 255);
-  font-size: 16px;
+  /* 缩放适配：字号随视口缩放 */
+  font-size: clamp(13px, 0.83vw, 16px);
   font-weight: 400;
 }
 

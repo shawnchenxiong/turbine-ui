@@ -217,7 +217,8 @@ onBeforeUnmount(() => {
 }
 
 .left-panel {
-  width: 240px;
+  /* 缩放适配：从固定 240px 改为弹性宽度 */
+  width: clamp(180px, 12.5vw, 260px);
   height: 100%;
   flex-shrink: 0;
   position: relative;
@@ -577,7 +578,7 @@ onBeforeUnmount(() => {
 // 响应式适配
 @media (max-width: 1200px) {
   .left-panel {
-    width: 200px;
+    width: clamp(160px, 13vw, 200px); /* 缩放适配：中等屏幕也使用弹性宽度 */
   }
 }
 

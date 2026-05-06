@@ -124,21 +124,23 @@ const bottomPanelCollapsed = ref(false)
 .pv-dashboard {
   position: relative;
   display: grid;
-  grid-template-columns: 360px 1fr 360px;
+  /* 缩放适配：侧边栏从固定 360px 改为弹性宽度 */
+  --side-panel-width: clamp(260px, 18.75vw, 380px);
+  grid-template-columns: var(--side-panel-width) 1fr var(--side-panel-width);
   grid-template-rows: 1fr 1fr 1fr;
   grid-template-areas:
     "left center right"
     "left center right"
     "left bottom right";
-  gap: 16px;
-  padding: 16px;
+  gap: clamp(8px, 0.83vw, 16px); /* 缩放适配 */
+  padding: clamp(8px, 0.83vw, 16px); /* 缩放适配 */
   height: 100%;
   background: linear-gradient(135deg, #0a1628 0%, #1a2f4a 100%);
   overflow: hidden;
 
   /* 左侧面板折叠状态 */
   &.left-collapsed {
-    grid-template-columns: 0px 1fr 360px;
+    grid-template-columns: 0px 1fr var(--side-panel-width);
     grid-template-areas:
       "center center right"
       "center center right"
@@ -147,7 +149,7 @@ const bottomPanelCollapsed = ref(false)
 
   /* 右侧面板折叠状态 */
   &.right-collapsed {
-    grid-template-columns: 360px 1fr 0px;
+    grid-template-columns: var(--side-panel-width) 1fr 0px;
     grid-template-areas:
       "left center center"
       "left center center"
@@ -173,7 +175,7 @@ const bottomPanelCollapsed = ref(false)
 
   /* 左侧和底部折叠 */
   &.left-collapsed.bottom-collapsed {
-    grid-template-columns: 0px 1fr 360px;
+    grid-template-columns: 0px 1fr var(--side-panel-width);
     grid-template-rows: 1fr 1fr;
     grid-template-areas:
       "center center right"
@@ -182,7 +184,7 @@ const bottomPanelCollapsed = ref(false)
 
   /* 右侧和底部折叠 */
   &.right-collapsed.bottom-collapsed {
-    grid-template-columns: 360px 1fr 0px;
+    grid-template-columns: var(--side-panel-width) 1fr 0px;
     grid-template-rows: 1fr 1fr;
     grid-template-areas:
       "left center center"
@@ -259,10 +261,10 @@ const bottomPanelCollapsed = ref(false)
   }
 }
 
-/* 左侧折叠按钮 */
+/* 左侧折叠按钮 - 缩放适配：用 CSS 变量定位 */
 .left-collapse-btn {
   top: 50%;
-  left: calc(360px - 9px);
+  left: calc(var(--side-panel-width) - 9px);
   transform: translateY(-50%);
   background-image: url('/images/left.png');
 }
@@ -274,10 +276,10 @@ const bottomPanelCollapsed = ref(false)
   background-image: url('/images/right.png');
 }
 
-/* 右侧折叠按钮 */
+/* 右侧折叠按钮 - 缩放适配：用 CSS 变量定位 */
 .right-collapse-btn {
   top: 50%;
-  right: calc(360px - 9px);
+  right: calc(var(--side-panel-width) - 9px);
   transform: translateY(-50%);
   background-image: url('/images/right.png');
 }

@@ -49,7 +49,8 @@ import InOutTrendChart from './components/InOutTrendChart.vue'
 }
 
 .panel {
-  width: 420px;
+  /* 缩放适配：从固定 420px 改为弹性宽度 */
+  width: clamp(300px, 21.875vw, 420px);
   padding: 10px 10px;
   box-sizing: border-box;
   height: 100%;
@@ -114,7 +115,7 @@ import InOutTrendChart from './components/InOutTrendChart.vue'
 }
 
 .center-bottom {
-  height: 260px;
+  height: clamp(200px, 24vh, 280px); /* 缩放适配：弹性高度 */
   flex-shrink: 0;
 }
 

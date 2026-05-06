@@ -757,9 +757,16 @@ onUnmounted(() => {
   min-height: 0;
 }
 
-/* ========== 行高度 ========== */
-.top-row { .el-col { height: 220px; } }
-.bottom-row { flex: 1; .el-col { height: 320px; } }
+/* ========== 行高度（缩放适配：改为 min-height + flex） ========== */
+.top-row {
+  flex-shrink: 0;
+  .el-col { min-height: 200px; height: clamp(200px, 22vh, 280px); } /* 缩放适配：弹性高度范围 */
+}
+.bottom-row {
+  flex: 1;
+  min-height: 0; /* 允许 flex 子元素正确收缩 */
+  .el-col { min-height: 260px; height: 100%; } /* 缩放适配：随父容器弹性伸缩 */
+}
 
 /* ========== 统计面板 ========== */
 .stat-panel {
@@ -775,18 +782,18 @@ onUnmounted(() => {
 
   .stat-numbers {
     display: flex;
-    gap: 20px;
+    gap: clamp(10px, 1vw, 20px); /* 缩放适配 */
     margin-bottom: 6px;
 
     .stat-item {
       text-align: center;
-      .stat-val { font-size: 22px; font-weight: 700; color: rgba(255,255,255,0.9); display: block; }
+      .stat-val { font-size: clamp(16px, 1.15vw, 22px); font-weight: 700; color: rgba(255,255,255,0.9); display: block; } /* 缩放适配 */
       .stat-val.highlight { color: #FFD700; }
-      .stat-desc { font-size: 10px; color: rgba(255,255,255,0.5); }
+      .stat-desc { font-size: clamp(9px, 0.52vw, 10px); color: rgba(255,255,255,0.5); } /* 缩放适配 */
     }
   }
 
-  .donut-chart { width: 110px; height: 110px; }
+  .donut-chart { width: clamp(80px, 5.7vw, 110px); height: clamp(80px, 5.7vw, 110px); } /* 缩放适配 */
 
   .stat-legend {
     display: flex;
@@ -820,7 +827,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 14px;
 
-  .device-donut { width: 120px; height: 120px; flex-shrink: 0; }
+  .device-donut { width: clamp(90px, 6.25vw, 120px); height: clamp(90px, 6.25vw, 120px); flex-shrink: 0; } /* 缩放适配 */
 
   .device-legend {
     display: flex;
