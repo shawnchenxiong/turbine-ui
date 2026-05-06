@@ -90,6 +90,7 @@ CustomStaticStyleView.prototype.init = function () {
 CustomStaticStyleView.prototype.genCellWithProp = function (prop) {
     const ss = this.editorUi.getSelectionState();
     const graph = this.editorUi.editor.graph;
+    var _childCount = this.container.children.length;
 
     if (prop.type === 'image') {
         let setImgRow = this.createLabelCellRowPicture(prop.name, prop.config, mxUtils.bind(this, function () {
@@ -111,7 +112,8 @@ CustomStaticStyleView.prototype.genCellWithProp = function (prop) {
     } else if (prop.type === 'select') {
         let setSelectCellRow = this.createLabelCellRowSelect(prop.name, prop.config, mxUtils.bind(this, function () {
             let cellStyle = mxUtils.getCellStyleWithStr(graph.getModel().getStyle(ss.cells[0]));
-            return mxUtils.getValue(cellStyle, prop.key, null);
+            var curVal = mxUtils.getValue(cellStyle, prop.key, prop.defVal || null);
+            return curVal;
         }), mxUtils.bind(this, function (value) {
             if (graph.isEditing()) {
                 graph.stopEditing(true);
@@ -119,7 +121,16 @@ CustomStaticStyleView.prototype.genCellWithProp = function (prop) {
             graph.getModel().beginUpdate();
             try {
                 graph.setCellStyles(prop.key, value.key, ss.cells);
+                if (prop.onValueSet) {
+                    prop.onValueSet(value, ss.cells, graph);
+                }
                 this.editorUi.fireEvent(new mxEventObject('styleChanged', 'keys', [prop.key], 'values', [value.key], 'cells', ss.cells));
+                if (this._dependentRows && this._dependentRows[prop.key]) {
+                    for (var _di = 0; _di < this._dependentRows[prop.key].length; _di++) {
+                        var _dep = this._dependentRows[prop.key][_di];
+                        _dep.row.style.display = (value.key === _dep.value) ? '' : 'none';
+                    }
+                }
             } finally {
                 graph.getModel().endUpdate();
             }
@@ -219,6 +230,17 @@ CustomStaticStyleView.prototype.genCellWithProp = function (prop) {
         this.container.appendChild(row.root);
     }
 
+    if (prop.dependsOn) {
+        var _depStyle = graph.getCellStyle(ss.cells[0]);
+        var _depVal = mxUtils.getValue(_depStyle, prop.dependsOn, '');
+        if (!this._dependentRows) this._dependentRows = {};
+        if (!this._dependentRows[prop.dependsOn]) this._dependentRows[prop.dependsOn] = [];
+        for (var _di = _childCount; _di < this.container.children.length; _di++) {
+            var _el = this.container.children[_di];
+            _el.style.display = (_depVal === prop.dependsValue) ? '' : 'none';
+            this._dependentRows[prop.dependsOn].push({row: _el, value: prop.dependsValue});
+        }
+    }
 }
 
 CustomStaticStyleView.prototype.createLabelCellRowImportDevice = function (label, config, getter, setter) {

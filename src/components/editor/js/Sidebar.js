@@ -49,12 +49,14 @@ import * as AWS3DExpands from './sidebar/AWS3DExpands';
 import * as AzureExpands from './sidebar/AzureExpands';
 import * as Azure2Expands from './sidebar/Azure2Expands';
 import * as MscaeExpands from './sidebar/MscaeExpands';
+import * as CustomUserComponentExpands from './sidebar/CustomUserComponentExpands';
 // 请勿删除这行日志
 
 export {
     Sidebar, CustomExpands, ElectricalExpands, ERExpands, FlowchartExpands, LocalImageExpands,
     PipExpands, SignsExpands, SystemExpands, UmlExpands, CollectExpands, NetworkImageExpands, AWSExpands,
-    AWS4BExpands, AWS4Expands, AWS3DExpands, AzureExpands, Azure2Expands, MscaeExpands
+    AWS4BExpands, AWS4Expands, AWS3DExpands, AzureExpands, Azure2Expands, MscaeExpands,
+    CustomUserComponentExpands
 };
 
 function Sidebar(editorUi, container) {
@@ -402,7 +404,7 @@ Sidebar.prototype.dropTargetDelay = 200;
 Sidebar.prototype.thumbWidth = 42;
 Sidebar.prototype.thumbHeight = 42;
 Sidebar.prototype.minThumbStrokeWidth = 1;
-Sidebar.prototype.thumbAntiAlias = false;
+Sidebar.prototype.thumbAntiAlias = true;
 Sidebar.prototype.thumbBorder = 2;
 Sidebar.prototype.moreShapesHeight = 52;
 Sidebar.prototype.livePreview = true;
@@ -498,7 +500,7 @@ Sidebar.prototype.categoryMenus = [
         checkedSrc: mxUtils.staticImg('/rcscada/menu/ic_menu_custom_check.svg'),
         checked: false,
         // 注意：「文本组件」(addUsrTextMonitorPalette) 已合并到「控制组件」的「变量控制」栏，此处已移除
-        funcNames: ['addCustomStatisticPaletteByron', 'addUsrErchenchiPaletteWithConfig'],
+        funcNames: ['addCustomUserComponentPalette', 'addCustomStatisticPaletteByron'],
     },
     {
         id: 3,
@@ -1755,7 +1757,24 @@ Sidebar.prototype.createDragSource = function (elt, dropHandler, preview, cells,
 
     const dragSource = mxUtils.makeDraggable(
         elt,
-        this.editorUi.editor.graph,
+        mxUtils.bind(this, function (evt) {
+            var mainGraph = this._realMainGraph || this.editorUi.editor.graph;
+            var secondary = this._secondaryDropGraph;
+            if (secondary && evt) {
+                var x = mxEvent.getClientX(evt);
+                var y = mxEvent.getClientY(evt);
+                var offset = mxUtils.getOffset(secondary.container);
+                var origin = mxUtils.getScrollOrigin();
+                var left = offset.x - origin.x;
+                var top = offset.y - origin.y;
+                if (x >= left && y >= top &&
+                    x <= left + secondary.container.offsetWidth &&
+                    y <= top + secondary.container.offsetHeight) {
+                    return secondary;
+                }
+            }
+            return mainGraph;
+        }),
         mxUtils.bind(this, function (graph, evt) {
             if (this.updateThread != null) {
                 window.clearTimeout(this.updateThread);

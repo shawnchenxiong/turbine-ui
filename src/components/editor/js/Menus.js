@@ -1524,6 +1524,7 @@ Menus.prototype.addPopupMenuArrangeItems = function (menu, cell, evt) {
             var childCount = graph.model.getChildCount(parent);
             for (var ci = 0; ci < childCount; ci++) {
                 if (graph.model.getChildAt(parent, ci) === selCell) {
+                    // Display as 1-based: highest index = top layer
                     var layerNum = childCount - ci;
                     menu.addItem('当前层级: ' + layerNum + ' / ' + childCount, null, null, null, null, false);
                     break;
@@ -1547,6 +1548,15 @@ Menus.prototype.addPopupMenuArrangeItems = function (menu, cell, evt) {
 
     if (graph.getSelectionCount() > 1) {
         this.addMenuItems(menu, ['-', 'group'], null, evt);
+        // Check if at least 2 vertices are selected (for saveAsCombinedComponent)
+        var selCells = graph.getSelectionCells();
+        var vertexCount = 0;
+        for (var vi = 0; vi < selCells.length; vi++) {
+            if (graph.getModel().isVertex(selCells[vi])) vertexCount++;
+        }
+        if (vertexCount >= 2) {
+            this.addMenuItem(menu, 'saveAsCombinedComponent', null, evt, null, '保存为组合组件');
+        }
     } else if (graph.getSelectionCount() == 1 && !graph.getModel().isEdge(cell) && !graph.isSwimlane(cell) && graph.getModel().getChildCount(cell) > 0) {
         this.addMenuItems(menu, ['-', 'ungroup'], null, evt);
     }

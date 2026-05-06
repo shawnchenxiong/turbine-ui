@@ -167,9 +167,9 @@ VirtualVariablePanel.prototype.loadDeviceDropDown = function () {
                 console.log('option', option);
                 this.selectValue = option;
             }));
-            // 获取根元素并设置宽度
             const rootElement = deviceNameSelect.root;
             rootElement.style.width = '300px';
+            rootElement.style.marginBottom = '0px';
             this.deviceDropDown.appendChild(deviceNameSelect.root);
         }
     });
@@ -213,7 +213,7 @@ VirtualVariablePanel.prototype.init = function () {
     div.style.cssText = `width: ${this.config.width}px;height:${contentHeight}px;display:flex;flex-direction:row;`;
     div.innerHTML = `<div style="height: ${contentHeight}px; flex: 1; margin-right: 10px;">
   <div class="rcui-panel" style="padding: 10px; box-sizing: border-box; background: #FFFFFF; height: 100%; overflow: hidden;">
-    <div class="panel-one" style="display: flex; flex-direction: row;">
+    <div class="panel-one" style="display: flex; flex-direction: row; align-items: center;">
       <div class="device-drop-down"></div>
       <div style="display: flex; flex-direction: row; width: 300px; margin-left: 2%;">
           <div class="rcui-transfer-search" style="width: 100%;">
@@ -232,7 +232,7 @@ VirtualVariablePanel.prototype.init = function () {
             </span>
           </div>
         </div>
-        <div class="rcui-btn rcui-btn-sm queryBtn" style="margin-right: 20px; margin-left: 1%; margin-top: 5px; width: 50px;">查询</div>
+        <div class="rcui-btn rcui-btn-sm queryBtn" style="margin-right: 20px; margin-left: 1%; width: 50px;">查询</div>
 <!--        <div class="rcui-btn rcui-btn-danger rcui-btn-sm resetBtn" style="margin-right: 30px; margin-left: 1%; margin-top: 5px; width: 50px;">重置</div>-->
     </div>  
     <div class="variableTable" style="overflow-y: auto; height: 100%;">

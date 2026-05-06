@@ -265,11 +265,12 @@ mxRc_basicBoxplot.prototype.renderChart = function (divId, data) {
             let timeId = null;
             return function(){
                 const context = this;
-                const event = d3.event;
+                const args = arguments;
+                const savedEvent = d3.event;
                 timeId && clearTimeout(timeId)
                 timeId = setTimeout(function(){
-                    d3.event = event;
-                    fn.apply(context, arguments);
+                    // D3 v5 event 通过闭包传递，不再直接赋值 d3.event
+                    fn.apply(context, [savedEvent].concat(Array.prototype.slice.call(args, 1)));
                 }, time);
             }
         }

@@ -14,10 +14,6 @@ export const mxBasePath = '/static';
  *
  * 若 VITE_API_BASE_URL 未配置（生产环境独立部署），则回退到
  * VITE_APP_API_URL（绝对地址）。
- *
- * 注意：不能直接用 VITE_APP_API_URL 作为 baseURL，因为开发时
- * 主应用走代理（/jeecg-boot）登录，而绝对地址可能指向不同的后端
- * 实例（如内网穿透地址），两者 JWT 密钥不同，会导致 token 校验失败。
  */
 export const mxRemoteServerRoot =
     import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_APP_API_URL;

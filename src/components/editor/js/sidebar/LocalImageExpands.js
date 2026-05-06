@@ -18,7 +18,7 @@ import {Sidebar} from "../Sidebar";
           type = 'valve';
       }
       
-      let s = `shape=mxgraph.rc.singleImage;igDprop=commonStrokeColor;rcSprop=commonOpacity;rcDprop=stateImageValues;stateImage=;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;title=${title}${i};imgUrl=${imgUrl};opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+      let s = `shape=mxgraph.rc.singleImage;igDprop=commonStrokeColor;rcSprop=imageScaleMode,imageSliceH,imageSliceV,commonOpacity;rcDprop=stateImageValues;stateImage=;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;title=${title}${i};imgUrl=${imgUrl};opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
       
       let label = '';
       if (withConfig) {

@@ -103,7 +103,7 @@ export default {
     // 连接WebSocket
      connectWebSocket() {
        // 获取租户ID
-       this.tenantId = localStorage.getItem('TENANT_ID') || localStorage.getItem('tenantId') || localStorage.getItem('tenant_id');
+       this.tenantId = localStorage.getItem('TENANT_ID');
        if (!this.tenantId) {
          console.error('未找到租户ID');
          return;

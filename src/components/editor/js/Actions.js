@@ -22,6 +22,7 @@ import { ChangePageSetup } from './EditorUi';
 import usrUtils from './utils/usrUtils';
 import api from './utils/api';
 import ControlPanelSaveDialog from './dialogs/ControlPanelSaveDialog';
+import CustomComponentDialog from './dialogs/CustomComponentDialog';
 
 // Don't export FilenameDialog anymore or keep it if used elsewhere.
 // It is imported from Editor, so we don't export it here anyway.
@@ -179,6 +180,166 @@ Actions.prototype.init = function () {
         'sprite-cut',
         Editor.ctrlKey + '+X'
     );
+    this.addAction('saveAsCustomComponent', function () {
+        if (graph.isSelectionEmpty()) return;
+
+        var cell = graph.getSelectionCell();
+        var ui = this;
+
+        var dlg = new CustomComponentDialog(ui, function (name, category) {
+            var rawCells = [cell];
+            var topmostCells = graph.model.getTopmostCells(rawCells);
+            var clones = graph.cloneCells(topmostCells);
+
+            var tempModel = new mxGraphModel();
+            var parent = tempModel.getChildAt(tempModel.getRoot(), 0);
+            for (var i = 0; i < clones.length; i++) {
+                tempModel.add(parent, clones[i]);
+            }
+
+            var xml = mxUtils.getXml(new mxCodec().encode(tempModel));
+
+            var params = {
+                name: name,
+                content: xml,
+                type: 'customComponent',
+                scadaId: ''
+            };
+
+            api.saveControlPanelRemote(params).then(function (res) {
+                if (res && res.code === 200) {
+                    ui.sidebar.customComponentList = null;
+                    if (ui.sidebar._ccRefresh) {
+                        ui.sidebar._ccRefresh();
+                    }
+                } else {
+                    alert('保存失败: ' + (res && res.message || '未知错误'));
+                }
+            }).catch(function (e) {
+                alert('保存失败');
+            });
+        });
+        ui.showDialog(dlg.container, 340, 140, true, true);
+    });
+
+    this.addAction('saveAsCombinedComponent', function () {
+        if (graph.getSelectionCount() < 2) return;
+
+        var cells = graph.getSelectionCells();
+        // 仅保留顶点（vertex）类型的组件，排除边（edge）
+        var vertexCells = [];
+        for (var i = 0; i < cells.length; i++) {
+            if (graph.getModel().isVertex(cells[i])) {
+                vertexCells.push(cells[i]);
+            }
+        }
+        if (vertexCells.length < 2) return;
+
+        // 使用 ControlPanelSaveDialog 替代 FilenameDialog，支持存储位置选择
+        var dlg = new ControlPanelSaveDialog(ui, '', '保存组合组件', function (name, storageType) {
+            if (!name || !name.trim()) return;
+            name = name.trim();
+
+            // 根据存储位置确定 scadaId
+            var scadaId = '';
+            if (storageType === 'project') {
+                // 从 URL 参数中获取当前项目的 scadaId
+                var getParam = function (pname) {
+                    var reg = new RegExp('(^|&|\\\\?)' + pname + '=([^&]*)(&|$)');
+                    var r = window.location.search.substr(1).match(reg);
+                    if (r != null) return unescape(r[2]);
+                    var hash = window.location.hash;
+                    var qIdx = hash.indexOf('?');
+                    if (qIdx > -1) {
+                        r = hash.substring(qIdx + 1).match(reg);
+                        if (r != null) return unescape(r[2]);
+                    }
+                    return null;
+                };
+                scadaId = getParam('scadaId') || getParam('id') || getParam('deviceId') || '';
+                if (!scadaId) {
+                    alert('无法获取项目 ID，将保存为全局共享。');
+                }
+            }
+
+            // 获取最上层组件，避免父子重复
+            var topmost = graph.getModel().getTopmostCells(vertexCells);
+
+            // 克隆组件
+            var clones = graph.cloneCells(topmost);
+
+            // 计算所有克隆组件的边界框
+            var minX = Infinity, minY = Infinity;
+            for (var ci = 0; ci < clones.length; ci++) {
+                var geo = clones[ci].geometry;
+                if (geo) {
+                    if (geo.x < minX) minX = geo.x;
+                    if (geo.y < minY) minY = geo.y;
+                }
+            }
+
+            // 归一化位置到 (0,0) 原点
+            for (var ni = 0; ni < clones.length; ni++) {
+                var g = clones[ni].geometry;
+                if (g) {
+                    g.x -= minX;
+                    g.y -= minY;
+                }
+            }
+
+            // 构建临时模型，手动创建分组容器
+            var tempModel = new mxGraphModel();
+            var layer = tempModel.getChildAt(tempModel.getRoot(), 0);
+
+            // 计算分组容器的总尺寸
+            var maxRX = 0, maxBY = 0;
+            for (var bi = 0; bi < clones.length; bi++) {
+                var bg = clones[bi].geometry;
+                if (bg) {
+                    var r = bg.x + bg.width;
+                    var b = bg.y + bg.height;
+                    if (r > maxRX) maxRX = r;
+                    if (b > maxBY) maxBY = b;
+                }
+            }
+
+            // 创建透明分组容器
+            var groupCell = new mxCell('', new mxGeometry(0, 0, maxRX, maxBY), 'group;fillColor=none;strokeColor=none;');
+            groupCell.vertex = true;
+            tempModel.add(layer, groupCell);
+
+            // 将克隆组件添加到分组容器中
+            for (var ai = 0; ai < clones.length; ai++) {
+                tempModel.add(groupCell, clones[ai]);
+            }
+
+            var xml = mxUtils.getXml(new mxCodec().encode(tempModel));
+            xml = xml.replace('<mxGraphModel>', '<mxGraphModel type="customComponent" composite="true">');
+
+            var params = {
+                name: name,
+                content: xml,
+                scadaId: scadaId
+            };
+
+            api.saveControlPanelRemote(params).then(function (res) {
+                if (res && (res.code === 200 || res.code === 0 || res.success)) {
+                    ui.editor.setStatus('组合组件已保存' + (storageType === 'project' ? '（本项目）' : '（全局共享）'));
+                    ui.sidebar.customComponentList = null;
+                    if (ui.sidebar._ccRefresh) {
+                        ui.sidebar._ccRefresh();
+                    }
+                } else {
+                    alert('保存失败: ' + ((res && res.message) || (res && res.msg) || '未知错误'));
+                }
+            }).catch(function (e) {
+                alert('保存失败: ' + (e.message || '网络错误'));
+            });
+        }, false);
+
+        ui.showDialog(dlg.container, 375, 160, true, true);
+    });
+
     this.addAction('saveAsControlPanel', function () {
         if (graph.isSelectionEmpty()) return;
 
@@ -293,6 +454,12 @@ Actions.prototype.init = function () {
                     // 只删除当前保存的控制面板背景组件本身，不连带删除边/连线
                     graph.removeCells([cell], false);
                     ui.editor.setStatus(id ? '控制面板已更新 (后端)' : '控制面板已保存 (后端)');
+                    // 通知其他 Tab（预览页）清除该面板的内存缓存
+                    if (id && typeof BroadcastChannel !== 'undefined') {
+                        var bc = new BroadcastChannel('rc-scada-panel-updates');
+                        bc.postMessage({ type: 'panel-updated', panelId: id });
+                        bc.close();
+                    }
                     deleteOldPanel().then(function () {
                         refreshSidebar();
                     });

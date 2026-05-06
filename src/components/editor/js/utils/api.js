@@ -8,8 +8,8 @@ import request from './request';
 const api = {};
 
 // 获取 token 和 tenant-id
-const token = localStorage.getItem('token') || localStorage.getItem('Access-Token');
-const tenantId = localStorage.getItem('TENANT_ID') || localStorage.getItem('tenantId') || localStorage.getItem('tenant_id');
+const token = localStorage.getItem('Access-Token');
+const tenantId = localStorage.getItem('TENANT_ID');
 
 // 设置 headers
 const headers = {
@@ -151,11 +151,9 @@ api.uploadContent = function (deviceId, file) {
 api.downloadFile = function (path, progressCallBack) {
     // 确保下载路径是规范化的
     const normalizedPath = api.normalizePath(path);
-    // 文件下载直接使用后端绝对地址，避免走 Vite 代理导致 404
-    const absoluteUrl = (import.meta.env.VITE_APP_API_URL || '') + normalizedPath;
     return request({
         'method': 'get',
-        'url': absoluteUrl,
+        'url': normalizedPath,
         'responseType': 'text',
         onDownloadProgress: function (progressEvent) {
             if (progressCallBack) {
@@ -380,6 +378,31 @@ api.findMonitorByRegex = function (params) {
 api.getWarnList = function (params) {
     return request({
         url: '/warn/list',
+        method: 'get',
+        params: params,
+    });
+};
+
+api.editWarn = function (data) {
+    return request({
+        url: '/warn/edit',
+        method: 'put',
+        data: data,
+    });
+};
+
+api.addWarn = function (data) {
+    return request({
+        url: '/warn/add',
+        method: 'post',
+        data: data,
+    });
+};
+
+// SCADA 组件操作权限
+api.getPanelComponentsApi = function (params) {
+    return request({
+        url: '/rcscada/rcCell/getPanelComponents',
         method: 'get',
         params: params,
     });

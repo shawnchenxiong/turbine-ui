@@ -190,15 +190,23 @@ DataDetailPanelDialog.prototype.show = function () {
         styleEl.id = 'ddp-keyframes';
         styleEl.textContent = [
             '@keyframes ddpFadeIn{from{opacity:0;transform:translateY(-12px)}to{opacity:1;transform:translateY(0)}}',
-            '.ddp-alarm-row{display:flex;align-items:center;padding:12px 20px;border-bottom:1px solid #132040;}',
+            '.ddp-alarm-row{display:flex;align-items:center;padding:10px 20px;border-bottom:1px solid #132040;}',
             '.ddp-alarm-row:last-child{border-bottom:none;}',
             '.ddp-alarm-label{flex:1;color:#c8d8f0;font-size:14px;}',
-            '.ddp-alarm-input{width:90px;background:#0a2050;border:1px solid #2563b0;border-radius:3px;',
-            '  color:#00ccff;font-size:14px;text-align:right;padding:4px 8px;outline:none;',
-            '  transition:border-color 0.2s;}',
-            '.ddp-alarm-input:focus{border-color:#409eff;}',
-            '.ddp-alarm-input[readonly]{color:#72a0d0;border-color:#1a3060;background:#071530;cursor:default;}',
-            '.ddp-alarm-unit{color:#7090b0;font-size:13px;margin-left:6px;width:24px;}'
+            '.ddp-alarm-input{height:32px;line-height:32px;width:100px;background:#0a2050;border:1px solid #2563b0;border-radius:2px;',
+            '  color:#00ccff;font-size:13px;text-align:right;padding:0 10px;outline:none;',
+            '  transition:border-color 0.2s;box-sizing:border-box;}',
+            '.ddp-alarm-input:focus{border-color:#00aaff;box-shadow:0 0 0 3px rgba(0,170,255,0.1);}',
+            '.ddp-alarm-input[readonly]{color:#72a0d0;border-color:#1a3060;background:#071530;cursor:default;box-shadow:none;}',
+            '.ddp-alarm-unit{color:#7090b0;font-size:13px;margin-left:6px;width:24px;}',
+            '.ddp-confirm-overlay{position:absolute;top:0;left:0;width:100%;height:100%;background:rgba(0,0,10,0.7);display:flex;align-items:center;justify-content:center;z-index:10;}',
+            '.ddp-confirm-box{background:#1a2a50;border:1px solid #2a5ab0;border-radius:4px;padding:20px;max-width:260px;text-align:center;}',
+            '.ddp-confirm-msg{color:#c8d8f0;font-size:14px;margin-bottom:18px;line-height:1.5;}',
+            '.ddp-confirm-btns{display:flex;gap:12px;justify-content:center;}',
+            '.ddp-confirm-btns button{padding:6px 20px;border-radius:2px;cursor:pointer;font-size:13px;border:1px solid;}',
+            '.ddp-confirm-cancel{background:transparent;color:#999;border-color:#555!important;}',
+            '.ddp-confirm-ok{background:#1890ff;color:#fff;border-color:#1890ff!important;}',
+            '.ddp-toast{position:absolute;bottom:40px;left:50%;transform:translateX(-50%);padding:8px 16px;border-radius:3px;font-size:13px;z-index:20;white-space:nowrap;}'
         ].join('');
         document.head.appendChild(styleEl);
     }
@@ -237,7 +245,7 @@ DataDetailPanelDialog.prototype.show = function () {
     // ⑧ 仪表 + 实际值区域
     var valueSection = document.createElement('div');
     valueSection.style.cssText = [
-        'display:flex;align-items:center;padding:18px 20px;',
+        'display:flex;align-items:flex-end;padding:18px 20px;',
         'border-bottom:1px solid #132040;'
     ].join('');
 
@@ -271,8 +279,7 @@ DataDetailPanelDialog.prototype.show = function () {
 
     // 实际值信息
     var valueInfo = document.createElement('div');
-    valueInfo.style.display = 'flex';
-    valueInfo.style.flexDirection = 'column';
+    valueInfo.style.cssText = 'display:flex;flex-direction:column;justify-content:flex-end;height:60px;flex:1;';
 
     var valueLabel = document.createElement('span');
     valueLabel.textContent = '实际值';
@@ -321,14 +328,63 @@ DataDetailPanelDialog.prototype.show = function () {
 
     // ⑩ 报警参数行构造函数
     // ① 报警配置列表（名称、属性键、是否可写）
+    var enableCommand = mxUtils.getValue(style, 'ddpEnableCommand', '0') == '1';
     var alarmRows = [
-        { label: '高高报警', virvarId: cfg.hhVirvarId, writable: cfg.hhWritable },
-        { label: '高报警',   virvarId: cfg.hVirvarId,  writable: cfg.hWritable  },
-        { label: '低报警',   virvarId: cfg.lVirvarId,  writable: cfg.lWritable  },
-        { label: '低低报警', virvarId: cfg.llVirvarId, writable: cfg.llWritable },
+        { label: '高高报警', virvarId: cfg.hhVirvarId, writable: enableCommand || cfg.hhWritable },
+        { label: '高报警',   virvarId: cfg.hVirvarId,  writable: enableCommand || cfg.hWritable  },
+        { label: '低报警',   virvarId: cfg.lVirvarId,  writable: enableCommand || cfg.lWritable  },
+        { label: '低低报警', virvarId: cfg.llVirvarId, writable: enableCommand || cfg.llWritable },
     ];
 
+    // 确认弹窗：返回 Promise，resolve(true) 为确认，resolve(false) 为取消
+    var showConfirm = function (message) {
+        return new Promise(function (resolve) {
+            var overlay = document.createElement('div');
+            overlay.className = 'ddp-confirm-overlay';
+            var box = document.createElement('div');
+            box.className = 'ddp-confirm-box';
+            var msg = document.createElement('div');
+            msg.className = 'ddp-confirm-msg';
+            msg.textContent = message;
+            var btns = document.createElement('div');
+            btns.className = 'ddp-confirm-btns';
+            var cancelBtn = document.createElement('button');
+            cancelBtn.className = 'ddp-confirm-cancel';
+            cancelBtn.textContent = '取消';
+            var okBtn = document.createElement('button');
+            okBtn.className = 'ddp-confirm-ok';
+            okBtn.textContent = '确定下发';
+            cancelBtn.onclick = function () { overlay.remove(); resolve(false); };
+            okBtn.onclick = function () { overlay.remove(); resolve(true); };
+            btns.appendChild(cancelBtn);
+            btns.appendChild(okBtn);
+            box.appendChild(msg);
+            box.appendChild(btns);
+            overlay.appendChild(box);
+            panel.appendChild(overlay);
+            okBtn.focus();
+        });
+    };
+
+    // Toast 提示
+    var showToast = function (message, type) {
+        var toast = document.createElement('div');
+        toast.className = 'ddp-toast';
+        toast.textContent = message;
+        if (type === 'success') {
+            toast.style.background = '#52c41a';
+            toast.style.color = '#fff';
+        } else {
+            toast.style.background = '#ff4d4f';
+            toast.style.color = '#fff';
+        }
+        panel.appendChild(toast);
+        setTimeout(function () { toast.remove(); }, 2000);
+    };
+
     var paramSection = document.createElement('div');
+    // 存储 GET /warn/list 返回的告警记录，用于 PUT /warn/edit 回写
+    var warnRecordMap = {};  // level -> full record object
 
     alarmRows.forEach(function (row) {
         var rowDiv = document.createElement('div');
@@ -344,7 +400,8 @@ DataDetailPanelDialog.prototype.show = function () {
         inp.type = 'text';
         inp.className = 'ddp-alarm-input';
         inp.value = self._getVirvarValue(row.virvarId);
-        if (!row.writable) {
+        // 严格布尔检查：只有 writable === true 时才可编辑
+        if (row.writable !== true) {
             inp.readOnly = true;
         }
 
@@ -353,19 +410,86 @@ DataDetailPanelDialog.prototype.show = function () {
         unitSpan.className = 'ddp-alarm-unit';
         unitSpan.textContent = unit;
 
-        // 可写时：Enter 键下发
-        if (row.writable && row.virvarId) {
+        // 可写时：Enter 键下发（需要确认）
+        if (row.writable === true) {
             inp.title = '修改后按 Enter 下发';
             inp.addEventListener('keydown', function (evt) {
                 if (evt.key === 'Enter' || evt.keyCode === 13) {
+                    evt.preventDefault();
                     var val = parseFloat(inp.value);
-                    if (!isNaN(val)) {
-                        var pointKey = self._getPointKey(row.virvarId);
-                        self._sendCommand(pointKey, val);
-                        // 简单的提交动画反馈
-                        inp.style.borderColor = '#52c41a';
-                        setTimeout(function () { inp.style.borderColor = ''; }, 800);
-                    }
+                    if (isNaN(val)) return;
+                    var unitText = unit ? ' ' + unit : '';
+                    showConfirm('确定下发 ' + row.label + ' 值为 ' + val + unitText + ' ？').then(function (confirmed) {
+                        if (confirmed) {
+                            if (enableCommand) {
+                                // 使用 PUT /warn/edit 或 POST /warn/add 接口下发
+                                var levelMap = { '高高报警': 3, '高报警': 2, '低报警': 1, '低低报警': 0 };
+                                var level = levelMap[row.label];
+                                var record = warnRecordMap[level];
+                                var onSuccess = function () {
+                                    inp.style.borderColor = '#52c41a';
+                                    setTimeout(function () { inp.style.borderColor = ''; }, 800);
+                                    showToast('下发成功：' + row.label + ' = ' + val + unitText, 'success');
+                                };
+                                var checkRes = function (res, action) {
+                                    console.log('[DataDetailPanel] ' + action + ' 返回:', res);
+                                    if (res && (res.code === 200 || res.code === 0 || res.success === true)) {
+                                        return true;
+                                    }
+                                    var msg = (res && res.message) || (res && res.msg) || '接口返回异常';
+                                    showToast('下发失败：' + msg, 'error');
+                                    return false;
+                                };
+                                if (record) {
+                                    record.numerical = String(val);
+                                    api.editWarn(record).then(function (res) {
+                                        if (checkRes(res, 'editWarn')) onSuccess();
+                                    }).catch(function (e) {
+                                        console.error('[DataDetailPanel] editWarn 失败:', e);
+                                        showToast('下发失败：' + (e.message || '接口异常'), 'error');
+                                    });
+                                } else {
+                                    // 没有对应记录，创建新告警规则
+                                    var newRecord = {
+                                        snSerial: targetSnSerial || self.app.GLOBAL_CONFIG?.device?.snSerial || '',
+                                        dataType: 'MX',
+                                        rule: 0,
+                                        deviceId: targetDeviceId ? parseInt(targetDeviceId) : parseInt(self.app.GLOBAL_CONFIG?.deviceId),
+                                        content: '0',
+                                        monitorId: parseInt(targetMonitorId),
+                                        address: String(level + 1),
+                                        ruleType: 1,
+                                        numerical: String(val),
+                                        duration: '1',
+                                        level: level,
+                                        categorize: '1'
+                                    };
+                                    api.addWarn(newRecord).then(function (res) {
+                                        if (!checkRes(res, 'addWarn')) return;
+                                        if (res && res.result && res.result.id) {
+                                            newRecord.id = res.result.id;
+                                        }
+                                        warnRecordMap[level] = newRecord;
+                                        onSuccess();
+                                    }).catch(function (e) {
+                                        console.error('[DataDetailPanel] addWarn 失败:', e);
+                                        showToast('下发失败：' + (e.message || '接口异常'), 'error');
+                                    });
+                                }
+                            } else {
+                                // 使用 MQTT 下发
+                                if (row.virvarId) {
+                                    var pointKey = self._getPointKey(row.virvarId);
+                                    self._sendCommand(pointKey, val);
+                                    inp.style.borderColor = '#52c41a';
+                                    setTimeout(function () { inp.style.borderColor = ''; }, 800);
+                                    showToast('下发成功：' + row.label + ' = ' + val + unitText, 'success');
+                                } else {
+                                    showToast('未配置变量，无法通过MQTT下发', 'error');
+                                }
+                            }
+                        }
+                    });
                 }
             });
         }
@@ -377,19 +501,24 @@ DataDetailPanelDialog.prototype.show = function () {
     });
 
     // 异步获取接口告警规则数据，并绑定到输入框
+    var targetMonitorId = cfg.virvarId;
+    var targetDeviceId = null;
+    var targetSnSerial = null;
+
     if (cfg.virvarId) {
         var alarmInputs = paramSection.querySelectorAll('.ddp-alarm-input');
-        
+
         // 尝试将 virvarId 转换为后端的点位 ID (monitorId)
-        var targetMonitorId = cfg.virvarId;
         var pointKey = self._getPointKey(cfg.virvarId);
         if (pointKey && self.app.getPointMetadata) {
             var metadata = self.app.getPointMetadata(pointKey);
-            if (metadata && metadata.pointId) {
-                targetMonitorId = metadata.pointId;
+            if (metadata) {
+                if (metadata.pointId) targetMonitorId = metadata.pointId;
+                if (metadata.sxDeviceId) targetDeviceId = metadata.sxDeviceId;
+                if (metadata.snSerial) targetSnSerial = metadata.snSerial;
             }
         }
-        
+
         // 添加分页参数，防止后端因为缺少分页参数而返回空数组 (data: [])
         api.getWarnList({ monitorId: targetMonitorId, pageNo: 1, pageSize: 1000, page: 1 }).then(function (res) {
             console.log('[DataDetailPanel] getWarnList 返回数据 (查询 monitorId=' + targetMonitorId + '):', res);
@@ -426,13 +555,15 @@ DataDetailPanelDialog.prototype.show = function () {
                 matchedRecords.forEach(function (rule) {
                     var level = rule.level;
                     var val = rule.numerical;
+                    // 存储完整告警记录，用于 PUT /warn/edit 回写
+                    warnRecordMap[level] = rule;
                     if (val !== undefined && val !== null) {
                         var inputIndex = -1;
                         if (level == 3 || String(level) === '3') inputIndex = 0; // 高高报警
                         else if (level == 2 || String(level) === '2') inputIndex = 1; // 高报警
                         else if (level == 1 || String(level) === '1') inputIndex = 2; // 低报警
                         else if (level == 0 || String(level) === '0') inputIndex = 3; // 低低报警
-                        
+
                         if (inputIndex !== -1 && alarmInputs[inputIndex]) {
                             // 强制使用接口返回的真实告警阈值，忽略本地可能绑定的其他变量
                             alarmInputs[inputIndex].value = val;

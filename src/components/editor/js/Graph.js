@@ -3831,7 +3831,7 @@ Graph.prototype.createViewState = function (node) {
         background: bg != null && bg.length > 0 ? bg : null,
         backgroundImage: bgImg,
         pageScale: !isNaN(ps) ? ps : mxGraph.prototype.pageScale,
-        pageFormat: !isNaN(pw) && !isNaN(ph) ? new mxRectangle(0, 0, pw, ph) : typeof mxSettings === 'undefined' || this.defaultPageFormat != null ? mxGraph.prototype.pageFormat : mxSettings.getPageFormat(),
+        pageFormat: !isNaN(pw) && !isNaN(ph) ? new mxRectangle(0, 0, pw, ph) : mxGraph.prototype.pageFormat,
         tooltips: node.getAttribute('tooltips') != '0',
         connect: node.getAttribute('connect') != '0',
         arrows: node.getAttribute('arrows') != '0',
@@ -3861,7 +3861,7 @@ Graph.prototype.saveViewState = function (vs, node, ignoreTransient, resolveRefe
 
     node.setAttribute('pageScale', vs != null && vs.pageScale != null ? vs.pageScale : mxGraph.prototype.pageScale);
 
-    var pf = vs != null ? vs.pageFormat : typeof mxSettings === 'undefined' || this.defaultPageFormat != null ? mxGraph.prototype.pageFormat : mxSettings.getPageFormat();
+    var pf = vs != null ? vs.pageFormat : mxGraph.prototype.pageFormat;
 
     if (pf != null) {
         node.setAttribute('pageWidth', pf.width);
@@ -3994,7 +3994,7 @@ Graph.prototype.setViewState = function (state, removeOldExtFonts) {
         this.gridEnabled = this.defaultGridEnabled;
         this.gridSize = mxGraph.prototype.gridSize;
         this.pageScale = mxGraph.prototype.pageScale;
-        this.pageFormat = typeof mxSettings === 'undefined' || this.defaultPageFormat != null ? mxGraph.prototype.pageFormat : mxSettings.getPageFormat();
+        this.pageFormat = mxGraph.prototype.pageFormat;
         this.pageVisible = this.defaultPageVisible;
         this.background = null;
         this.backgroundImage = null;

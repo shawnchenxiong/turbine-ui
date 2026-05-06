@@ -170,78 +170,6 @@ App.prototype.destroy = function () {
 };
 
 /**
- * 自定义确认弹窗（替代浏览器原生 confirm，风格与 SCADA 深色主题一致）
- * @param {string} message - 提示内容（支持 \n 换行）
- * @param {string} [title='操作确认'] - 弹窗标题
- * @returns {Promise<boolean>} 用户点击确认返回 true，取消返回 false
- */
-App.prototype.showConfirmDialog = function (message, title) {
-    return new Promise((resolve) => {
-        // 遮罩层
-        var overlay = document.createElement('div');
-        overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:99998;display:flex;align-items:center;justify-content:center;';
-
-        // 弹窗卡片
-        var dialog = document.createElement('div');
-        dialog.style.cssText = 'background:linear-gradient(135deg,#2a2a3e 0%,#1a1a2e 100%);border:1px solid rgba(79,172,254,0.3);border-radius:12px;padding:28px 32px;min-width:320px;max-width:440px;box-shadow:0 8px 32px rgba(0,0,0,0.4);display:flex;flex-direction:column;gap:20px;';
-
-        // 标题行
-        var header = document.createElement('div');
-        header.style.cssText = 'display:flex;align-items:center;gap:12px;';
-        var iconWrap = document.createElement('div');
-        iconWrap.style.cssText = 'width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#4facfe,#00f2fe);display:flex;align-items:center;justify-content:center;flex-shrink:0;';
-        iconWrap.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 22C6.477 22 2 17.523 2 12S6.477 2 12 2s10 4.477 10 10-4.477 10-10 10zm-1-7v2h2v-2h-2zm0-8v6h2V7h-2z" fill="#fff"/></svg>';
-        var titleText = document.createElement('div');
-        titleText.style.cssText = 'color:#e0e0e0;font-size:16px;font-weight:600;';
-        titleText.textContent = title || '操作确认';
-        header.appendChild(iconWrap);
-        header.appendChild(titleText);
-
-        // 内容区
-        var body = document.createElement('div');
-        body.style.cssText = 'color:rgba(255,255,255,0.85);font-size:14px;line-height:1.8;white-space:pre-wrap;word-break:break-all;padding-left:52px;';
-        body.textContent = message;
-
-        // 按钮行
-        var footer = document.createElement('div');
-        footer.style.cssText = 'display:flex;justify-content:flex-end;gap:12px;padding-left:52px;';
-
-        var btnCancel = document.createElement('button');
-        btnCancel.textContent = '取消';
-        btnCancel.style.cssText = 'background:transparent;border:1px solid rgba(255,255,255,0.2);color:rgba(255,255,255,0.7);padding:8px 24px;border-radius:8px;font-size:14px;cursor:pointer;transition:all 0.2s;';
-        btnCancel.onmouseover = function () { this.style.borderColor = 'rgba(255,255,255,0.4)'; this.style.color = '#fff'; };
-        btnCancel.onmouseout = function () { this.style.borderColor = 'rgba(255,255,255,0.2)'; this.style.color = 'rgba(255,255,255,0.7)'; };
-
-        var btnConfirm = document.createElement('button');
-        btnConfirm.textContent = '确定';
-        btnConfirm.style.cssText = 'background:linear-gradient(135deg,#4facfe,#00f2fe);border:none;color:#fff;padding:8px 24px;border-radius:8px;font-size:14px;cursor:pointer;font-weight:500;transition:all 0.2s;box-shadow:0 2px 8px rgba(79,172,254,0.3);';
-        btnConfirm.onmouseover = function () { this.style.boxShadow = '0 4px 16px rgba(79,172,254,0.5)'; };
-        btnConfirm.onmouseout = function () { this.style.boxShadow = '0 2px 8px rgba(79,172,254,0.3)'; };
-
-        function close(result) {
-            overlay.style.opacity = '0';
-            overlay.style.transition = 'opacity 0.2s';
-            setTimeout(function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }, 200);
-            resolve(result);
-        }
-
-        btnCancel.onclick = function () { close(false); };
-        btnConfirm.onclick = function () { close(true); };
-
-        footer.appendChild(btnCancel);
-        footer.appendChild(btnConfirm);
-
-        dialog.appendChild(header);
-        dialog.appendChild(body);
-        dialog.appendChild(footer);
-        overlay.appendChild(dialog);
-        document.body.appendChild(overlay);
-
-        btnConfirm.focus();
-    });
-};
-
-/**
  * 显示临时提示消息（用于验证反向控制等功能）
  * @param {string} message - 提示内容
  * @param {string} type - 类型：'success' | 'error' | 'info'
@@ -252,41 +180,29 @@ App.prototype.showTemporaryMessage = function (message, type, duration) {
     const container = this.editor.graph.container;
     if (!container) return;
 
+    // 创建提示元素
     const toast = document.createElement('div');
     toast.className = 'rc-temp-toast rc-temp-toast-' + type;
+    toast.innerText = message;
 
-    // 与 SCADA 深色主题一致的渐变背景
-    const gradients = {
-        success: 'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)',
-        error: 'linear-gradient(135deg, #ff6b6b 0%, #ee5a24 100%)',
-        warning: 'linear-gradient(135deg, #fa709a 0%, #fee140 100%)',
-        info: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'
-    };
-    const icons = { success: '✓', error: '✕', warning: '⚠', info: 'ℹ' };
-    const bg = gradients[type] || gradients.info;
-    const icon = icons[type] || icons.info;
-
+    // 样式
+    const bgColor = type === 'success' ? '#52c41a' : type === 'error' ? '#ff4d4f' : '#1890ff';
     toast.style.cssText = `
         position: fixed;
         top: 20px;
         left: 50%;
         transform: translateX(-50%);
-        background: ${bg};
+        background: ${bgColor};
         color: #fff;
-        padding: 12px 24px;
-        border-radius: 8px;
+        padding: 10px 20px;
+        border-radius: 4px;
         font-size: 14px;
-        font-weight: 500;
         z-index: 99999;
-        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+        box-shadow: 0 2px 8px rgba(0,0,0,0.15);
         animation: rcToastFadeIn 0.3s ease;
-        display: flex;
-        align-items: center;
-        gap: 10px;
     `;
 
-    toast.innerHTML = `<span style="flex-shrink:0;width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,0.25);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;">${icon}</span><span>${message}</span>`;
-
+    // 添加动画样式（如果尚未添加）
     if (!document.getElementById('rc-toast-style')) {
         const style = document.createElement('style');
         style.id = 'rc-toast-style';
@@ -305,6 +221,7 @@ App.prototype.showTemporaryMessage = function (message, type, duration) {
 
     document.body.appendChild(toast);
 
+    // 自动移除
     setTimeout(() => {
         toast.style.animation = 'rcToastFadeOut 0.3s ease';
         setTimeout(() => {
@@ -331,6 +248,7 @@ App.prototype.loadTemplate = function () {
         this.initPointsData();
         this.checkDataCenter();
         this.openClickListener();
+        this.loadComponentPermissions();
         const initFunc = async () => {
             this.fitView();
             this.ruochenResetPipStyle();
@@ -947,21 +865,76 @@ App.prototype.getControlPanelTriggerName = function (cell, graph) {
  * @param type
  * @param oneCell
  */
+
+/**
+ * 自定义确认弹窗（替代浏览器原生 confirm，风格与 SCADA 深色主题一致）
+ */
+App.prototype.showConfirmDialog = function (message, title) {
+    return new Promise((resolve) => {
+        var overlay = document.createElement('div');
+        overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.5);z-index:99998;display:flex;align-items:center;justify-content:center;';
+
+        var dialog = document.createElement('div');
+        dialog.style.cssText = 'background:linear-gradient(135deg,#2a2a3e 0%,#1a1a2e 100%);border:1px solid rgba(79,172,254,0.3);border-radius:12px;padding:28px 32px;min-width:320px;max-width:440px;box-shadow:0 8px 32px rgba(0,0,0,0.4);display:flex;flex-direction:column;gap:20px;';
+
+        var header = document.createElement('div');
+        header.style.cssText = 'display:flex;align-items:center;gap:12px;';
+        var iconWrap = document.createElement('div');
+        iconWrap.style.cssText = 'width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#4facfe,#00f2fe);display:flex;align-items:center;justify-content:center;flex-shrink:0;';
+        iconWrap.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M12 22C6.477 22 2 17.523 2 12S6.477 2 12 2s10 4.477 10 10-4.477 10-10 10zm-1-7v2h2v-2h-2zm0-8v6h2V7h-2z" fill="#fff"/></svg>';
+        var titleText = document.createElement('div');
+        titleText.style.cssText = 'color:#e0e0e0;font-size:16px;font-weight:600;';
+        titleText.textContent = title || '操作确认';
+        header.appendChild(iconWrap);
+        header.appendChild(titleText);
+
+        var body = document.createElement('div');
+        body.style.cssText = 'color:rgba(255,255,255,0.85);font-size:14px;line-height:1.8;white-space:pre-wrap;word-break:break-all;padding-left:52px;';
+        body.textContent = message;
+
+        var footer = document.createElement('div');
+        footer.style.cssText = 'display:flex;justify-content:flex-end;gap:12px;padding-left:52px;';
+
+        var btnCancel = document.createElement('button');
+        btnCancel.textContent = '取消';
+        btnCancel.style.cssText = 'background:transparent;border:1px solid rgba(255,255,255,0.2);color:rgba(255,255,255,0.7);padding:8px 24px;border-radius:8px;font-size:14px;cursor:pointer;transition:all 0.2s;';
+        btnCancel.onmouseover = function () { this.style.borderColor = 'rgba(255,255,255,0.4)'; this.style.color = '#fff'; };
+        btnCancel.onmouseout = function () { this.style.borderColor = 'rgba(255,255,255,0.2)'; this.style.color = 'rgba(255,255,255,0.7)'; };
+
+        var btnConfirm = document.createElement('button');
+        btnConfirm.textContent = '确定';
+        btnConfirm.style.cssText = 'background:linear-gradient(135deg,#4facfe,#00f2fe);border:none;color:#fff;padding:8px 24px;border-radius:8px;font-size:14px;cursor:pointer;font-weight:500;transition:all 0.2s;box-shadow:0 2px 8px rgba(79,172,254,0.3);';
+        btnConfirm.onmouseover = function () { this.style.boxShadow = '0 4px 16px rgba(79,172,254,0.5)'; };
+        btnConfirm.onmouseout = function () { this.style.boxShadow = '0 2px 8px rgba(79,172,254,0.3)'; };
+
+        function close(result) {
+            overlay.style.opacity = '0';
+            overlay.style.transition = 'opacity 0.2s';
+            setTimeout(function () { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }, 200);
+            resolve(result);
+        }
+
+        btnCancel.onclick = function () { close(false); };
+        btnConfirm.onclick = function () { close(true); };
+
+        footer.appendChild(btnCancel);
+        footer.appendChild(btnConfirm);
+
+        dialog.appendChild(header);
+        dialog.appendChild(body);
+        dialog.appendChild(footer);
+        overlay.appendChild(dialog);
+        document.body.appendChild(overlay);
+
+        btnConfirm.focus();
+    });
+};
+
 App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, implicitInputValue) {
     // console.log('firePreviewMouseEvent', type);
     // 优先使用传入的上下文 Graph (例如弹窗的 graph)，否则使用主编辑器 Graph
     const graph = contextGraph || this.editor.graph;
     const cellStyle = graph.getCellStyle(oneCell);
-
-    // [SCADA权限] 检查 SCADAparticipator 用户的组件操作权限
-    if (type === 'click' || type === 'dbClick') {
-        const cellId = oneCell.id;
-        if (!this.checkComponentOperatePermission(cellId)) {
-            console.warn('[SCADA权限] 组件操作被拦截:', cellId);
-            ElMessage.warning('您没有操作该组件的权限，请联系管理员');
-            return;
-        }
-    }
 
     // 移除：二沉池组件 (pump/valve) 的硬编码双击/单击弹窗逻辑
     // const erchenchiType = mxUtils.getValue(cellStyle, 'erchenchiType');
@@ -982,6 +955,16 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
     if (erchenchiType === 'configurablePanelDisplay' && type === 'click') {
         new ConfigurablePanelDialog(this, oneCell, graph).show();
         return;
+    }
+
+    // [SCADA权限] 检查 SCADAparticipator 用户的组件操作权限
+    if (type === 'click' || type === 'dbClick') {
+        const cellId = oneCell.id;
+        if (!this.checkComponentOperatePermission(cellId)) {
+            console.warn('[SCADA权限] 组件操作被拦截:', cellId);
+            ElMessage.warning('您没有操作该组件的权限，请联系管理员');
+            return;
+        }
     }
 
     // Check for Custom Control Panel
@@ -1149,17 +1132,7 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
                 });
                 return;
             }
-            this._executeClickEvent(clickEvent, graph, oneCell);
-            return;
-        }
-    }
-};
-
-/**
- * 执行点击事件的指令下发逻辑（从 firePreviewMouseEvent 中提取）
- */
-App.prototype._executeClickEvent = function (clickEvent, graph, oneCell) {
-    if (clickEvent.clickType === 0) {
+            if (clickEvent.clickType === 0) {
                 if (mxUtils.isNotNullOrUndefined(clickEvent.ctrlType)) {
                     if (clickEvent.ctrlType === 0) {
                         if (mxUtils.isNotNullOrUndefined(clickEvent.pointValueDirect)) {
@@ -1296,6 +1269,8 @@ App.prototype._executeClickEvent = function (clickEvent, graph, oneCell) {
                     }).show();
                 }
             }
+        }
+    }
 };
 
 /**
@@ -1362,31 +1337,38 @@ App.prototype.triggerCellGlowEffect = function (cell, contextGraph) {
     }, 1000);
 };
 
-App.prototype.sendReverseControlMsg = function (msg) {
+// SCADAobserver 角色检查：只读用户禁止下发控制命令
+App.prototype._checkObserverRole = function () {
     try {
         const userRoleCodesStr = localStorage.getItem('userRoleCodes');
         if (userRoleCodesStr) {
             const userRoleCodes = JSON.parse(userRoleCodesStr);
             if (Array.isArray(userRoleCodes) && userRoleCodes.includes('SCADAobserver')) {
                 ElMessage.warning('当前用户没有操作权限，请联系管理员');
-                return;
+                return true; // is observer
             }
         } else {
-            // 如果没找到 userRoleCodes，作为兜底也检查一下 userInfo 里面是否有
             const userInfoStr = localStorage.getItem('userInfo');
             if (userInfoStr) {
                 const userInfo = JSON.parse(userInfoStr);
                 if (userInfo && userInfo.roles && userInfo.roles.includes('SCADAobserver')) {
                     ElMessage.warning('当前用户没有操作权限，请联系管理员');
-                    return;
+                    return true;
                 }
             }
         }
     } catch (e) {
         console.error('权限校验失败:', e);
     }
+    return false;
+};
 
+App.prototype.sendReverseControlMsg = function (msg) {
     console.log('[CX] sendReverseControlMsg---start', msg);
+
+    // SCADAobserver 角色拦截
+    if (this._checkObserverRole()) return;
+
     if (this.GLOBAL_CONFIG['DATA_SOURCE_TYPE'] === 'mqtt') {
         if (this.mqttClient != null) {
             if (this.mqttClient.connected) {
@@ -1490,208 +1472,6 @@ App.prototype.sendReverseControlMsg = function (msg) {
 };
 
 /**
- * [新增] 加载 SCADAparticipator 用户的组件权限
- * @returns {Promise<Object>} 权限配置对象
- */
-App.prototype.loadSCADAparticipatorPermissions = function () {
-    return new Promise((resolve) => {
-        try {
-            const userRoleCodesStr = localStorage.getItem('userRoleCodes');
-            if (!userRoleCodesStr) {
-                resolve({});
-                return;
-            }
-
-            const userRoleCodes = JSON.parse(userRoleCodesStr);
-            if (!userRoleCodes.includes('SCADAparticipator')) {
-                resolve({});
-                return;
-            }
-
-            const userInfoStr = localStorage.getItem('userInfo');
-            if (!userInfoStr) {
-                resolve({});
-                return;
-            }
-
-            const userInfo = JSON.parse(userInfoStr);
-            const deviceId = this.GLOBAL_CONFIG?.deviceId;
-            if (!deviceId) {
-                resolve({});
-                return;
-            }
-
-            // 先尝试从 localStorage 获取缓存的权限
-            const permissionKey = `${userInfo.id}_${deviceId}`;
-            const cachedPermissions = localStorage.getItem(`scada_permissions_${permissionKey}`);
-            if (cachedPermissions) {
-                try {
-                    const permissions = JSON.parse(cachedPermissions);
-                    console.log('[SCADA权限] 使用缓存的权限配置:', permissions);
-                    resolve(permissions);
-                    return;
-                } catch (e) {
-                    console.warn('[SCADA权限] 缓存权限解析失败，将从后端重新加载');
-                }
-            }
-
-            // 从后端获取权限
-            fetch(`/sys/user/componentPermissions?userId=${userInfo.id}`, {
-                headers: {
-                    'X-Access-Token': localStorage.getItem('token') || localStorage.getItem('Access-Token'),
-                    'tenant-id': localStorage.getItem('tenant_id') || '0',
-                    'Content-Type': 'application/json'
-                }
-            })
-            .then(res => res.json())
-            .then(data => {
-                if (data.success && data.result) {
-                    // 将后端返回的权限数组转换为对象格式
-                    const permissions = {};
-                    data.result.forEach(item => {
-                        // 只处理当前设备的权限
-                        if (item.deviceId === deviceId) {
-                            permissions[item.componentId] = {
-                                canView: item.canView,
-                                canOperate: item.canOperate
-                            };
-                        }
-                    });
-
-                    // 缓存到 localStorage
-                    localStorage.setItem(`scada_permissions_${permissionKey}`, JSON.stringify(permissions));
-                    console.log('[SCADA权限] 从后端加载权限配置:', permissions);
-                    resolve(permissions);
-                } else {
-                    resolve({});
-                }
-            })
-            .catch(err => {
-                console.error('[SCADA权限] 从后端加载权限失败:', err);
-                resolve({});
-            });
-        } catch (e) {
-            console.error('[SCADA权限] 加载权限异常:', e);
-            resolve({});
-        }
-    });
-};
-
-/**
- * [新增] 应用 SCADAparticipator 角色权限过滤
- * 对用户配置为 SCADAparticipator 角色的用户，根据其组件权限过滤可见和可操作的组件
- */
-App.prototype.applySCADAparticipatorPermissions = function () {
-    try {
-        const userRoleCodesStr = localStorage.getItem('userRoleCodes');
-        if (!userRoleCodesStr) return;
-
-        const userRoleCodes = JSON.parse(userRoleCodesStr);
-        // 只处理 SCADAparticipator 角色的用户
-        if (!userRoleCodes.includes('SCADAparticipator')) return;
-
-        console.log('[SCADA权限] 当前用户为 SCADAparticipator，开始应用组件权限过滤');
-
-        // 获取当前设备ID
-        const deviceId = this.GLOBAL_CONFIG?.deviceId;
-        if (!deviceId) {
-            console.warn('[SCADA权限] 未找到设备ID');
-            return;
-        }
-
-        // 从 localStorage 获取用户的组件权限配置
-        // 权限配置格式: { userId_deviceId: { componentId: { canView: boolean, canOperate: boolean } } }
-        const userInfoStr = localStorage.getItem('userInfo');
-        if (!userInfoStr) return;
-
-        const userInfo = JSON.parse(userInfoStr);
-        const permissionKey = `${userInfo.id}_${deviceId}`;
-        const permissionsStr = localStorage.getItem(`scada_permissions_${permissionKey}`);
-
-        if (!permissionsStr) {
-            console.log('[SCADA权限] 未找到权限配置，显示全部组件');
-            return;
-        }
-
-        const permissions = JSON.parse(permissionsStr);
-        console.log('[SCADA权限] 权限配置:', permissions);
-
-        // 存储权限到全局，供后续控制操作检查
-        this.GLOBAL_CONFIG.componentPermissions = permissions;
-
-        // 遍历所有组件，应用可见性过滤
-        const graph = this.editor.graph;
-        const model = graph.model;
-        const root = model.root;
-
-        // 遍历所有子节点
-        const childCount = model.getChildCount(root);
-        for (let i = 0; i < childCount; i++) {
-            const cell = model.getChildAt(root, i);
-            this.applyCellPermission(cell, permissions, graph);
-        }
-
-        console.log('[SCADA权限] 组件权限过滤完成');
-    } catch (e) {
-        console.error('[SCADA权限] 应用权限过滤失败:', e);
-    }
-};
-
-/**
- * [新增] 递归应用单元格权限
- * @param {mxCell} cell - 单元格对象
- * @param {Object} permissions - 权限配置对象
- * @param {mxGraph} graph - 图形对象
- */
-App.prototype.applyCellPermission = function (cell, permissions, graph) {
-    if (!cell) return;
-
-    const cellId = cell.id;
-    const perm = permissions[cellId];
-
-    // 如果有权限配置且不可见，隐藏该组件
-    if (perm && !perm.canView) {
-        console.log(`[SCADA权限] 隐藏组件: ${cellId}`);
-        graph.getModel().setVisible(cell, false);
-    }
-
-    // 递归处理子节点
-    if (cell.children && cell.children.length > 0) {
-        for (let i = 0; i < cell.children.length; i++) {
-            this.applyCellPermission(cell.children[i], permissions, graph);
-        }
-    }
-};
-
-/**
- * [新增] 检查用户是否有对特定组件的操作权限
- * @param {string} componentId - 组件ID
- * @returns {boolean} 是否有操作权限
- */
-App.prototype.checkComponentOperatePermission = function (componentId) {
-    try {
-        const userRoleCodesStr = localStorage.getItem('userRoleCodes');
-        if (!userRoleCodesStr) return true; // 默认允许
-
-        const userRoleCodes = JSON.parse(userRoleCodesStr);
-        // 非 SCADAparticipator 用户不受限制
-        if (!userRoleCodes.includes('SCADAparticipator')) return true;
-
-        // 检查全局权限配置
-        const permissions = this.GLOBAL_CONFIG?.componentPermissions;
-        if (!permissions) return true; // 没有配置，默认允许
-
-        const perm = permissions[componentId];
-        if (!perm) return true; // 没有配置该组件，默认允许
-
-        return perm.canOperate;
-    } catch (e) {
-        console.error('[SCADA权限] 检查操作权限失败:', e);
-        return true; // 出错时默认允许
-    }
-};
-
-/**
  * [新增] 显示悬浮窗口提示命令下发成功
  * @param {string} message 提示信息文本
  */
@@ -1703,45 +1483,42 @@ App.prototype.showCommandToast = function (message) {
         document.body.appendChild(toastContainer);
     }
 
-    toastContainer.style.cssText = 'position: fixed; top: 20px; right: 20px; z-index: 99999; display: flex; flex-direction: column; gap: 10px; pointer-events: none; align-items: flex-end;';
+    // 强制赋予最新样式，采用 left:0; right:0; width:100% 加上 align-items: center 方式固定在正中央
+    toastContainer.style.cssText = 'position: fixed; top: 40px; left: 0; right: 0; width: 100%; z-index: 99999; display: flex; flex-direction: column; gap: 12px; pointer-events: none; align-items: center; justify-content: flex-start;';
 
     const toastItem = document.createElement('div');
     toastItem.className = 'rc-command-toast-item';
 
-    // 判断是否为成功消息，选择对应渐变色
-    const isSuccess = message.includes('成功') || message.includes('✅');
-    const bgGradient = isSuccess
-        ? 'linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)'
-        : 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)';
-
+    // 基础样式定义，淡色半透明毛玻璃材质背景，上方滑入动画
     toastItem.style.cssText = `
-        background: ${bgGradient};
-        color: #ffffff;
-        padding: 12px 20px;
-        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.85);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        color: #333333;
+        padding: 10px 24px;
+        border-radius: 6px;
+        border: 1px solid rgba(0, 0, 0, 0.05);
+        box-shadow: 0 6px 16px -8px rgba(0,0,0,0.08), 0 9px 28px 0 rgba(0,0,0,0.05), 0 12px 48px 16px rgba(0,0,0,0.03);
         font-size: 14px;
         font-weight: 500;
-        line-height: 1.5;
+        line-height: 1.5715;
         white-space: pre-wrap;
-        text-align: left;
-        min-width: 240px;
-        max-width: 360px;
-        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
-        transform: translateX(120%);
+        text-align: center;
+        min-width: 200px;
+        margin: 0 auto;
+        transform: translateY(-40px);
         opacity: 0;
         transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.3s ease;
         pointer-events: auto;
     `;
 
-    // 图标 + 文本布局
-    const icon = isSuccess ? '✓' : 'ℹ';
-    toastItem.innerHTML = `<div style="display:flex;align-items:flex-start;gap:10px;"><span style="flex-shrink:0;width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,0.25);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;">${icon}</span><span>${message.replace('✅ ', '')}</span></div>`;
+    toastItem.textContent = message;
     toastContainer.appendChild(toastItem);
 
-    // 触发进入动画 (从右侧滑入)
+    // 触发进入动画 (从上方往下滑入)
     requestAnimationFrame(() => {
         requestAnimationFrame(() => {
-            toastItem.style.transform = 'translateX(0)';
+            toastItem.style.transform = 'translateY(0)';
             toastItem.style.opacity = '1';
         });
     });
@@ -1749,7 +1526,7 @@ App.prototype.showCommandToast = function (message) {
     // 自动销毁机制
     setTimeout(() => {
         toastItem.style.opacity = '0';
-        toastItem.style.transform = 'translateX(120%)';
+        toastItem.style.transform = 'translateY(-40px)';
         toastItem.style.transition = 'all 0.4s cubic-bezier(0.6, -0.28, 0.735, 0.045)';
         setTimeout(() => {
             if (toastItem.parentNode) {
@@ -2041,8 +1818,11 @@ App.prototype.checkStartRcMqtt = function () {
     }));
     client.onMessage(mxUtils.bind(this, function (t, message) {
         if (mxUtils.isJSON(message)) {
+            console.log('[RC-MQTT] 收到消息', new Date().toISOString());
             localStorage.setItem(cacheKey, message);
+            var t0 = performance.now();
             this.doDeviceDatas(JSON.parse(message));
+            console.log('[RC-MQTT] 渲染耗时', (performance.now() - t0).toFixed(1) + 'ms');
         }
     }));
     client.onError(function (err) {
@@ -2115,7 +1895,6 @@ App.prototype.mappingCellDprop = function (graph, oneCell) {
         rcCommonDprops = rcCommonDprops.filter(item => ignoreArr.indexOf(item) === -1);
     }
 
-    console.log(`[mappingCellDprop] CellID: ${oneCell.id}, Props:`, rcCommonDprops);
 
     for (let j = 0; j < rcCommonDprops.length; j++) {
         let rcDpropValue = mxUtils.getValue(cellStyle, rcCommonDprops[j], null);
@@ -2771,9 +2550,6 @@ App.prototype.previewLoad = function () {
             this.editor.fireEvent(new mxEventObject('setViewState', 'change', this));
             graph.gridEnabled = graph.gridEnabled && !this.editor.isChromelessView();
             this.editor.fireEvent(new mxEventObject('pageSelected', 'change', this));
-
-            // 应用 SCADAparticipator 权限过滤
-            this.applySCADAparticipatorPermissions();
         } else {
             this.createFirstPage();
         }
@@ -3210,12 +2986,9 @@ App.prototype.handleHtmlInputEnter = function (cell, cellStyle, inputValue) {
     var self = this;
 
     if (confirmEnabled) {
-        self.showConfirmDialog('确定要下发值 "' + inputValue + '" 吗？', '下发确认').then(function (confirmed) {
-            if (confirmed) {
-                self.doHtmlInputSend(pointInfo, inputValue);
-            }
-        });
-        return;
+        if (!confirm('确定要下发值 "' + inputValue + '" 吗？')) {
+            return;
+        }
     }
 
     self.doHtmlInputSend(pointInfo, inputValue);
@@ -3312,24 +3085,10 @@ App.prototype.handlePulseControlClick = function (cell, cellStyle) {
 
     // 下发前确认弹窗
     if (pulseConfirmEnabled) {
-        var self = this;
-        self.showConfirmDialog('确定要发送脉冲控制指令吗？\n\n高电平: ' + highValue + '  →  延迟 ' + delay + 'ms  →  低电平: ' + lowValue, '脉冲控制确认').then(function (confirmed) {
-            if (confirmed) {
-                self._doPulseControlSend(cell, cellStyle, virvarId, highValue, lowValue, delay, outputType);
-            }
-        });
-        return;
+        if (!confirm('确定要发送脉冲控制指令吗？\n\n高电平: ' + highValue + '  →  延迟 ' + delay + 'ms  →  低电平: ' + lowValue)) {
+            return;
+        }
     }
-
-    this._doPulseControlSend(cell, cellStyle, virvarId, highValue, lowValue, delay, outputType);
-};
-
-/**
- * 脉冲控制实际下发逻辑（确认后调用）
- */
-App.prototype._doPulseControlSend = function (cell, cellStyle, virvarId, highValue, lowValue, delay, outputType) {
-    const cellId = cell.id;
-    const graph = this.editor.graph;
 
     // 参数验证
     if (!virvarId) {
@@ -3520,32 +3279,12 @@ App.prototype.handleButtonControlClick = function (cell, cellStyle) {
     const commandValue = mxUtils.getValue(cellStyle, 'btnCommandValue', '1');
     const outputType = mxUtils.getValue(cellStyle, 'btnOutputType', 'numeric');
 
-    // 输出类型转换（提前计算，确认弹窗和下发都需要）
-    let sendVal = commandValue;
-    if (outputType === 'boolean') {
-        sendVal = commandValue == 1 || commandValue === 'true' || commandValue === '1' ? 'true' : 'false';
-    } else {
-        sendVal = String(commandValue);
-    }
-
     // 下发前确认弹窗
     if (btnConfirmEnabled) {
-        var self = this;
-        self.showConfirmDialog('确定要发送控制指令吗？\n\n下发值: ' + commandValue, '按钮控制确认').then(function (confirmed) {
-            if (confirmed) {
-                self._doButtonControlSend(virvarId, sendVal);
-            }
-        });
-        return;
+        if (!confirm('确定要发送控制指令吗？\n\n下发值: ' + commandValue)) {
+            return;
+        }
     }
-
-    this._doButtonControlSend(virvarId, sendVal);
-};
-
-/**
- * 按钮控制实际下发逻辑（确认后调用）
- */
-App.prototype._doButtonControlSend = function (virvarId, sendVal) {
 
     // 参数验证
     if (!virvarId) {
@@ -3576,6 +3315,16 @@ App.prototype._doButtonControlSend = function (virvarId, sendVal) {
     }
 
     const { pointKey, pointId, sxDeviceId } = pointInfo;
+
+    // 输出类型转换
+    let sendVal = commandValue;
+    if (outputType === 'boolean') {
+        sendVal = commandValue == 1 || commandValue === 'true' || commandValue === '1' ? 'true' : 'false';
+    } else if (outputType === 'string') {
+        sendVal = String(commandValue);
+    } else {
+        sendVal = String(commandValue);
+    }
 
     // 构建下发数据格式
     const commandData = {
@@ -3730,4 +3479,43 @@ App.prototype.sendRuntimeControlValue = function (cellStyle, dpropKey, value) {
     this.doDeviceDatas(localData);
 
     return true;
+};
+
+/**
+ * [SCADA权限] 加载 SCADAparticipator 用户的组件权限
+ */
+App.prototype.loadComponentPermissions = function () {
+    try {
+        const userRoleCodesStr = localStorage.getItem('userRoleCodes');
+        if (userRoleCodesStr) {
+            const userRoleCodes = JSON.parse(userRoleCodesStr);
+            if (Array.isArray(userRoleCodes) && userRoleCodes.includes('SCADAparticipator')) {
+                const userInfoStr = localStorage.getItem('userInfo');
+                if (userInfoStr) {
+                    const userInfo = JSON.parse(userInfoStr);
+                    if (userInfo && userInfo.id) {
+                        api.getPanelComponentsApi({ userId: userInfo.id }).then(res => {
+                            if (res.code === 200 && res.data) {
+                                this._allowedComponents = new Set(
+                                    (Array.isArray(res.data) ? res.data : []).map(c => String(c))
+                                );
+                                console.log('[SCADA权限] 已加载组件权限，共', this._allowedComponents.size, '个可操作组件');
+                            }
+                        }).catch(e => console.error('[SCADA权限] 加载组件权限失败:', e));
+                    }
+                }
+            }
+        }
+    } catch (e) {
+        console.error('[SCADA权限] loadComponentPermissions 失败:', e);
+    }
+};
+
+/**
+ * [SCADA权限] 检查指定组件是否允许操作
+ */
+App.prototype.checkComponentOperatePermission = function (cellId) {
+    // 如果没有权限列表，默认允许（非 SCADAparticipator 用户不受限制）
+    if (!this._allowedComponents) return true;
+    return this._allowedComponents.has(String(cellId));
 };

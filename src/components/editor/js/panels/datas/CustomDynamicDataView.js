@@ -150,6 +150,10 @@ CustomDynamicDataView.prototype.loadDpropWithArray = function (ss, rcDprop) {
         if (prop && !prop.category && StaticPointPropMap[key]) {
             prop.category = StaticPointPropMap[key].category;
         }
+        // 确保 props 始终使用最新定义（已保存的组件可能缺少新加入的子属性）
+        if (prop && StaticPointPropMap[key] && StaticPointPropMap[key].props) {
+            prop.props = StaticPointPropMap[key].props;
+        }
         if (mxUtils.isNotNullOrUndefined(prop)) {
             // console.log('loadDpropWithArray--prop', prop, key);
             this.genCellWithProp(prop);
@@ -198,6 +202,34 @@ CustomDynamicDataView.prototype.genCellWithProp = function (prop) {
                 return !!prop.pulseConfirmEnabled;
             }), mxUtils.bind(this, function (value) {
                 prop.pulseConfirmEnabled = !!value;
+                dataPanel.autoSave();
+            }));
+            propPropertyContainer.appendChild(confirmSwitch.root);
+        }
+
+        // 按钮控制组件：下发前确认开关
+        if (prop.dpropKey === 'buttonControlValues') {
+            const confirmSwitch = this.createLabelCellRowSwitch('下发前确认', {
+                trueLabel: '需要确认',
+                falseLabel: '直接下发'
+            }, mxUtils.bind(this, function () {
+                return !!prop.btnConfirmEnabled;
+            }), mxUtils.bind(this, function (value) {
+                prop.btnConfirmEnabled = !!value;
+                dataPanel.autoSave();
+            }));
+            propPropertyContainer.appendChild(confirmSwitch.root);
+        }
+
+        // 文本输入框组件（下发模式）：下发前弹窗确认开关，默认关闭
+        if (prop.dpropKey === 'htmlTextInputDefaultValues') {
+            const confirmSwitch = this.createLabelCellRowSwitch('下发前确认', {
+                trueLabel: '弹窗确认',
+                falseLabel: '直接下发'
+            }, mxUtils.bind(this, function () {
+                return !!prop.inputConfirmEnabled;
+            }), mxUtils.bind(this, function (value) {
+                prop.inputConfirmEnabled = !!value;
                 dataPanel.autoSave();
             }));
             propPropertyContainer.appendChild(confirmSwitch.root);
@@ -262,6 +294,22 @@ CustomDynamicDataView.prototype.genPropertyViewWithProp = function (container, p
                         }
                     }), '自定义时长(秒)');
                     this.editorUi.showDialog(dlg.container, 300, 80, true, true);
+                }
+            }
+
+            // 特殊处理：旋转速度选择自定义时，显示/隐藏自定义速度输入框
+            if (prop.key === 'rotateSpeed') {
+                let customRow = container.querySelector('[data-prop-key="rotateCustomSpeed"]');
+                if (customRow) {
+                    customRow.style.display = (value.key === 'custom') ? 'flex' : 'none';
+                }
+            }
+
+            // 特殊处理：闪烁速度选择自定义时，显示/隐藏自定义速度输入框
+            if (prop.key === 'twinkleSpeed') {
+                let customRow = container.querySelector('[data-prop-key="twinkleCustomSpeed"]');
+                if (customRow) {
+                    customRow.style.display = (value.key === 'custom') ? 'flex' : 'none';
                 }
             }
 
@@ -377,6 +425,24 @@ CustomDynamicDataView.prototype.genPropertyViewWithProp = function (container, p
                 });
                 // 初始显示
                 updateHint(inputEl.value);
+            }
+        }
+
+        // 特殊处理：自定义旋转速度初始显示状态
+        if (prop.key === 'rotateCustomSpeed') {
+            let cellStyle = mxUtils.getCellStyleWithStr(graph.getModel().getStyle(ss.cells[0]));
+            let speed = mxUtils.getValue(cellStyle, 'rotateSpeed', null);
+            if (speed !== 'custom') {
+                setSelectCellRow.root.style.display = 'none';
+            }
+        }
+
+        // 特殊处理：自定义闪烁速度初始显示状态
+        if (prop.key === 'twinkleCustomSpeed') {
+            let cellStyle = mxUtils.getCellStyleWithStr(graph.getModel().getStyle(ss.cells[0]));
+            let speed = mxUtils.getValue(cellStyle, 'twinkleSpeed', null);
+            if (speed !== 'custom') {
+                setSelectCellRow.root.style.display = 'none';
             }
         }
 

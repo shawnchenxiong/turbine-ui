@@ -923,6 +923,171 @@ CustomDynamicDataPanel.prototype.initFormulaPanel = function () {
 // 多变量状态图片面板
 // ============================================
 
+/**
+ * 辅助函数：在条件卡片中创建"图片 / 文字"切换显示区域
+ * - valType = 'image': 显示图片选择器（支持 GIF）
+ * - valType = 'text' : 显示文本输入 + 字体大小 + 颜色选择
+ * @param {Object} con  - 条件对象，函数会直接修改 con.valType / con.val / con.textStyle
+ * @param {Object} self - CustomDynamicDataPanel 实例（用于 createOnlyPicture 和 autoSave）
+ * @returns {HTMLElement} 外层 div 容器
+ */
+function buildValTypeRow(con, self) {
+    // 兼容历史数据：缺少 valType 时默认图片模式
+    if (!con.valType) con.valType = 'image';
+    if (!con.textStyle) con.textStyle = { fontSize: 16, color: '#333333' };
+
+    var wrapper = document.createElement('div');
+    wrapper.style.cssText = 'margin-top: 4px;';
+
+    // ── 类型切换单选行 ──
+    var typeRow = document.createElement('div');
+    typeRow.style.cssText = 'display:flex;align-items:center;gap:12px;margin-bottom:6px;';
+    var typeLabel = document.createElement('span');
+    typeLabel.style.cssText = 'font-size:11px;color:#888;white-space:nowrap;flex-shrink:0;';
+    typeLabel.textContent = '状态类型';
+    typeRow.appendChild(typeLabel);
+
+    // 每个卡片独立的 radio name，防止卡片间互相影响
+    var radioName = 'mvValType_' + Math.random().toString(36).slice(2);
+
+    // 图片单选
+    var radioImgLabel = document.createElement('label');
+    radioImgLabel.style.cssText = 'display:flex;align-items:center;gap:4px;cursor:pointer;font-size:12px;color:#555;';
+    var radioImg = document.createElement('input');
+    radioImg.type = 'radio';
+    radioImg.name = radioName;
+    radioImg.value = 'image';
+    radioImg.checked = (con.valType !== 'text');
+    radioImg.style.cursor = 'pointer';
+    radioImgLabel.appendChild(radioImg);
+    radioImgLabel.appendChild(document.createTextNode('图片'));
+    typeRow.appendChild(radioImgLabel);
+
+    // 文字单选
+    var radioTextLabel = document.createElement('label');
+    radioTextLabel.style.cssText = 'display:flex;align-items:center;gap:4px;cursor:pointer;font-size:12px;color:#555;';
+    var radioText = document.createElement('input');
+    radioText.type = 'radio';
+    radioText.name = radioName;
+    radioText.value = 'text';
+    radioText.checked = (con.valType === 'text');
+    radioText.style.cursor = 'pointer';
+    radioTextLabel.appendChild(radioText);
+    radioTextLabel.appendChild(document.createTextNode('文字'));
+    typeRow.appendChild(radioTextLabel);
+    wrapper.appendChild(typeRow);
+
+    // ── 图片选择区（valType='image' 时可见，支持 GIF）──
+    var imgArea = document.createElement('div');
+    imgArea.style.cssText = 'display:' + (con.valType === 'text' ? 'none' : 'flex') + ';align-items:center;gap:6px;';
+    var imgAreaLabel = document.createElement('span');
+    imgAreaLabel.style.cssText = 'font-size:11px;color:#888;white-space:nowrap;flex-shrink:0;';
+    imgAreaLabel.textContent = '状态图';
+    imgArea.appendChild(imgAreaLabel);
+
+    var imgCell = self.createOnlyPicture(
+        { width: 35, height: 35, small: true, required: false },
+        mxUtils.bind(self, function () { return (con.valType === 'image') ? (con.val || '') : ''; }),
+        mxUtils.bind(self, function (val) { con.val = val; self.autoSave(); })
+    );
+    imgCell.root.style.cssText = 'flex:1;min-width:35px;display:flex;justify-content:flex-start;';
+    imgArea.appendChild(imgCell.root);
+
+    // GIF 支持提示
+    var gifTip = document.createElement('span');
+    gifTip.style.cssText = 'font-size:10px;color:#aaa;white-space:nowrap;';
+    gifTip.textContent = '支持 GIF';
+    imgArea.appendChild(gifTip);
+    wrapper.appendChild(imgArea);
+
+    // ── 文字编辑区（valType='text' 时可见）──
+    var textArea = document.createElement('div');
+    textArea.style.cssText = 'display:' + (con.valType === 'text' ? 'block' : 'none') + ';';
+
+    // 文字内容输入框
+    var txtRow = document.createElement('div');
+    txtRow.style.cssText = 'display:flex;align-items:center;gap:6px;margin-bottom:5px;';
+    var txtLabel = document.createElement('span');
+    txtLabel.style.cssText = 'font-size:11px;color:#888;white-space:nowrap;flex-shrink:0;min-width:44px;';
+    txtLabel.textContent = '显示文字';
+    txtRow.appendChild(txtLabel);
+    var txtInput = document.createElement('input');
+    txtInput.type = 'text';
+    txtInput.className = 'rcui-input';
+    txtInput.value = (con.valType === 'text' && con.val) ? con.val : '';
+    txtInput.placeholder = '输入要显示的文字内容';
+    txtInput.style.cssText = 'flex:1;padding:3px 6px;font-size:12px;border:1px solid #d9d9d9;border-radius:4px;box-sizing:border-box;';
+    txtInput.addEventListener('input', mxUtils.bind(self, function () { con.val = txtInput.value; self.autoSave(); }));
+    txtRow.appendChild(txtInput);
+    textArea.appendChild(txtRow);
+
+    // 字体大小 + 颜色
+    var styleRow = document.createElement('div');
+    styleRow.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;';
+
+    var fsLabel = document.createElement('span');
+    fsLabel.style.cssText = 'font-size:11px;color:#888;white-space:nowrap;flex-shrink:0;';
+    fsLabel.textContent = '字号';
+    styleRow.appendChild(fsLabel);
+
+    var fsInput = document.createElement('input');
+    fsInput.type = 'number';
+    fsInput.min = '8';
+    fsInput.max = '120';
+    fsInput.className = 'rcui-input';
+    fsInput.value = (con.textStyle && con.textStyle.fontSize) ? con.textStyle.fontSize : 16;
+    fsInput.style.cssText = 'width:50px;padding:3px 4px;font-size:12px;border:1px solid #d9d9d9;border-radius:4px;text-align:center;';
+    fsInput.addEventListener('input', mxUtils.bind(self, function () {
+        if (!con.textStyle) con.textStyle = {};
+        con.textStyle.fontSize = parseInt(fsInput.value) || 16;
+        self.autoSave();
+    }));
+    styleRow.appendChild(fsInput);
+
+    var fsUnit = document.createElement('span');
+    fsUnit.style.cssText = 'font-size:11px;color:#aaa;';
+    fsUnit.textContent = 'px';
+    styleRow.appendChild(fsUnit);
+
+    var clrLabel = document.createElement('span');
+    clrLabel.style.cssText = 'font-size:11px;color:#888;white-space:nowrap;flex-shrink:0;margin-left:6px;';
+    clrLabel.textContent = '颜色';
+    styleRow.appendChild(clrLabel);
+
+    var clrInput = document.createElement('input');
+    clrInput.type = 'color';
+    clrInput.value = (con.textStyle && con.textStyle.color) ? con.textStyle.color : '#333333';
+    clrInput.style.cssText = 'width:32px;height:24px;border:1px solid #d9d9d9;border-radius:4px;cursor:pointer;padding:1px;background:none;';
+    clrInput.addEventListener('input', mxUtils.bind(self, function () {
+        if (!con.textStyle) con.textStyle = {};
+        con.textStyle.color = clrInput.value;
+        self.autoSave();
+    }));
+    styleRow.appendChild(clrInput);
+    textArea.appendChild(styleRow);
+    wrapper.appendChild(textArea);
+
+    // ── 单选切换事件 ──
+    radioImg.addEventListener('change', function () {
+        if (radioImg.checked) {
+            con.valType = 'image';
+            imgArea.style.display = 'flex';
+            textArea.style.display = 'none';
+            self.autoSave();
+        }
+    });
+    radioText.addEventListener('change', function () {
+        if (radioText.checked) {
+            con.valType = 'text';
+            imgArea.style.display = 'none';
+            textArea.style.display = 'block';
+            self.autoSave();
+        }
+    });
+
+    return wrapper;
+}
+
 CustomDynamicDataPanel.prototype.initMultiVarStatePanel = function () {
     const self = this;
     const ui = this.editorUi;
@@ -1294,27 +1459,9 @@ CustomDynamicDataPanel.prototype.initMultiVarStatePanel = function () {
                     }));
                     card.appendChild(formulaTextarea);
 
-                    // ── 状态图片 ──
-                    var imgRow = document.createElement('div');
-                    imgRow.style.cssText = 'display: flex; align-items: center; gap: 6px;';
-                    var imgLabel = document.createElement('span');
-                    imgLabel.style.cssText = 'font-size: 11px; color: #888; white-space: nowrap; flex-shrink: 0;';
-                    imgLabel.textContent = '状态图';
-                    imgRow.appendChild(imgLabel);
-                    var imgCell = this.createOnlyPicture({
-                        width: 35,
-                        height: 35,
-                        small: true,
-                        required: false,
-                    }, mxUtils.bind(this, function () {
-                        return prop.cons[i].val;
-                    }), mxUtils.bind(this, function (val) {
-                        prop.cons[i].val = val;
-                        self.autoSave();
-                    }));
-                    imgCell.root.style.cssText = 'flex: 1; min-width: 35px; display: flex; justify-content: flex-start;';
-                    imgRow.appendChild(imgCell.root);
-                    card.appendChild(imgRow);
+                    // ── 状态显示：图片 / 文字 切换（支持 GIF）──
+                    if (!prop.cons[i].valType) prop.cons[i].valType = 'image';
+                    card.appendChild(buildValTypeRow(prop.cons[i], self));
 
                     cardContainer.appendChild(card);
                 }
@@ -1471,31 +1618,10 @@ CustomDynamicDataPanel.prototype.initMultiVarStatePanel = function () {
                     row3.appendChild(minWrap);
                     card.appendChild(row3);
 
-                    // ── 第四行：状态图片 ──
-                    var row4 = document.createElement('div');
-                    row4.style.cssText = 'display: flex; align-items: center; gap: 6px;';
+                    // ── 第四行：状态显示（图片 / 文字 切换，支持 GIF）──
+                    if (!prop.cons[i].valType) prop.cons[i].valType = 'image';
+                    card.appendChild(buildValTypeRow(prop.cons[i], self));
 
-                    var imgLabel = document.createElement('span');
-                    imgLabel.style.cssText = 'font-size: 11px; color: #888; white-space: nowrap; flex-shrink: 0;';
-                    imgLabel.textContent = '状态图';
-                    row4.appendChild(imgLabel);
-
-                    var imgCell = this.createOnlyPicture({
-                        width: 35,
-                        height: 35,
-                        small: true,
-                        required: false,
-                    }, mxUtils.bind(this, function () {
-                        return prop.cons[i].val;
-                    }), mxUtils.bind(this, function (val) {
-                        prop.cons[i].val = val;
-                        syncVirvarIds();
-                        self.autoSave();
-                    }));
-                    imgCell.root.style.cssText = 'flex: 1; min-width: 35px; display: flex; justify-content: flex-start;';
-                    row4.appendChild(imgCell.root);
-
-                    card.appendChild(row4);
                     cardContainer.appendChild(card);
                 }
             }
@@ -1509,9 +1635,11 @@ CustomDynamicDataPanel.prototype.initMultiVarStatePanel = function () {
         mxEvent.addListener(addBtn, 'click', mxUtils.bind(this, function () {
             if (!prop.cons) prop.cons = [];
             if (prop.logicMode) {
-                prop.cons.push({ label: '', formula: '', val: null });
+                // 逻辑条件模式：新增时默认图片类型
+                prop.cons.push({ label: '', formula: '', val: null, valType: 'image', textStyle: { fontSize: 16, color: '#333333' } });
             } else {
-                prop.cons.push({ virvarId: null, cot: 0, min: 0, max: null, val: null });
+                // 条件匹配模式：新增时默认图片类型
+                prop.cons.push({ virvarId: null, cot: 0, min: 0, max: null, val: null, valType: 'image', textStyle: { fontSize: 16, color: '#333333' } });
             }
             syncVirvarIds();
             self.autoSave();
@@ -1529,9 +1657,10 @@ CustomDynamicDataPanel.prototype.initMultiVarStatePanel = function () {
             this.editorUi.confirm('确定要清空多变量状态配置吗？', mxUtils.bind(this, function () {
                 if (prop.logicMode) {
                     prop.variables = [{ name: 'X1', virvarId: null }];
-                    prop.cons = [{ label: '', formula: '', val: null }];
+                    // 清空时保留新字段结构，确保 UI 初始化正常
+                    prop.cons = [{ label: '', formula: '', val: null, valType: 'image', textStyle: { fontSize: 16, color: '#333333' } }];
                 } else {
-                    prop.cons = [{ virvarId: null, cot: 0, min: 0, max: null, val: null }];
+                    prop.cons = [{ virvarId: null, cot: 0, min: 0, max: null, val: null, valType: 'image', textStyle: { fontSize: 16, color: '#333333' } }];
                 }
                 prop.virvarIds = [];
 
@@ -1540,6 +1669,10 @@ CustomDynamicDataPanel.prototype.initMultiVarStatePanel = function () {
                     try {
                         graph.setCellStyles('multiVarStateImageValues', '', ss.cells);
                         graph.setCellStyles('stateImage', '', ss.cells);
+                        // 同步清除文字状态样式，避免残留显示
+                        graph.setCellStyles('stateText', '', ss.cells);
+                        graph.setCellStyles('stateFontSize', '', ss.cells);
+                        graph.setCellStyles('stateFontColor', '', ss.cells);
                     } finally {
                         graph.getModel().endUpdate();
                     }

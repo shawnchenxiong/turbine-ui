@@ -158,6 +158,116 @@ import ControlPanelDisplayDialog from "../dialogs/ControlPanelDisplayDialog";
         var sRegex = baseStyle + 'fillColor=#ffffff;fontColor=#000000;swimlaneFillColor=#0a1a3c;strokeColor=#1890ff;fontSize=14;fontStyle=1;ctrlPanel=1;ctrlPanelType=regex;connectable=0;';
         fns.push(sb.createVertexTemplateEntry(sRegex, 280, 400, '正则规则模板', '正则面板', null, null, '正则面板'));
 
+        // 5. 数据详情面板 (预配置控制面板模板，包含仪表盘 + 报警阈值行)
+        // 使用 swimlane 容器 + 预配置子组件，支持普通绑定点位和正则绑定点位
+        (function () {
+            var ps = 'swimlane;startSize=36;horizontal=1;collapsible=0;marginBottom=0;html=1;whiteSpace=wrap;'
+                + 'ctrlPanel=1;verticalAlign=top;align=center;spacingTop=0;'
+                + 'fillColor=#ffffff;fontColor=#000000;swimlaneFillColor=#0a1a3c;strokeColor=#1e3a6e;'
+                + 'fontSize=15;fontStyle=1;connectable=0;';
+            // 布局说明：swimlane startSize=36 占据顶部 36px 作为标题栏，
+            // 信息栏及所有子组件从 y=36 开始，避免遮挡标题
+            var panelCell = new mxCell('数据详情模板', new mxGeometry(0, 0, 300, 350), ps);
+            panelCell.vertex = true;
+
+            // 1) 信息栏（y=36，紧接标题栏下方）
+            var infoBar = new mxCell('${snSerial} ${deviceName}', new mxGeometry(0, 36, 300, 26),
+                'text;html=1;strokeColor=none;fillColor=#1e4b9e;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#ffffff;fontSize=12;spacingLeft=10;ctrlPanel=1;connectable=0;erchenchiType=infoBar;');
+            infoBar.vertex = true;
+            panelCell.insert(infoBar);
+
+            // 2) 圆形迷你仪表盘 (60x60)
+            var gauge = new mxCell('', new mxGeometry(12, 66, 60, 60),
+                'shape=mxgraph.rc.mxRc_miniGauge;html=1;'
+                + 'gaugeMin=0;gaugeMax=100;gaugeValue=0;gaugeUnit=;'
+                + 'ringColor=#1e90ff;innerColor=#0d1b3e;tickColor=#7ab5ff;pointerColor=#ff6b00;dotColor=#1e90ff;'
+                + 'showMinMax=1;showValue=1;fontSize=8;fontColor=#00eeff;'
+                + 'rcDprop=gaugeValues;ctrlPanel=1;connectable=0;regexField=mainValue;');
+            gauge.vertex = true;
+            panelCell.insert(gauge);
+
+            // 3) "实际值" 标签
+            var lbl1 = new mxCell('实际值', new mxGeometry(80, 70, 80, 18),
+                'text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontColor=#c8d8f0;fontSize=13;ctrlPanel=1;connectable=0;');
+            lbl1.vertex = true;
+            panelCell.insert(lbl1);
+
+            // 4) "参数名称" 标签
+            var lbl2 = new mxCell('参数名称', new mxGeometry(80, 88, 150, 18),
+                'text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontColor=#c8d8f0;fontSize=12;ctrlPanel=1;connectable=0;');
+            lbl2.vertex = true;
+            panelCell.insert(lbl2);
+
+            // 5) 实际值数值
+            var valDisp = new mxCell('0.00', new mxGeometry(80, 108, 100, 28),
+                'shape=rectangle;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;'
+                + 'fontColor=#00eeff;fontSize=22;fontStyle=1;align=left;verticalAlign=middle;'
+                + 'ctrlPanel=1;connectable=0;erchenchiType=dataDisplay;'
+                + 'dataTitle=实际值;dataTitleFontColor=#c8d8f0;dataValueFontColor=#00eeff;'
+                + 'rcDprop=erchenchiDataValues;regexField=mainValue;');
+            valDisp.vertex = true;
+            panelCell.insert(valDisp);
+
+            // 6) 单位
+            var unt = new mxCell('mg/L', new mxGeometry(180, 108, 50, 28),
+                'text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontColor=#7090b0;fontSize=14;ctrlPanel=1;connectable=0;');
+            unt.vertex = true;
+            panelCell.insert(unt);
+
+            // 7) 分割线
+            var divLine = new mxCell('', new mxGeometry(0, 130, 300, 3),
+                'shape=line;strokeWidth=2;strokeColor=#1e3a6e;fillColor=none;divider=1;ctrlPanel=1;connectable=0;');
+            divLine.vertex = true;
+            panelCell.insert(divLine);
+
+            // 8) "设备参数" 标题
+            var paramHdr = new mxCell('设备参数', new mxGeometry(15, 138, 270, 22),
+                'text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontColor=#409eff;fontSize=14;fontStyle=1;ctrlPanel=1;connectable=0;');
+            paramHdr.vertex = true;
+            panelCell.insert(paramHdr);
+
+            // 9-12) 报警阈值行 (高高 / 高 / 低 / 低低)
+            var alarms = [
+                { label: '高高报警', regex: 'hhAlarm', y: 164 },
+                { label: '高报警',   regex: 'hAlarm',  y: 196 },
+                { label: '低报警',   regex: 'lAlarm',  y: 228 },
+                { label: '低低报警', regex: 'llAlarm', y: 260 },
+            ];
+            alarms.forEach(function (a) {
+                // 标签
+                var rLbl = new mxCell(a.label, new mxGeometry(12, a.y, 72, 30),
+                    'text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#c8d8f0;fontSize=12;ctrlPanel=1;connectable=0;');
+                rLbl.vertex = true;
+                panelCell.insert(rLbl);
+
+                // 文本输入框 (开启下发模式)
+                var rInp = new mxCell('--', new mxGeometry(86, a.y + 1, 150, 28),
+                    'shape=mxgraph.rc.mxRc_htmlInput;rounded=1;whiteSpace=wrap;html=1;perimeterSpacing=3;'
+                    + 'fillColor=#0a2050;strokeColor=#2563b0;fontColor=#00ccff;fontSize=13;align=center;'
+                    + 'inputMode=control;placeholderText=;'
+                    + 'rcDprop=htmlTextInputDefaultValues;regexField=' + a.regex + ';'
+                    + 'ctrlPanel=1;connectable=0;');
+                rInp.vertex = true;
+                panelCell.insert(rInp);
+
+                // 单位
+                var rUnt = new mxCell('mg/L', new mxGeometry(240, a.y, 50, 30),
+                    'text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#7090b0;fontSize=12;ctrlPanel=1;connectable=0;');
+                rUnt.vertex = true;
+                panelCell.insert(rUnt);
+            });
+
+            // 13) 底部提示
+            var footer = new mxCell('可写参数修改后按 Enter 键下发', new mxGeometry(15, 296, 270, 22),
+                'text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontColor=#405070;fontSize=11;ctrlPanel=1;connectable=0;');
+            footer.vertex = true;
+            panelCell.insert(footer);
+
+            fns.push(sb.addEntry('数据详情面板', function () {
+                return sb.createVertexTemplateFromCells([panelCell], 300, 350, '数据详情面板');
+            }));
+        })();
+
         this.addPaletteFunctions('controlPanelBackground', '控制面板-背景', expand, fns);
     };
 
@@ -352,6 +462,14 @@ import ControlPanelDisplayDialog from "../dialogs/ControlPanelDisplayDialog";
             'fontSize=14;fontColor=#ffffff;' +
             'rcDprop=gaugeValues;regexField=;';
         fns.push(sb.createVertexTemplateEntry(sGauge, 200, 120, '', '半圆仪表盘', null, null, '半圆仪表盘 Gauge'));
+
+        // 11.5 圆形迷你仪表盘 (全圆形，蓝色外环，可绑定变量)
+        var sMiniGauge = 'shape=mxgraph.rc.mxRc_miniGauge;html=1;whiteSpace=wrap;ctrlPanel=1;connectable=0;' +
+            'gaugeMin=0;gaugeMax=100;gaugeValue=50;gaugeUnit=;' +
+            'ringColor=#1e90ff;innerColor=#0d1b3e;tickColor=#7ab5ff;pointerColor=#ff6b00;dotColor=#1e90ff;' +
+            'showMinMax=1;showValue=1;fontSize=10;fontColor=#00eeff;' +
+            'rcDprop=gaugeValues;regexField=;';
+        fns.push(sb.createVertexTemplateEntry(sMiniGauge, 100, 100, '', '圆形迷你仪表盘', null, null, '圆形迷你仪表盘 MiniGauge'));
 
         var sKnob = 'shape=mxgraph.rc.mxRc_panelKnob;html=1;whiteSpace=wrap;ctrlPanel=1;connectable=0;' +
             'knobMin=0;knobMax=100;knobValue=65;knobUnit=%;knobLabel=旋钮;' +

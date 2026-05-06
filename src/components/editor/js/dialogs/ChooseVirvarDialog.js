@@ -56,11 +56,10 @@ ChooseVirvarDialog.prototype.initDeviceDropDown = function () {
 ChooseVirvarDialog.prototype.init = function () {
     let div = this.createTag('div');
     div.style.cssText = `width: 100%; height:100%;`;
-    let contentHeight = this.config.height - 50;
     div.innerHTML = `
-    <div class="rcui-layer rcui-layer-dialog" style="display: flex;flex-direction: column;height:100%;">
+    <div class="rcui-layer rcui-layer-dialog" style="display: flex;flex-direction: column;height:100%;overflow:hidden;">
         <div class="rcui-layer-title" >${this.config.title ? this.config.title : '提示'}</div>
-        <div style="display: flex;flex-direction: column; height:${contentHeight}px" class="contentPanel">
+        <div style="display: flex;flex-direction: column;flex:1;min-height:0;" class="contentPanel">
             <div style="display: flex; flex-direction: row;">
                 <div class="device-drop-down"></div>
                 <div style="display: flex;flex-direction: row;">
@@ -75,13 +74,13 @@ ChooseVirvarDialog.prototype.init = function () {
                 <img src="${mxUtils.staticImg('/rcscada/icon_empty.svg')}">
                 <div class="rcui-empty-node-text">未设置变量</div>
             </div>
-            <div style="width:100%;height:100%;overflow:hidden;flex:1;display:flex;flex-direction:column;">
+            <div style="width:100%;overflow:hidden;flex:1;min-height:0;display:flex;flex-direction:column;">
                 <div style="padding: 0px 16px;box-sizing: border-box;background:#FFF;display:flex;align-items:center;height:40px;font-weight:bold;border-bottom:2px solid #e0e0e0;">
                     <span style="flex:1;">变量名称</span>
                     <span style="width:80px;text-align:center;">地址</span>
                     <span style="width:60px;margin-left:10px;visibility:hidden;">操作</span>
                 </div>
-                <div style="flex:1;overflow:scroll;">
+                <div style="flex:1;overflow:auto;min-height:0;">
                     <div class="virvarListPanel" style="display: flex;flex-direction: column;background:#F0f0f0;">
                     </div>
                 </div>

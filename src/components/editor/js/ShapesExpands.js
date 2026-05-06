@@ -102,10 +102,12 @@ import mxRc_blazeSpecialEffects from "./expands/mxRc_blazeSpecialEffects";
 import mxRc_trendChart from "./expands/mxRc_trendChart";
 // 脉冲控制组件 - 用于点击触发脉冲信号控制
 import mxRc_pulseControl from "./expands/mxRc_pulseControl";
+import mxRc_buttonControl from "./expands/mxRc_buttonControl";
 // 公式计算器组件 - 用于多变量公式计算
 import mxRc_formulaCalculator from "./expands/mxRc_formulaCalculator";
 import mxRc_panelKnob from "./expands/mxRc_panelKnob";
 import mxRc_stepAdjuster from "./expands/mxRc_stepAdjuster";
+import mxRc_miniGauge from "./expands/mxRc_miniGauge";
 
 export { ShapesExpands };
 
@@ -114,6 +116,7 @@ function ShapesExpands() {
 }
 
 mxCellRenderer.registerShape(mxRc_gauge.prototype.cst.SHAPE_NAME, mxRc_gauge);
+mxCellRenderer.registerShape(mxRc_miniGauge.prototype.cst.SHAPE_NAME, mxRc_miniGauge);
 mxCellRenderer.registerShape(mxRc_blazeSpecialEffects.prototype.cst.SHAPE_NAME, mxRc_blazeSpecialEffects);
 mxCellRenderer.registerShape(mxRc_gaugeCarChart.prototype.cst.SHAPE_NAME, mxRc_gaugeCarChart);
 mxCellRenderer.registerShape(mxRc_gaugeClockChart.prototype.cst.SHAPE_NAME, mxRc_gaugeClockChart);
@@ -188,6 +191,8 @@ mxCellRenderer.registerShape(mxRc_dvDecoration.prototype.cst.SHAPE_NAME, mxRc_dv
 mxCellRenderer.registerShape(mxRc_trendChart.prototype.cst.SHAPE_NAME, mxRc_trendChart);
 // 注册脉冲控制组件
 mxCellRenderer.registerShape(mxRc_pulseControl.prototype.cst.SHAPE_NAME, mxRc_pulseControl);
+// 注册按钮控制组件
+mxCellRenderer.registerShape(mxRc_buttonControl.prototype.cst.SHAPE_NAME, mxRc_buttonControl);
 mxCellRenderer.registerShape(mxRc_panelKnob.prototype.cst.SHAPE_NAME, mxRc_panelKnob);
 mxCellRenderer.registerShape(mxRc_stepAdjuster.prototype.cst.SHAPE_NAME, mxRc_stepAdjuster);
 // 注册公式计算器组件

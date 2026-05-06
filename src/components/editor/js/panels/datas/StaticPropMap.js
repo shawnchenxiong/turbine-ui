@@ -325,7 +325,7 @@ export const StaticPointPropMap = {
             { cot: 3, label: '开启', min: null, max: null, val: 1 },
             { cot: 3, label: '停止', min: null, max: null, val: 0 },
         ],
-        props: ['rotateDirection', 'rotateSpeed'],
+        props: ['rotateDirection', 'rotateSpeed', 'rotateCustomSpeed'],
         category: 'anim',
     },
     'commonTwinkleAnim': { // 闪烁动画
@@ -347,7 +347,7 @@ export const StaticPointPropMap = {
             { cot: 3, label: '开启', min: null, max: null, val: 1 },
             { cot: 3, label: '停止', min: null, max: null, val: 0 },
         ],
-        props: ['twinkleSpeed'],
+        props: ['twinkleSpeed', 'twinkleCustomSpeed'],
         category: 'anim',
     },
     'singleClickEvent': { // 单击事件
@@ -574,7 +574,7 @@ export const StaticPointPropMap = {
         consType: 4,
         prefix: null,
         suffix: null,
-        props: ['dataLabelHeader', 'dataTitle', 'dataTitleFontSize', 'dataTitleFontColor', 'dataTitleSpacing', 'dataTitleUnit', 'dataControlHeader', 'dataValueFontSize', 'dataValueFontColor', 'dataValueSpacing'],
+        props: ['dataLabelHeader', 'dataTitle', 'dataTitleFontSize', 'dataTitleFontColor', 'dataTitleSpacing', 'dataTitleUnit', 'dataControlHeader', 'dataValueFontSize', 'dataValueFontColor', 'dataValueSpacing', 'ddpEnableCommand'],
         category: 'data',
     },
     // 数据详情面板 (dataDetailDisplay) 的弹窗绑定配置
@@ -594,6 +594,7 @@ export const StaticPointPropMap = {
             'ddpHeader',
             'ddpUnit',
             'ddpInfoLabel',
+            'ddpEnableCommand',
             'ddpHHVirvarId',
             'ddpHHWritable',
             'ddpHVirvarId',
@@ -602,6 +603,47 @@ export const StaticPointPropMap = {
             'ddpLWritable',
             'ddpLLVirvarId',
             'ddpLLWritable',
+        ],
+        category: 'data',
+    },
+    // 可配置面板 (configurablePanelDisplay) 的弹窗绑定配置
+    // 与数据详情面板风格一致，但参数行可自由配置（最多6行）
+    'configurablePanelValues': {
+        hasSaveClear: true,
+        hasVirvar: true,
+        dpropKey: 'configurablePanelValues',
+        virvarId: null,
+        name: '可配置面板',
+        outputType: 0,
+        key: 'style:configPanelMainValue',
+        consType: 4,
+        prefix: null,
+        suffix: null,
+        props: [
+            'cpdHeader',
+            'cpdUnit',
+            'cpdInfoLabel',
+            'cpdGaugeMin',
+            'cpdGaugeMax',
+            'cpdField1Header',
+            'cpdField1Label',
+            'cpdField1VirvarId',
+            'cpdField1Writable',
+            'cpdField2Label',
+            'cpdField2VirvarId',
+            'cpdField2Writable',
+            'cpdField3Label',
+            'cpdField3VirvarId',
+            'cpdField3Writable',
+            'cpdField4Label',
+            'cpdField4VirvarId',
+            'cpdField4Writable',
+            'cpdField5Label',
+            'cpdField5VirvarId',
+            'cpdField5Writable',
+            'cpdField6Label',
+            'cpdField6VirvarId',
+            'cpdField6Writable',
         ],
         category: 'data',
     },
@@ -705,6 +747,47 @@ export const StaticPointPropMap = {
         pulseConfirmEnabled: false,
         category: 'data',
     },
+    'buttonControlValues': { // 按钮控制组件配置
+        hasSaveClear: true,
+        hasVirvar: true,
+        dpropKey: 'buttonControlValues',
+        virvarId: null,
+        name: '目标点位',
+        outputType: 0,
+        key: 'style:btnTargetKey',
+        consType: 0,
+        prefix: null,
+        suffix: null,
+        props: [
+            'buttonControlHeader',
+            'btnCommandValue',
+            'btnOutputType'
+        ],
+        btnConfirmEnabled: false,
+        category: 'data',
+    },
+    'buttonControlStyleValues': { // 按钮控制组件样式配置（显示在样式栏）
+        hasSaveClear: false,
+        hasVirvar: false,
+        dpropKey: 'buttonControlStyleValues',
+        virvarId: null,
+        name: '按钮样式',
+        outputType: 0,
+        key: 'style:btnButtonStyle',
+        consType: 6,
+        prefix: null,
+        suffix: null,
+        props: [
+            'btnStyleHeader',
+            'btnText',
+            'btnBgColor',
+            'btnBgImage',
+            'btnTextColor',
+            'btnFontSize',
+            'btnRadius'
+        ],
+        category: 'style',
+    },
     'pulseControlStyleValues': { // 脉冲控制组件样式配置（显示在样式栏）
         hasSaveClear: false,
         hasVirvar: false,
@@ -748,6 +831,12 @@ export const StaticStylePropMap = {
         key: 'ddpInfoLabel',
         defVal: '',
         config: { type: 'text', placeholder: '设备编号或标签（留空自动取变量名）' }
+    },
+    'ddpEnableCommand': {
+        name: '是否下发命令',
+        type: 'switch',
+        key: 'ddpEnableCommand',
+        config: { trueLabel: '开启', falseLabel: '关闭' }
     },
     'ddpHHVirvarId': {
         name: '高高报警变量',
@@ -799,6 +888,163 @@ export const StaticStylePropMap = {
         name: '低低报警可下发',
         type: 'switch',
         key: 'ddpLLWritable',
+        config: { trueLabel: '可下发', falseLabel: '只读' }
+    },
+    // ── 可配置面板 (configurablePanelValues) 子属性 ──────────────────────
+    'cpdHeader': {
+        name: '可配置面板设置',
+        type: 'header',
+    },
+    'cpdUnit': {
+        name: '单位',
+        type: 'input',
+        key: 'cpdUnit',
+        defVal: '',
+        config: { type: 'text', placeholder: '如：m、℃、m³/h' }
+    },
+    'cpdInfoLabel': {
+        name: '信息栏标签',
+        type: 'input',
+        key: 'cpdInfoLabel',
+        defVal: '',
+        config: { type: 'text', placeholder: '留空自动取变量名' }
+    },
+    'cpdGaugeMin': {
+        name: '仪表最小刻度',
+        type: 'input',
+        key: 'cpdGaugeMin',
+        defVal: '0',
+        config: { type: 'number' }
+    },
+    'cpdGaugeMax': {
+        name: '仪表最大刻度',
+        type: 'input',
+        key: 'cpdGaugeMax',
+        defVal: '100',
+        config: { type: 'number' }
+    },
+    'cpdField1Header': {
+        name: '参数行1',
+        type: 'header',
+    },
+    'cpdField1Label': {
+        name: '参数1名称',
+        type: 'input',
+        key: 'cpdField1Label',
+        defVal: '',
+        config: { type: 'text', placeholder: '留空则不显示此行' }
+    },
+    'cpdField1VirvarId': {
+        name: '参数1变量',
+        type: 'virvarSelect',
+        key: 'cpdField1VirvarId',
+        defVal: '',
+        config: { placeholder: '选择绑定变量' }
+    },
+    'cpdField1Writable': {
+        name: '参数1可下发',
+        type: 'switch',
+        key: 'cpdField1Writable',
+        config: { trueLabel: '可下发', falseLabel: '只读' }
+    },
+    'cpdField2Label': {
+        name: '参数2名称',
+        type: 'input',
+        key: 'cpdField2Label',
+        defVal: '',
+        config: { type: 'text', placeholder: '留空则不显示此行' }
+    },
+    'cpdField2VirvarId': {
+        name: '参数2变量',
+        type: 'virvarSelect',
+        key: 'cpdField2VirvarId',
+        defVal: '',
+        config: { placeholder: '选择绑定变量' }
+    },
+    'cpdField2Writable': {
+        name: '参数2可下发',
+        type: 'switch',
+        key: 'cpdField2Writable',
+        config: { trueLabel: '可下发', falseLabel: '只读' }
+    },
+    'cpdField3Label': {
+        name: '参数3名称',
+        type: 'input',
+        key: 'cpdField3Label',
+        defVal: '',
+        config: { type: 'text', placeholder: '留空则不显示此行' }
+    },
+    'cpdField3VirvarId': {
+        name: '参数3变量',
+        type: 'virvarSelect',
+        key: 'cpdField3VirvarId',
+        defVal: '',
+        config: { placeholder: '选择绑定变量' }
+    },
+    'cpdField3Writable': {
+        name: '参数3可下发',
+        type: 'switch',
+        key: 'cpdField3Writable',
+        config: { trueLabel: '可下发', falseLabel: '只读' }
+    },
+    'cpdField4Label': {
+        name: '参数4名称',
+        type: 'input',
+        key: 'cpdField4Label',
+        defVal: '',
+        config: { type: 'text', placeholder: '留空则不显示此行' }
+    },
+    'cpdField4VirvarId': {
+        name: '参数4变量',
+        type: 'virvarSelect',
+        key: 'cpdField4VirvarId',
+        defVal: '',
+        config: { placeholder: '选择绑定变量' }
+    },
+    'cpdField4Writable': {
+        name: '参数4可下发',
+        type: 'switch',
+        key: 'cpdField4Writable',
+        config: { trueLabel: '可下发', falseLabel: '只读' }
+    },
+    'cpdField5Label': {
+        name: '参数5名称',
+        type: 'input',
+        key: 'cpdField5Label',
+        defVal: '',
+        config: { type: 'text', placeholder: '留空则不显示此行' }
+    },
+    'cpdField5VirvarId': {
+        name: '参数5变量',
+        type: 'virvarSelect',
+        key: 'cpdField5VirvarId',
+        defVal: '',
+        config: { placeholder: '选择绑定变量' }
+    },
+    'cpdField5Writable': {
+        name: '参数5可下发',
+        type: 'switch',
+        key: 'cpdField5Writable',
+        config: { trueLabel: '可下发', falseLabel: '只读' }
+    },
+    'cpdField6Label': {
+        name: '参数6名称',
+        type: 'input',
+        key: 'cpdField6Label',
+        defVal: '',
+        config: { type: 'text', placeholder: '留空则不显示此行' }
+    },
+    'cpdField6VirvarId': {
+        name: '参数6变量',
+        type: 'virvarSelect',
+        key: 'cpdField6VirvarId',
+        defVal: '',
+        config: { placeholder: '选择绑定变量' }
+    },
+    'cpdField6Writable': {
+        name: '参数6可下发',
+        type: 'switch',
+        key: 'cpdField6Writable',
         config: { trueLabel: '可下发', falseLabel: '只读' }
     },
     // ─────────────────────────────────────────────────────────────────────
@@ -1214,8 +1460,15 @@ export const StaticStylePropMap = {
             options: [{ key: null, title: '请选择' }, { key: '6', title: '慢速' }, { key: '3', title: '正常' }, {
                 key: '1',
                 title: '快速'
-            }]
+            }, { key: 'custom', title: '自定义' }]
         },
+    },
+    'rotateCustomSpeed': {
+        name: '自定义速度',
+        type: 'input',
+        key: 'rotateCustomSpeed',
+        config: { placeholder: '秒/圈' },
+        defVal: '3',
     },
     'twinkleSpeed': {
         name: '闪烁动画速度',
@@ -1225,8 +1478,15 @@ export const StaticStylePropMap = {
             options: [{ key: null, title: '请选择' }, { key: '1', title: '慢速' }, { key: '2', title: '正常' }, {
                 key: '3',
                 title: '快速'
-            }]
+            }, { key: 'custom', title: '自定义' }]
         },
+    },
+    'twinkleCustomSpeed': {
+        name: '自定义速度',
+        type: 'input',
+        key: 'twinkleCustomSpeed',
+        config: { placeholder: '秒/次' },
+        defVal: '2.5',
     },
     'flowFluidWidth': {
         name: '流体宽度',
@@ -2232,6 +2492,104 @@ export const StaticStylePropMap = {
             unit: 'px',
         },
     },
+    // =============== 按钮控制组件样式配置 ===============
+    'buttonControlHeader': {
+        name: '命令设置',
+        type: 'header',
+    },
+    'btnTargetKey': {
+        name: '目标点位',
+        type: 'virvar',
+        key: 'btnTargetKey',
+        config: {
+            placeholder: '选择要控制的点位'
+        },
+    },
+    'btnCommandValue': {
+        name: '下发值',
+        type: 'input',
+        key: 'btnCommandValue',
+        defVal: '1',
+        config: {
+            type: 'text',
+            placeholder: '输入点击时下发的值（默认1）'
+        },
+    },
+    'btnOutputType': {
+        name: '输出类型',
+        type: 'select',
+        key: 'btnOutputType',
+        defVal: 'numeric',
+        config: {
+            options: [
+                { key: 'numeric', title: '数值输出' },
+                { key: 'boolean', title: '布尔输出（true/false）' },
+                { key: 'string', title: '字符串输出' }
+            ]
+        },
+    },
+    'btnStyleHeader': {
+        name: '按钮样式',
+        type: 'header',
+    },
+    'btnText': {
+        name: '按钮文字',
+        type: 'input',
+        key: 'btnText',
+        defVal: '操作按钮',
+        config: {
+            type: 'text',
+            placeholder: '输入按钮显示文字'
+        },
+    },
+    'btnBgColor': {
+        name: '按钮背景',
+        type: 'color',
+        key: 'btnBgColor',
+        defVal: '#007bff',
+        config: {},
+    },
+    'btnBgImage': {
+        name: '导入样式',
+        type: 'image',
+        key: 'btnBgImage',
+        config: {
+            placeholder: '选择图片自定义按钮外观'
+        },
+    },
+    'btnTextColor': {
+        name: '文字颜色',
+        type: 'color',
+        key: 'btnTextColor',
+        defVal: '#ffffff',
+        config: {},
+    },
+    'btnFontSize': {
+        name: '字体大小',
+        type: 'input',
+        key: 'btnFontSize',
+        defVal: '12',
+        config: {
+            type: 'number',
+            min: 8,
+            max: 72,
+            step: 1,
+            unit: 'px',
+        },
+    },
+    'btnRadius': {
+        name: '圆角大小',
+        type: 'input',
+        key: 'btnRadius',
+        defVal: '10',
+        config: {
+            type: 'number',
+            min: 0,
+            max: 50,
+            step: 1,
+            unit: 'px',
+        },
+    },
     'fillColor': {
         name: '填充颜色',
         type: 'color',
@@ -2262,6 +2620,67 @@ export const StaticStylePropMap = {
             max: 100,
             step: 1,
             unit: '%',
+        },
+    },
+    'imageScaleMode': {
+        name: '缩放模式',
+        type: 'select',
+        key: 'imageScaleMode',
+        defVal: 'fill',
+        config: {
+            options: [
+                { key: 'fill', title: '填充缩放' },
+                { key: 'regular', title: '规则缩放' },
+                { key: 'nineSlice', title: '九宫格缩放' },
+                { key: 'crop', title: '裁剪缩放' },
+                { key: 'stretch', title: '非均匀拉伸' },
+            ]
+        },
+        onValueSet: function(value, cells, graph) {
+            if (value.key === 'crop') {
+                var geo = graph.getModel().getGeometry(cells[0]);
+                if (geo) {
+                    graph.setCellStyles('imageCropBase', Math.round(geo.width) + ',' + Math.round(geo.height), cells);
+                    graph.setCellStyles('imageCropBaseX', String(Math.round(geo.x)), cells);
+                    graph.setCellStyles('imageCropBaseY', String(Math.round(geo.y)), cells);
+                }
+            } else if (value.key === 'nineSlice') {
+                var geo = graph.getModel().getGeometry(cells[0]);
+                if (geo) {
+                    graph.setCellStyles('imageSliceBaseW', String(Math.round(geo.width)), cells);
+                    graph.setCellStyles('imageSliceBaseH', String(Math.round(geo.height)), cells);
+                }
+            }
+        },
+    },
+    'imageSliceH': {
+        name: '水平切片(px)',
+        type: 'input',
+        key: 'imageSliceH',
+        defVal: '10',
+        dependsOn: 'imageScaleMode',
+        dependsValue: 'nineSlice',
+        config: {
+            type: 'number',
+            min: 1,
+            max: 500,
+            step: 1,
+            unit: 'px',
+        },
+    },
+    'imageSliceV': {
+        name: '垂直切片(px)',
+        type: 'input',
+        key: 'imageSliceV',
+        defVal: '10',
+        dependsOn: 'imageScaleMode',
+        dependsValue: 'nineSlice',
+        config: {
+            type: 'number',
+            min: 1,
+            max: 500,
+            step: 1,
+            unit: 'px',
         },
     },
 };

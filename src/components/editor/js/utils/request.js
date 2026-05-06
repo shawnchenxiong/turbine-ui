@@ -1,7 +1,6 @@
 /* eslint-disable */
 
 import axios from './axios';
-import { ElMessage } from 'element-plus';
 
 import { mxRemoteServerRoot } from '../../constant';
 

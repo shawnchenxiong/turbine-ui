@@ -1486,24 +1486,38 @@ ChooseVirvarCell.prototype.init = function () {
         <div class="regex-bound-text" style="font-size:11px;padding:4px 8px;border-radius:2px;line-height:1.4;word-break:break-all;"></div>
     </div>`;
 
-    setTimeout(() => {
-        // 只在标准面板行（rcui-line-row）内调整父级布局，不影响自定义容器（如多变量卡片）
-        var p = rowBlockDiv.parentElement;
-        if (p && p.classList && p.classList.contains('rcui-line-row')) {
-            p.style.height = 'auto';
-            p.style.minHeight = '36px';
-            p.style.alignItems = 'flex-start';
-            p.style.paddingTop = '6px';
-            p.style.paddingBottom = '6px';
-            p.style.overflow = 'visible';
-            var pp = p.parentElement;
-            if (pp) {
-                pp.style.height = 'auto';
-                pp.style.minHeight = '40px';
-                pp.style.overflow = 'visible';
+    const fixParentLayout = () => {
+        // 向上查找并修复所有固定高度的父级容器，防止正则面板展开后溢出重叠
+        var el = rowBlockDiv.parentElement;
+        while (el && el !== document.body) {
+            if (el.classList) {
+                // 标准面板行（rcui-line-row）
+                if (el.classList.contains('rcui-line-row')) {
+                    el.style.height = 'auto';
+                    el.style.minHeight = '36px';
+                    el.style.alignItems = 'flex-start';
+                    el.style.paddingTop = '6px';
+                    el.style.paddingBottom = '6px';
+                    el.style.overflow = 'visible';
+                }
+                // 数据面板行（rcui-dynamic-data-panel-row）
+                if (el.classList.contains('rcui-dynamic-data-panel-row')) {
+                    el.style.height = 'auto';
+                    el.style.minHeight = '40px';
+                    el.style.overflow = 'visible';
+                }
+                // 数据面板行右侧区域（rcui-dynamic-data-panel-row-after）
+                if (el.classList.contains('rcui-dynamic-data-panel-row-after')) {
+                    el.style.height = 'auto';
+                    el.style.minHeight = '36px';
+                    el.style.overflow = 'visible';
+                }
             }
+            el = el.parentElement;
         }
-    }, 0);
+    };
+
+    setTimeout(fixParentLayout, 0);
 
     const modeCheckbox = rowBlockDiv.querySelector('.mode-toggle-checkbox');
     const labelNormal = rowBlockDiv.querySelector('.mode-label-normal');
@@ -1557,6 +1571,8 @@ ChooseVirvarCell.prototype.init = function () {
             updateBoundInfo();
             labelRegex.style.color = '#1890ff';
             labelNormal.style.color = '#666';
+            // 切到正则模式时重新修复父级布局，确保展开的元素不会溢出重叠
+            fixParentLayout();
         } else {
             normalModeDiv.style.display = 'block';
             regexModeRow1.style.display = 'none';

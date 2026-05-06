@@ -5,6 +5,20 @@ import { StaticPointPropMap } from "../panels/datas/StaticPropMap";
 
 export default ControlPanelDisplayDialog;
 
+// 页面 session 级内存缓存：key=panelId, value={ panel, updateTime }
+var _panelCache = {};
+
+// 监听编辑页保存面板的跨 Tab 广播，收到后清除对应缓存，下次打开时重新拉取
+if (typeof BroadcastChannel !== 'undefined') {
+    var _panelUpdateChannel = new BroadcastChannel('rc-scada-panel-updates');
+    _panelUpdateChannel.onmessage = function (e) {
+        if (e.data && e.data.type === 'panel-updated' && e.data.panelId) {
+            delete _panelCache[e.data.panelId];
+            console.log('[控制面板缓存] 跨Tab通知：已清除缓存, panelId:', e.data.panelId);
+        }
+    };
+}
+
 function ControlPanelDisplayDialog(app, panelOrId, triggerContext) {
     this.app = app;
     this.triggerContext = triggerContext || {};
@@ -139,18 +153,33 @@ ControlPanelDisplayDialog.prototype.show = async function () {
 
         var panelId = self.panelId;
 
-        try {
-            var directRes = await api.getControlPanelByIdRemote({ id: panelId });
-            var directData = directRes.data || directRes;
-            if (directData) {
-                var directPanel = null;
-                if (directData.result && directData.result.content) directPanel = directData.result;
-                else if (directData.content) directPanel = directData;
-                else if (directData.data && directData.data.content) directPanel = directData.data;
-                if (directPanel && directPanel.content) panel = directPanel;
+        // 先检查内存缓存，命中则跳过 HTTP 请求（预览页面核心优化）
+        if (_panelCache[panelId] && _panelCache[panelId].panel && _panelCache[panelId].panel.content) {
+            console.log('[控制面板缓存] 内存缓存命中，跳过请求, panelId:', panelId);
+            panel = _panelCache[panelId].panel;
+        } else {
+            try {
+                var directRes = await api.getControlPanelByIdRemote({ id: panelId });
+                var directData = directRes.data || directRes;
+                if (directData) {
+                    var directPanel = null;
+                    if (directData.result && directData.result.content) directPanel = directData.result;
+                    else if (directData.content) directPanel = directData;
+                    else if (directData.data && directData.data.content) directPanel = directData.data;
+                    if (directPanel && directPanel.content) {
+                        var remoteTime = directPanel.updateTime || 0;
+                        _panelCache[panelId] = { panel: directPanel, updateTime: remoteTime };
+                        console.log('[控制面板缓存] 已写入内存缓存, panelId:', panelId, 'updateTime:', remoteTime);
+                        panel = _panelCache[panelId].panel;
+                    }
+                }
+            } catch (directErr) {
+                console.warn('[控制面板加载] queryById 失败, 降级:', directErr);
+                if (_panelCache[panelId]) {
+                    console.log('[控制面板缓存] API 失败，使用内存缓存降级, panelId:', panelId);
+                    panel = _panelCache[panelId].panel;
+                }
             }
-        } catch (directErr) {
-            console.warn('[控制面板加载] queryById 失败, 降级:', directErr);
         }
 
         if (!panel) {
@@ -180,6 +209,11 @@ ControlPanelDisplayDialog.prototype.show = async function () {
                 var globalList = Array.isArray(results[1]) ? results[1] : extractList(results[1]);
                 globalList = globalList.filter(function (p) { return !p.scadaId; });
                 panel = projectList.concat(globalList).find(function (p) { return String(p.id) === String(panelId); });
+                if (panel && panel.content) {
+                    var remoteTime = panel.updateTime || 0;
+                    _panelCache[panelId] = { panel: panel, updateTime: remoteTime };
+                    console.log('[控制面板缓存] list fallback 已写入内存缓存, panelId:', panelId);
+                }
                 if (!panel || !panel.content) {
                     // 加载失败，关闭 loading 壳体
                     self.closeWindowWithAnimation(wnd);
