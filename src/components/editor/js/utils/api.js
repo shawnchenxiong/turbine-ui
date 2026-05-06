@@ -7,20 +7,31 @@ import request from './request';
 // ============================================
 const api = {};
 
-// 获取 token 和 tenant-id
-const token = localStorage.getItem('Access-Token');
-const tenantId = localStorage.getItem('TENANT_ID');
-
-// 设置 headers
-const headers = {
-    'Content-Type': 'application/json'
-};
-if (token) {
-    headers['X-Access-Token'] = token; // 根据实际情况添加 token
+/**
+ * 动态获取请求 headers —— 每次调用时实时读取 localStorage，
+ * 确保 token / tenant-id 始终为最新值（登录后写入的 key 为 'token'）。
+ */
+function getHeaders() {
+    const h = { 'Content-Type': 'application/json' };
+    const token = localStorage.getItem('token') || localStorage.getItem('Access-Token');
+    if (token) {
+        h['X-Access-Token'] = token;
+        h['Authorization'] = `Bearer ${token}`;
+    }
+    const tenantId = localStorage.getItem('tenant_id') || localStorage.getItem('TENANT_ID') || '0';
+    h['tenant-id'] = tenantId;
+    return h;
 }
-if (tenantId) {
-    headers['tenant-id'] = tenantId;
-}
+// 兼容旧引用：headers 现在是一个 getter，每次访问都返回最新值
+const headers = new Proxy({}, {
+    get(_, prop) { return getHeaders()[prop]; },
+    ownKeys() { return Object.keys(getHeaders()); },
+    getOwnPropertyDescriptor(_, prop) {
+        const h = getHeaders();
+        if (prop in h) return { configurable: true, enumerable: true, value: h[prop] };
+    },
+    has(_, prop) { return prop in getHeaders(); },
+});
 
 // ============================================
 // API 方法定义

@@ -250,8 +250,9 @@ const handleTenantSelectSuccess = async (tenantId: number, tenantName: string) =
   const loginResult = currentLoginResponse.value
   if (!loginResult) return
 
-  // 保存 Token 等信息
+  // 保存 Token 等信息（同时写入 Access-Token 兼容 SCADA 编辑器模块）
   localStorage.setItem('token', loginResult.token || '')
+  localStorage.setItem('Access-Token', loginResult.token || '')
   localStorage.setItem('isLoggedIn', 'true')
   localStorage.setItem('userInfo', JSON.stringify(loginResult.userInfo || {}))
   localStorage.setItem('username', loginForm.username)

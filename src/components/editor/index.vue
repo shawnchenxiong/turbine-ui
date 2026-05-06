@@ -102,10 +102,10 @@ export default {
   methods: {
     // 连接WebSocket
      connectWebSocket() {
-       // 获取租户ID
-       this.tenantId = localStorage.getItem('TENANT_ID');
+       // 获取租户ID（统一使用 'tenant_id' key，与登录页写入一致）
+       this.tenantId = localStorage.getItem('tenant_id') || localStorage.getItem('TENANT_ID');
        if (!this.tenantId) {
-         console.error('未找到租户ID');
+         console.error('[SCADA] 未找到租户ID（tenant_id），告警 WebSocket 无法连接');
          return;
        }
 

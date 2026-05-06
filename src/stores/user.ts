@@ -70,13 +70,18 @@ export const useUserStore = defineStore('user', () => {
       refreshToken.value = ''
       userInfo.value = null
       
-      // 清除所有 localStorage 中的用户相关数据
+      // 清除所有 localStorage 中的用户相关数据（含 SCADA 编辑器兼容 key）
       localStorage.removeItem('token')
+      localStorage.removeItem('Access-Token')
       localStorage.removeItem('refreshToken')
       localStorage.removeItem('isLoggedIn')
       localStorage.removeItem('userInfo')
       localStorage.removeItem('username')
       localStorage.removeItem('rememberedUsername')
+      localStorage.removeItem('userRoleCodes')
+      localStorage.removeItem('tenant_id')
+      localStorage.removeItem('tenant_name')
+      localStorage.removeItem('TENANT_ID')
 
       ElMessage.success('退出登录成功')
 
