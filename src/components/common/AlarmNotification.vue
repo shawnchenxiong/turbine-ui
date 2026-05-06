@@ -202,10 +202,14 @@ const resetPagination = () => {
   alarmList.value = [];
 };
 
-// 点击告警项 -> 跳转到历史告警页
+// 点击告警项 -> 根据确认状态跳转不同页面
 const handleAlarmClick = (alarm: DeviceLogItem) => {
   showPopover.value = false;
-  router.push('/pv/diagnosis/alarm-history');
+  if (alarm.isConfirm === 0) {
+    router.push('/pv/diagnosis/alarm-realtime');
+  } else {
+    router.push('/pv/diagnosis/alarm-history');
+  }
 };
 
 // 清空所有告警

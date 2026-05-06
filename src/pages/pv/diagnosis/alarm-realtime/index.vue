@@ -38,31 +38,27 @@
 
         <!-- 筛选区域 -->
         <div class="filter-area">
-          <el-row :gutter="12" align="middle">
-            <el-col :span="4">
-              <el-select v-model="filterLevel" placeholder="告警级别" clearable size="small" style="width: 100%">
-                <el-option label="一般" value="1" />
-                <el-option label="重要" value="2" />
-                <el-option label="紧急" value="3" />
+          <el-form :model="filter" ref="queryForm" :inline="true" @submit.prevent>
+            <el-form-item label="事件来源">
+              <el-input v-model="filter.source" placeholder="请输入事件来源" clearable size="small" />
+            </el-form-item>
+            <el-form-item label="告警内容">
+              <el-input v-model="filter.content" placeholder="请输入告警内容" clearable size="small" />
+            </el-form-item>
+            <el-form-item label="告警级别">
+              <el-select v-model="filter.level" placeholder="请选择" clearable size="small" style="width: 120px">
+                <el-option label="全部" value="" />
+                <el-option label="紧急" :value="1" />
+                <el-option label="严重" :value="2" />
+                <el-option label="一般" :value="3" />
               </el-select>
-            </el-col>
-            <el-col :span="4">
-              <el-select v-model="filterConfirmStatus" placeholder="确认状态" clearable size="small" style="width: 100%">
-                <el-option label="未确认" value="0" />
-                <el-option label="已确认" value="1" />
-              </el-select>
-            </el-col>
-            <el-col :span="4">
-              <el-input v-model="filterDeviceName" placeholder="设备名称" clearable size="small" />
-            </el-col>
-            <el-col :span="4">
-              <el-input v-model="filterAlarmName" placeholder="告警名称" clearable size="small" />
-            </el-col>
-            <el-col :span="4">
-              <el-button type="primary" size="small" @click="handleSearch">查询</el-button>
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" size="small" @click="handleSearch">搜索</el-button>
               <el-button size="small" @click="handleReset">重置</el-button>
-            </el-col>
-          </el-row>
+              <el-button type="warning" size="small" @click="handleBatchConfirm">批量确认</el-button>
+            </el-form-item>
+          </el-form>
         </div>
 
         <!-- 统计卡片 -->
@@ -77,7 +73,7 @@
           </div>
           <div class="stat-card stat-important">
             <div class="stat-number">{{ importantCount }}</div>
-            <div class="stat-label">重要告警</div>
+            <div class="stat-label">严重告警</div>
           </div>
           <div class="stat-card stat-normal">
             <div class="stat-number">{{ normalCount }}</div>
@@ -92,31 +88,39 @@
             stripe
             style="width: 100%"
             v-loading="loading"
+            @selection-change="handleSelectionChange"
             :header-cell-style="{ background: 'rgba(0,40,80,0.6)', color: '#00d4ff', fontSize: '12px', borderBottom: '1px solid rgba(0,212,255,0.2)' }"
             :cell-style="{ fontSize: '12px', borderBottom: '1px solid rgba(0,212,255,0.08)' }"
-            @row-click="handleRowClick"
             max-height="calc(100vh - 340px)"
           >
-            <el-table-column label="序号" width="55" align="center" type="index" :index="getIndex" />
-            <el-table-column label="告警级别" width="90" align="center">
+            <el-table-column type="selection" width="45" align="center" />
+            <el-table-column label="设备SN" min-width="120" prop="sn" />
+            <el-table-column label="创建时间" width="158" prop="time" align="center" />
+            <el-table-column label="事件来源" width="120" prop="source" align="center" show-overflow-tooltip />
+            <el-table-column label="事件类型" width="90" align="center">
               <template #default="{ row }">
-                <el-tag :type="getLevelTagType(row.level)" size="small" effect="dark">
-                  {{ getLevelText(row.level) }}
-                </el-tag>
+                {{ formatType(row.type) }}
               </template>
             </el-table-column>
-            <el-table-column label="告警内容" min-width="180" prop="content" show-overflow-tooltip />
-            <el-table-column label="厂站名称" width="140" prop="factoryName" align="center" show-overflow-tooltip />
-            <el-table-column label="设备名称" width="130" prop="deviceName" show-overflow-tooltip />
-            <el-table-column label="告警时间" width="158" prop="time" align="center" />
+            <el-table-column label="告警内容" min-width="200" prop="operationalInformation" show-overflow-tooltip />
+            <el-table-column label="告警级别" width="85" align="center">
+              <template #default="{ row }">
+                <el-tag
+                  :type="String(row.logLevel) === '1' ? 'danger' : String(row.logLevel) === '2' ? 'warning' : 'info'"
+                  size="small" effect="dark"
+                >{{ getLevelText(row.logLevel) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="整改建议" min-width="150" prop="suggest" show-overflow-tooltip />
+            <el-table-column label="事件归类" width="100" prop="categorize" align="center" />
             <el-table-column label="确认状态" width="85" align="center">
               <template #default="{ row }">
-                <span :style="{ color: row.isConfirm === 1 ? '#67c23a' : row.isConfirm === 2 ? '#0096ff' : '#ff4444' }">
-                  {{ getConfirmText(row.isConfirm) }}
+                <span :style="{ color: row.isConfirm === 1 ? '#67c23a' : '#ffb800' }">
+                  {{ row.isConfirm === 1 ? '已确认' : '未确认' }}
                 </span>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="140" align="center" fixed="right">
+            <el-table-column label="操作" width="120" align="center" fixed="right">
               <template #default="{ row }">
                 <el-button type="primary" link size="small" @click.stop="showDetail(row)">详情</el-button>
                 <el-button
@@ -124,11 +128,6 @@
                   type="warning" link size="small"
                   @click.stop="handleConfirm(row)"
                 >确认</el-button>
-                <el-button
-                  v-if="row.isConfirm !== 2"
-                  type="success" link size="small"
-                  @click.stop="handleEliminate(row)"
-                >消除</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -158,24 +157,16 @@
           destroy-on-close
         >
           <div v-if="selectedAlarm" class="detail-content">
-            <div class="detail-row">
-              <span class="detail-label">告警级别：</span>
-              <el-tag :type="getLevelTagType(selectedAlarm.level)" size="small" effect="dark">
-                {{ getLevelText(selectedAlarm.level) }}
-              </el-tag>
-            </div>
-            <div class="detail-row"><span class="detail-label">告警内容：</span><span class="detail-value">{{ selectedAlarm.content }}</span></div>
-            <div class="detail-row"><span class="detail-label">厂站名称：</span><span class="detail-value">{{ selectedAlarm.factoryName }}</span></div>
-            <div class="detail-row"><span class="detail-label">设备名称：</span><span class="detail-value">{{ selectedAlarm.deviceName }}</span></div>
-            <div class="detail-row"><span class="detail-label">设备类型：</span><span class="detail-value">{{ selectedAlarm.deviceType }}</span></div>
-            <div class="detail-row"><span class="detail-label">告警时间：</span><span class="detail-value">{{ selectedAlarm.time }}</span></div>
+            <div class="detail-row"><span class="detail-label">设备SN：</span><span class="detail-value">{{ selectedAlarm.sn }}</span></div>
+            <div class="detail-row"><span class="detail-label">创建时间：</span><span class="detail-value">{{ selectedAlarm.time }}</span></div>
+            <div class="detail-row"><span class="detail-label">事件来源：</span><span class="detail-value">{{ selectedAlarm.source }}</span></div>
+            <div class="detail-row"><span class="detail-label">事件类型：</span><span class="detail-value">{{ formatType(selectedAlarm.type) }}</span></div>
+            <div class="detail-row"><span class="detail-label">告警内容：</span><span class="detail-value">{{ selectedAlarm.operationalInformation }}</span></div>
+            <div class="detail-row"><span class="detail-label">告警详情：</span><span class="detail-value">{{ selectedAlarm.content }}</span></div>
+            <div class="detail-row"><span class="detail-label">告警级别：</span><el-tag :type="String(selectedAlarm.logLevel) === '1' ? 'danger' : String(selectedAlarm.logLevel) === '2' ? 'warning' : 'info'" size="small" effect="dark">{{ getLevelText(selectedAlarm.logLevel) }}</el-tag></div>
+            <div class="detail-row"><span class="detail-label">确认状态：</span><span class="detail-value"><span :style="{ color: selectedAlarm.isConfirm === 1 ? '#67c23a' : '#ffb800' }">{{ selectedAlarm.isConfirm === 1 ? '已确认' : '未确认' }}</span></span></div>
             <div class="detail-row"><span class="detail-label">整改建议：</span><span class="detail-value">{{ selectedAlarm.suggest }}</span></div>
-            <div class="detail-row">
-              <span class="detail-label">确认状态：</span>
-              <span :style="{ color: selectedAlarm.isConfirm === 1 ? '#67c23a' : selectedAlarm.isConfirm === 2 ? '#0096ff' : '#ff4444' }">
-                {{ getConfirmText(selectedAlarm.isConfirm) }}
-              </span>
-            </div>
+            <div class="detail-row"><span class="detail-label">事件归类：</span><span class="detail-value">{{ selectedAlarm.categorize }}</span></div>
           </div>
           <template #footer>
             <el-button @click="detailVisible = false">关闭</el-button>
@@ -186,26 +177,29 @@
   </DeviceMonitorLayout>
 </template>
 
-<script setup lang="ts">
-/**
- * 实时告警页面 - 对接真实 API 接口
- * 布局：左侧工艺流程树 + 顶部二级Tab导航 + 筛选栏 + 数据表格
- *
- * 真实API接口：
- * 1. getHistoryAlarmList (isReal=1) - 获取实时告警列表
- * 2. confirmAlarm - 确认告警
- * 3. eliminateAlarm - 消除告警
- */
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import DeviceMonitorLayout from '@/components/layout/DeviceMonitorLayout.vue'
-import dayjs from 'dayjs'
-import { getHistoryAlarmList, confirmAlarm, eliminateAlarm } from '@/api/alarm/history'
-import type { OperationLogItem } from '@/api/types/alarm/history'
+import request from '@/utils/request'
 
 const route = useRoute()
 const prefix = computed(() => route.path.startsWith('/es') ? '/es' : '/pv')
+
+// ==================== 数据类型 ====================
+interface DeviceLogItem {
+  id: string;
+  sn: string;
+  time: string;
+  source: string; 
+  type: string;
+  operationalInformation: string;
+  content: string;
+  logLevel: number;
+  suggest: string;
+  categorize: string;
+  isConfirm?: number;
+}
 
 // ==================== 二级导航标签 ====================
 const navTabs = computed(() => [
@@ -245,53 +239,78 @@ const handleNodeClick = (node: any) => {
 }
 
 // ==================== 状态 ====================
-const filterLevel = ref<string | undefined>(undefined)
-const filterConfirmStatus = ref<string | undefined>(undefined)
-const filterDeviceName = ref('')
-const filterAlarmName = ref('')
+const filter = ref({
+  source: '',
+  content: '',
+  level: ''
+})
 const currentPage = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
 const loading = ref(false)
+const selectedRows = ref<DeviceLogItem[]>([])
 const detailVisible = ref(false)
-const selectedAlarm = ref<OperationLogItem | null>(null)
-const alarmList = ref<OperationLogItem[]>([])
+const selectedAlarm = ref<DeviceLogItem | null>(null)
+const alarmList = ref<DeviceLogItem[]>([])
 
 // ==================== 统计（从列表数据计算） ====================
 const totalCount = computed(() => total.value)
-const urgentCount = computed(() => alarmList.value.filter(a => String(a.level) === '3').length)
-const importantCount = computed(() => alarmList.value.filter(a => String(a.level) === '2').length)
-const normalCount = computed(() => alarmList.value.filter(a => String(a.level) === '1').length)
+const urgentCount = computed(() => alarmList.value.filter(a => String(a.logLevel) === '1').length)
+const importantCount = computed(() => alarmList.value.filter(a => String(a.logLevel) === '2').length)
+const normalCount = computed(() => alarmList.value.filter(a => String(a.logLevel) === '3').length)
 
 // ==================== 工具方法 ====================
-const getLevelText = (level: number | string) => ({ '1': '一般', '2': '重要', '3': '紧急', 1: '一般', 2: '重要', 3: '紧急' }[level] || '未知')
-const getLevelTagType = (level: number | string) => ({ '1': 'info', '2': 'warning', '3': 'danger', 1: 'info', 2: 'warning', 3: 'danger' }[level] || 'info') as any
-const getConfirmText = (status: number) => ({ 0: '未确认', 1: '已确认', 2: '已消除' }[status] || '未知')
-const getIndex = (index: number) => (currentPage.value - 1) * pageSize.value + index + 1
+const getLevelText = (level: number | string) => {
+  const levelNum = typeof level === 'string' ? parseInt(level) : level;
+  if (levelNum === 1) return '紧急';
+  if (levelNum === 2) return '严重';
+  return '一般';
+};
+const formatType = (type: string | number) => String(type) === '0' ? '告警' : '操作';
 
-// ==================== 真实API：加载告警列表 ====================
+// ==================== 真实API：加载实时告警列表 ====================
 async function loadAlarmList() {
   loading.value = true
   try {
-    const result = await getHistoryAlarmList({
-      pageNum: currentPage.value,
+    const params: Record<string, any> = {
+      page: currentPage.value,
       pageSize: pageSize.value,
-      isReal: 1, // 实时告警标识
-      ...(filterLevel.value ? { alarmLevel: filterLevel.value } : {}),
-      ...(filterConfirmStatus.value ? { confirmStatus: filterConfirmStatus.value } : {}),
-      ...(filterDeviceName.value ? { deviceName: filterDeviceName.value } : {}),
-      ...(filterAlarmName.value ? { alarmName: filterAlarmName.value } : {}),
-    })
-
-    if (result.code === 200) {
-      alarmList.value = result.data.list
-      total.value = result.data.total
-    } else {
-      console.error('[实时告警] 请求失败:', result.message)
+      isConfirm: 0 // 实时告警强制查询未确认状态
     }
+    if (filter.value.source) params.source = filter.value.source
+    if (filter.value.content) params.content = filter.value.content
+    if (filter.value.level) params.level = filter.value.level
+
+    const raw: any = await request.get('/deviceLog/list', { params })
+    let list: DeviceLogItem[] = [];
+    let tot = 0;
+    
+    if (raw) {
+      if (raw.code === 200) {
+        if (raw.data && Array.isArray(raw.data.records)) {
+          list = raw.data.records;
+          tot = raw.data.total;
+        } else if (Array.isArray(raw.data)) {
+          list = raw.data;
+          tot = raw.total || list.length;
+        } else if (raw.result && Array.isArray(raw.result.data)) {
+          list = raw.result.data;
+          tot = raw.result.total || list.length;
+        } else if (raw.result && Array.isArray(raw.result.records)) {
+          list = raw.result.records;
+          tot = raw.result.total || list.length;
+        }
+      } else if (Array.isArray(raw)) {
+        list = raw;
+        tot = raw.length;
+      }
+    }
+
+    alarmList.value = list
+    total.value = tot
   } catch (error: any) {
     console.error('[实时告警] 加载失败:', error)
-    ElMessage.error('获取实时告警列表失败: ' + (error.message || '网络异常'))
+    ElMessage.error('获取实时告警列表失败')
   } finally {
     loading.value = false
   }
@@ -300,53 +319,69 @@ async function loadAlarmList() {
 // ==================== 事件处理 ====================
 const handleSearch = () => { currentPage.value = 1; loadAlarmList() }
 const handleReset = () => {
-  filterLevel.value = undefined
-  filterConfirmStatus.value = undefined
-  filterDeviceName.value = ''
-  filterAlarmName.value = ''
+  filter.value = { source: '', content: '', level: '' }
   selectedNode.value = ''
   currentPage.value = 1
   loadAlarmList()
 }
+const handleSelectionChange = (rows: DeviceLogItem[]) => { selectedRows.value = rows }
 
-const handleRowClick = (row: OperationLogItem) => { showDetail(row) }
-const showDetail = (row: OperationLogItem) => {
+const showDetail = (row: DeviceLogItem) => {
   selectedAlarm.value = { ...row }
   detailVisible.value = true
 }
 
-/** 确认告警 - 调用真实API: /api/operation-logs/confirm */
-const handleConfirm = async (row: OperationLogItem) => {
-  if (!row.id) return
+/** 批量确认事件 */
+const handleBatchConfirm = async () => {
+  if (selectedRows.value.length === 0) {
+    ElMessage.warning('请先选择要确认的事件')
+    return
+  }
+  const unconfirmedRows = selectedRows.value.filter(r => r.isConfirm === 0)
+  if (unconfirmedRows.length === 0) {
+    ElMessage.warning('选中的事件均已确认')
+    return
+  }
+
   try {
-    await ElMessageBox.prompt('请输入确认意见', '确认告警', {
-      confirmButtonText: '确认',
+    await ElMessageBox.confirm(`确认批量确认 ${unconfirmedRows.length} 条事件？`, '批量确认', {
+      confirmButtonText: '确定',
       cancelButtonText: '取消',
-      inputPattern: /.+/,
-      inputErrorMessage: '确认意见不能为空',
+      type: 'warning'
     })
-    .then(async ({ value }) => {
-      await confirmAlarm({ id: row.id!, confirmOpinions: value })
-      ElMessage.success('告警已确认')
-      loadAlarmList() // 刷新列表
-    })
+
+    let successCount = 0
+    for (const row of unconfirmedRows) {
+      if (row.id) {
+        try {
+          const res: any = await request.post('/deviceLog/confirm', { id: row.id })
+          if (res && res.code === 200) successCount++
+        } catch { /* 单条失败继续 */ }
+      }
+    }
+    ElMessage.success(`成功确认 ${successCount} 条事件`)
+    loadAlarmList()
   } catch {
     // 用户取消
   }
 }
 
-/** 消除告警 - 调用真实API: /api/operation-logs/eliminate */
-const handleEliminate = async (row: OperationLogItem) => {
+/** 确认告警 */
+const handleConfirm = async (row: DeviceLogItem) => {
   if (!row.id) return
   try {
-    await ElMessageBox.confirm('确认消除该告警？', '消除告警', {
-      confirmButtonText: '确定',
+    await ElMessageBox.confirm('是否确认该告警事件?', '确认告警', {
+      confirmButtonText: '确认',
       cancelButtonText: '取消',
-      type: 'warning'
+      type: 'warning',
     })
-    await eliminateAlarm({ id: row.id! })
-    ElMessage.success('告警已消除')
-    loadAlarmList() // 刷新列表
+    const res: any = await request.post('/deviceLog/confirm', { id: row.id })
+    if (res && res.code === 200) {
+      ElMessage.success('告警已确认')
+      loadAlarmList()
+    } else {
+      ElMessage.error(res?.message || '确认失败')
+    }
   } catch {
     // 用户取消
   }
