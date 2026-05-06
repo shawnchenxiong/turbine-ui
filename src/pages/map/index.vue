@@ -61,7 +61,7 @@ const goToSystem = () => {
 onMounted(async () => {
   const Cesium = await import('cesium')
 
-  // 设置 Cesium Ion Token（用于加载地形和 OSM 建筑）
+  // 设置 Cesium Ion Token
   const cesiumToken = import.meta.env.VITE_CESIUM_TOKEN
   if (cesiumToken) {
     Cesium.Ion.defaultAccessToken = cesiumToken
@@ -69,110 +69,99 @@ onMounted(async () => {
     console.warn('[Map] VITE_CESIUM_TOKEN 未配置，3D 地形和建筑可能无法加载')
   }
 
-  // 天地图 Key
-  const tk = import.meta.env.VITE_TIANDITU_TK
-  if (!tk || tk === 'your_tianditu_key_here') {
-    console.warn('[Map] 天地图 Key 未配置')
-  }
-
   loadingText.value = '正在创建三维场景...'
 
   // ========== 创建 Viewer（带地形）==========
+  const viewerOptions: any = {
+    animation: false,
+    timeline: false,
+    baseLayerPicker: false,
+    geocoder: false,
+    homeButton: false,
+    sceneModePicker: false,
+    navigationHelpButton: false,
+    fullscreenButton: false,
+    infoBox: false,
+    selectionIndicator: false,
+    creditContainer: document.createElement('div'),
+    baseLayer: false, // 不使用默认底图，后面手动添加
+  }
+
   try {
     const terrainProvider = await Cesium.CesiumTerrainProvider.fromIonAssetId(1, {
       requestVertexNormals: true,
+      requestWaterMask: true,
     })
-    viewer = new Cesium.Viewer('cesiumContainer', {
-      animation: false,
-      timeline: false,
-      baseLayerPicker: false,
-      geocoder: false,
-      homeButton: false,
-      sceneModePicker: false,
-      navigationHelpButton: false,
-      fullscreenButton: false,
-      infoBox: false,
-      selectionIndicator: false,
-      creditContainer: document.createElement('div'),
-      terrainProvider: terrainProvider,
-    })
+    viewerOptions.terrainProvider = terrainProvider
   } catch {
     console.warn('[Map] Cesium Ion 地形加载失败，使用默认地形')
-    viewer = new Cesium.Viewer('cesiumContainer', {
-      animation: false,
-      timeline: false,
-      baseLayerPicker: false,
-      geocoder: false,
-      homeButton: false,
-      sceneModePicker: false,
-      navigationHelpButton: false,
-      fullscreenButton: false,
-      infoBox: false,
-      selectionIndicator: false,
-      creditContainer: document.createElement('div'),
-    })
   }
 
-  // 启用深度检测（建筑遮挡关系）
+  viewer = new Cesium.Viewer('cesiumContainer', viewerOptions)
+
+  // 启用深度检测
   viewer.scene.globe.depthTestAgainstTerrain = true
 
   // ========== 影像图层 ==========
-  viewer.imageryLayers.removeAll()
+  // ArcGIS 卫星影像（可靠、无需 API key、有国内高清影像）
+  const arcgisProvider = new Cesium.UrlTemplateImageryProvider({
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    maximumLevel: 19,
+  })
+  viewer.imageryLayers.addImageryProvider(arcgisProvider)
 
-  // 天地图矢量底图
+  // 天地图中文标注叠加（如果 key 可用）
+  const tk = import.meta.env.VITE_TIANDITU_TK
   if (tk && tk !== 'your_tianditu_key_here') {
-    const vecLayer = new Cesium.WebMapTileServiceImageryProvider({
-      url: `https://t{s}.tianditu.gov.cn/vec_w/wmts?tk=${tk}`,
-      layer: 'vec',
-      style: 'default',
-      tileMatrixSetID: 'w',
-      format: 'tiles',
-      subdomains: ['0', '1', '2', '3', '4', '5', '6', '7'],
-      maximumLevel: 18,
-    })
-    viewer.imageryLayers.addImageryProvider(vecLayer)
-
-    // 天地图中文标注
-    const cvaLayer = new Cesium.WebMapTileServiceImageryProvider({
-      url: `https://t{s}.tianditu.gov.cn/cva_w/wmts?tk=${tk}`,
-      layer: 'cva',
-      style: 'default',
-      tileMatrixSetID: 'w',
-      format: 'tiles',
-      subdomains: ['0', '1', '2', '3', '4', '5', '6', '7'],
-      maximumLevel: 18,
-    })
-    viewer.imageryLayers.addImageryProvider(cvaLayer)
+    try {
+      const cvaProvider = new Cesium.UrlTemplateImageryProvider({
+        url: `https://t{s}.tianditu.gov.cn/cva_w/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=cva&STYLE=default&TILEMATRIXSET=w&FORMAT=tiles&TILECOL={x}&TILEROW={y}&TILEMATRIX={z}&tk=${tk}`,
+        subdomains: ['0', '1', '2', '3', '4', '5', '6', '7'],
+        maximumLevel: 18,
+      })
+      viewer.imageryLayers.addImageryProvider(cvaProvider)
+    } catch (e) {
+      console.warn('[Map] 天地图标注加载失败:', e)
+    }
   }
 
-  // ========== 场景风格 ==========
+  // ========== 场景风格 — DEM 高程渲染效果 ==========
   viewer.scene.backgroundColor = new Cesium.Color(0.02, 0.06, 0.12, 1.0)
+
+  // 启用光照 — 产生阴影渲染效果
   viewer.scene.globe.enableLighting = true
+
+  // 地形夸张系数（增强地形起伏感）
+  viewer.scene.verticalExaggeration = 1.5
+
+  // 雾效
   viewer.scene.fog.enabled = true
-  viewer.scene.fog.density = 0.0001
+  viewer.scene.fog.density = 0.0002
+
+  // 大气效果
   viewer.scene.skyAtmosphere.show = true
   viewer.scene.globe.showGroundAtmosphere = true
+
+  // 地球填充色（无影像区域底色）
+  viewer.scene.globe.baseColor = new Cesium.Color(0.15, 0.05, 0.05, 1.0)
 
   // ========== 加载 OSM 3D 建筑 ==========
   loadingText.value = '正在加载建筑物数据...'
   try {
     const osmBuildingsTileset = await Cesium.createOsmBuildingsAsync()
-
-    // SimCity 风格着色：根据建筑高度使用不同颜色
     osmBuildingsTileset.style = new Cesium.Cesium3DTileStyle({
       color: {
         conditions: [
-          ["${feature['cesium#estimatedHeight']} >= 80", "color('#e91e63')"],      // 高层：粉红
-          ["${feature['cesium#estimatedHeight']} >= 50", "color('#ff5722')"],      // 中高层：深橙
-          ["${feature['cesium#estimatedHeight']} >= 30", "color('#ff9800')"],      // 中层：橙
-          ["${feature['cesium#estimatedHeight']} >= 20", "color('#ffc107')"],      // 中低层：琥珀
-          ["${feature['cesium#estimatedHeight']} >= 10", "color('#4fc3f7')"],      // 低层：亮蓝
-          ["true", "color('#29b6f6')"],                                             // 默认：蓝
+          ["${feature['cesium#estimatedHeight']} >= 80", "color('#e91e63')"],
+          ["${feature['cesium#estimatedHeight']} >= 50", "color('#ff5722')"],
+          ["${feature['cesium#estimatedHeight']} >= 30", "color('#ff9800')"],
+          ["${feature['cesium#estimatedHeight']} >= 20", "color('#ffc107')"],
+          ["${feature['cesium#estimatedHeight']} >= 10", "color('#4fc3f7')"],
+          ["true", "color('#29b6f6')"],
         ],
       },
       show: true,
     })
-
     viewer.scene.primitives.add(osmBuildingsTileset)
   } catch (e) {
     console.warn('[Map] OSM 建筑加载失败:', e)
@@ -208,7 +197,6 @@ onMounted(async () => {
   // ========== 鹤问湖一期工厂标记 ==========
   loadingText.value = '正在渲染工厂标记...'
 
-  // 工厂标记点（闪烁效果）
   const factoryEntity = viewer.entities.add({
     name: '鹤问湖一期工厂',
     position: Cesium.Cartesian3.fromDegrees(factoryLon, factoryLat),
@@ -236,33 +224,22 @@ onMounted(async () => {
     },
   })
 
-  // 工厂核心建筑群 — SimCity 风格的大型工厂建筑
+  // 工厂核心建筑群
   const factoryBuildings = [
-    // 主厂房（蓝色大方块）
     { dLon: 0, dLat: 0, w: 200, d: 150, h: 120, color: '#1e88e5' },
-    // 二号厂房
     { dLon: 0.002, dLat: 0.001, w: 160, d: 120, h: 80, color: '#00acc1' },
-    // 圆形生化池 A
     { dLon: -0.0015, dLat: 0.001, r: 60, h: 30, color: '#7e57c2' },
-    // 圆形生化池 B
     { dLon: -0.0015, dLat: 0.002, r: 60, h: 30, color: '#7e57c2' },
-    // 沉淀池
     { dLon: 0.0015, dLat: -0.001, w: 180, d: 60, h: 25, color: '#26a69a' },
-    // 污泥脱水间
     { dLon: 0.003, dLat: 0, w: 100, d: 80, h: 60, color: '#ef5350' },
-    // 鼓风机房
     { dLon: -0.002, dLat: -0.001, w: 80, d: 60, h: 50, color: '#ffa726' },
-    // 综合楼
     { dLon: 0.002, dLat: -0.0015, w: 60, d: 40, h: 90, color: '#42a5f5' },
-    // 变电站
     { dLon: -0.003, dLat: 0, w: 50, d: 40, h: 40, color: '#ec407a' },
-    // 加药间
     { dLon: 0.001, dLat: 0.0025, w: 70, d: 50, h: 45, color: '#66bb6a' },
   ]
 
   factoryBuildings.forEach((b) => {
     if (b.r) {
-      // 圆柱形（水池）
       viewer.entities.add({
         name: '工厂建筑',
         position: Cesium.Cartesian3.fromDegrees(factoryLon + b.dLon, factoryLat + b.dLat, (b.h || 30) / 2),
@@ -276,7 +253,6 @@ onMounted(async () => {
         },
       })
     } else {
-      // 方形建筑
       viewer.entities.add({
         name: '工厂建筑',
         position: Cesium.Cartesian3.fromDegrees(factoryLon + b.dLon, factoryLat + b.dLat, (b.h || 50) / 2),
@@ -290,15 +266,15 @@ onMounted(async () => {
     }
   })
 
-  // ========== 相机飞行到九江市 ==========
+  // ========== 相机飞行 — 斜上方俯视（约 35°）展现 DEM 立体效果 ==========
   viewer.camera.flyTo({
-    destination: Cesium.Cartesian3.fromDegrees(factoryLon, factoryLat - 0.04, 3000),
+    destination: Cesium.Cartesian3.fromDegrees(factoryLon, factoryLat - 0.05, 5000),
     orientation: {
-      heading: Cesium.Math.toRadians(15),
-      pitch: Cesium.Math.toRadians(-30),
+      heading: Cesium.Math.toRadians(10),
+      pitch: Cesium.Math.toRadians(-35),
       roll: 0,
     },
-    duration: 2,
+    duration: 2.5,
   })
 
   // ========== 点击事件 ==========

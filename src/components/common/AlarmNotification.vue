@@ -6,7 +6,7 @@
     @mousedown="handleMouseDown"
   >
     <!-- 铃铛按钮 -->
-    <el-badge :value="totalCount" :max="99" :hidden="totalCount === 0" class="bell-badge">
+    <el-badge :value="unconfirmedCount" :max="99" :hidden="unconfirmedCount === 0" class="bell-badge">
       <el-button 
         :icon="Bell" 
         circle 
@@ -44,21 +44,22 @@
               class="alarm-item"
               @click="handleAlarmClick(alarm)"
             >
-              <div class="alarm-badge" :class="`alarm-level-${getAlarmLevelNumber(alarm.level)}`">
-                {{ getLevelText(alarm.level) }}
+              <div class="alarm-badge" :class="`alarm-level-${getAlarmLevelNumber(alarm.logLevel)}`">
+                {{ getLevelText(alarm.logLevel) }}
               </div>
               <div class="alarm-content">
                 <div 
                   class="alarm-title" 
-                  :title="alarm.content && alarm.content.length > 30 ? alarm.content : ''"
+                  :title="alarm.operationalInformation && alarm.operationalInformation.length > 30 ? alarm.operationalInformation : ''"
                 >
-                  {{ alarm.content }}
+                  <el-badge is-dot :hidden="alarm.isConfirm === 1" class="unread-dot" />
+                  {{ alarm.operationalInformation || alarm.content }}
                 </div>
                 <div 
                   class="alarm-desc" 
                   :title="alarm.suggest && alarm.suggest.length > 50 ? alarm.suggest : ''"
                 >
-                  {{ alarm.suggest || alarm.deviceName }}
+                  {{ alarm.suggest || alarm.source }}
                 </div>
               </div>
               <div class="alarm-time">{{ alarm.time }}</div>
@@ -87,24 +88,30 @@ import { ref, onMounted, onUnmounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { Bell, Delete, Loading } from '@element-plus/icons-vue';
 import dayjs from 'dayjs';
+import request from '@/utils/request';
 
 const router = useRouter();
 
 // 告警数据类型
-interface MockAlarmItem {
-  id: number;
-  level: number;      // 1-一般, 2-重要, 3-紧急
-  content: string;
-  suggest: string;
-  deviceName: string;
+interface DeviceLogItem {
+  id: string;
+  sn: string;
   time: string;
-  source: string;
+  source: string; 
+  type: string;
+  operationalInformation: string;
+  content: string;
+  logLevel: number;
+  suggest: string;
+  categorize: string;
+  isConfirm?: number; // 0:未确认 1:已确认
 }
 
 // 状态
 const showPopover = ref(false);
-const alarmList = ref<MockAlarmItem[]>([]);
+const alarmList = ref<DeviceLogItem[]>([]);
 const totalCount = ref(0);
+const unconfirmedCount = ref(0);
 let refreshTimer: number | null = null;
 
 // 分页相关
@@ -160,21 +167,20 @@ const handleScroll = (scrollInfo: { scrollTop: number; scrollLeft: number; }) =>
   }
 };
 
-// 获取告警等级文本（level 是数字：1-一般, 2-重要, 3-紧急）
+// 获取告警等级文本
 const getLevelText = (level: number | string): string => {
   const levelNum = typeof level === 'string' ? parseInt(level) : level;
-  const levelMap: Record<number, string> = {
-    1: '一般',
-    2: '重要',
-    3: '紧急'
-  };
-  return levelMap[levelNum] || '一般';
+  if (levelNum === 1) return '紧急';
+  if (levelNum === 2) return '严重';
+  return '一般';
 };
 
-// 获取告警等级对应的数字（用于样式）
+// 获取告警等级对应的数字（用于样式：3为红，2为黄，1为蓝）
 const getAlarmLevelNumber = (level: number | string): number => {
   const levelNum = typeof level === 'string' ? parseInt(level) : level;
-  return levelNum || 1;
+  if (levelNum === 1) return 3; // 红色 (紧急)
+  if (levelNum === 2) return 2; // 黄色 (严重)
+  return 1; // 蓝色 (一般)
 };
 
 // 切换弹窗显示
@@ -196,10 +202,10 @@ const resetPagination = () => {
   alarmList.value = [];
 };
 
-// 点击告警项 -> 跳转到实时告警页
-const handleAlarmClick = (alarm: MockAlarmItem) => {
+// 点击告警项 -> 跳转到历史告警页
+const handleAlarmClick = (alarm: DeviceLogItem) => {
   showPopover.value = false;
-  router.push('/pv/diagnosis/alarm-realtime');
+  router.push('/pv/diagnosis/alarm-history');
 };
 
 // 清空所有告警
@@ -211,7 +217,7 @@ const handleClearAll = () => {
 // 前往告警列表页面
 const handleGoToList = () => {
   showPopover.value = false;
-  router.push('/pv/diagnosis/alarm-realtime');
+  router.push('/pv/diagnosis/alarm-history');
 };
 
 // 告警处理完成后的回调
@@ -235,40 +241,76 @@ const loadMore = async () => {
   }
 };
 
-// ========== 生成模拟三级告警数据 ==========
-const generateMockAlarms = (): MockAlarmItem[] => {
-  const sources = ['预处理', 'I段AAO', '二沉池及出水', '污泥脱水', '鼓风机房', '高效沉淀池', '反硝化深床滤池', '加药系统', 'II段AAO'];
-  const devices = ['1#提升泵', '2#鼓风机', '进水闸门', 'PAC加药泵', '回流泵', '3#搅拌器', '脱水机A'];
-  const urgentContents = ['设备过载严重，请立即停机检修', '温度超限告警，达危险阈值', 'pH值严重超标，出水不合格'];
-  const importantContents = ['设备运行参数偏离标准', '液位传感器测量值偏高', 'COD浓度接近上限', '溶解氧浓度持续偏低'];
-  const normalContents = ['设备巡检提醒：已到维护周期', '通信延迟轻微增大', '数据采集间隔异常', '备用设备未就绪'];
-  const suggests = ['建议立即安排维修人员现场处理', '建议调整设备运行参数', '建议检查传感器接线', '建议提高巡检频次'];
-  const items: MockAlarmItem[] = [];
-  const now = dayjs();
-  for (let i = 0; i < 12; i++) {
-    const r = Math.random();
-    const level = r < 0.25 ? 3 : r < 0.55 ? 2 : 1;
-    const contents = level === 3 ? urgentContents : level === 2 ? importantContents : normalContents;
-    items.push({
-      id: 2000 + i,
-      level,
-      content: contents[Math.floor(Math.random() * contents.length)],
-      suggest: suggests[Math.floor(Math.random() * suggests.length)],
-      deviceName: devices[Math.floor(Math.random() * devices.length)],
-      time: now.subtract(Math.floor(Math.random() * 180), 'minute').format('MM-DD HH:mm'),
-      source: sources[Math.floor(Math.random() * sources.length)]
-    });
-  }
-  items.sort((a, b) => b.level - a.level); // 紧急排前面
-  return items;
-};
-
-// 加载告警数据（模拟）
+/**
+ * 加载真实告警数据 (对接/jeecg-boot/deviceLog/list)
+ */
 const loadAlarmData = async () => {
-  const data = generateMockAlarms();
-  alarmList.value = data;
-  totalCount.value = data.length;
-  hasMore.value = false;
+  try {
+    // 1. 获取告警列表（包含已确认和未确认）用于气泡展示
+    const raw: any = await request.get('/deviceLog/list', {
+      params: {
+        page: currentPage.value,
+        pageSize: pageSize.value,
+        _t: new Date().getTime()
+      }
+    });
+    
+    // 2. 获取未确认的告警总数（isConfirm = 0）用于红色角标
+    const unconfirmRaw: any = await request.get('/deviceLog/list', {
+      params: {
+        page: 1,
+        pageSize: 1,
+        isConfirm: 0,
+        _t: new Date().getTime()
+      }
+    });
+    
+    let list: DeviceLogItem[] = [];
+    let total = 0;
+    
+    // 解析列表响应
+    if (raw) {
+      if (raw.code === 200) {
+        if (raw.data && Array.isArray(raw.data.records)) {
+          list = raw.data.records;
+          total = raw.data.total;
+        } else if (Array.isArray(raw.data)) {
+          list = raw.data;
+          total = raw.total || list.length;
+        } else if (raw.result && Array.isArray(raw.result.data)) {
+          list = raw.result.data;
+          total = raw.result.total || list.length;
+        } else if (raw.result && Array.isArray(raw.result.records)) {
+          list = raw.result.records;
+          total = raw.result.total || list.length;
+        }
+      } else if (Array.isArray(raw)) {
+        list = raw;
+        total = raw.length;
+      }
+    }
+    
+    // 解析未确认数响应
+    let unconfirmedTot = 0;
+    if (unconfirmRaw) {
+      if (unconfirmRaw.code === 200) {
+        if (unconfirmRaw.data?.total !== undefined) unconfirmedTot = unconfirmRaw.data.total;
+        else if (unconfirmRaw.result?.total !== undefined) unconfirmedTot = unconfirmRaw.result.total;
+        else if (unconfirmRaw.total !== undefined) unconfirmedTot = unconfirmRaw.total;
+      }
+    }
+    
+    if (currentPage.value === 1) {
+      alarmList.value = list;
+    } else {
+      alarmList.value = [...alarmList.value, ...list];
+    }
+    totalCount.value = total;
+    unconfirmedCount.value = unconfirmedTot;
+    hasMore.value = alarmList.value.length < total;
+  } catch (error) {
+    console.error('获取告警数据失败', error);
+  }
 };
 
 // 启动定时刷新
@@ -637,5 +679,13 @@ onUnmounted(() => {
 .alarm-fade-leave-to {
   opacity: 0;
   transform: translateY(10px) scale(0.95);
+}
+
+.unread-dot {
+  margin-right: 6px;
+  transform: translateY(-2px);
+  :deep(.el-badge__content) {
+    background-color: #ff4444;
+  }
 }
 </style>
