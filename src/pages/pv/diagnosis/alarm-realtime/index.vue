@@ -177,6 +177,7 @@
   </DeviceMonitorLayout>
 </template>
 
+<script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'

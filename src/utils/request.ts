@@ -11,7 +11,12 @@ let isTokenExpired = false
 const handleTokenExpired = () => {
   if (isTokenExpired) return
   isTokenExpired = true
-  ElMessage.error('登录已失效，请重新登录')
+  ElMessage({
+    message: '登录已失效，请重新登录',
+    type: 'error',
+    showClose: true,
+    duration: 5000
+  })
   localStorage.removeItem('token')
   localStorage.removeItem('Access-Token')
   localStorage.removeItem('isLoggedIn')
@@ -92,7 +97,12 @@ service.interceptors.response.use(
     }
 
     // 全局错误提示：处理业务异常
-    ElMessage.error(data.message || '服务器处理异常')
+    ElMessage({
+      message: data.message || '服务器处理异常',
+      type: 'error',
+      showClose: true,
+      duration: 5000
+    })
 
     // 拦截特定后端错误并抛出
     return Promise.reject(new Error(data.message || 'Error'))
@@ -111,11 +121,21 @@ service.interceptors.response.use(
          (error.response.data.message.includes('Token失效') || error.response.data.message.includes('token失效'))) {
         handleTokenExpired()
       } else {
-        ElMessage.error(error.response.data?.message || '服务器内部错误')
+        ElMessage({
+          message: error.response.data?.message || '服务器内部错误',
+          type: 'error',
+          showClose: true,
+          duration: 5000
+        })
       }
     } else {
       // 网络错误等其他错误
-      ElMessage.error(error.message || '请求失败')
+      ElMessage({
+        message: error.message || '请求失败',
+        type: 'error',
+        showClose: true,
+        duration: 5000
+      })
     }
 
     return Promise.reject(error)

@@ -4,8 +4,17 @@ import router from './router'
 import App from './App.vue'
 
 // Element Plus 中文语言包
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElMessage } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
+
+// 全局配置 ElMessage.error，添加关闭按钮
+const originalError = ElMessage.error;
+ElMessage.error = function(options: any) {
+  if (typeof options === 'string') {
+    return originalError({ message: options, showClose: true, duration: 5000 });
+  }
+  return originalError({ ...options, showClose: true, duration: 5000 });
+};
 
 // UnoCSS 样式
 import 'virtual:uno.css'
@@ -27,11 +36,34 @@ window.addEventListener('error', (event) => {
   errDiv.style.position = 'fixed';
   errDiv.style.top = '0';
   errDiv.style.left = '0';
+  errDiv.style.width = '100%';
   errDiv.style.backgroundColor = 'red';
   errDiv.style.color = 'white';
   errDiv.style.zIndex = '999999';
   errDiv.style.padding = '20px';
-  errDiv.innerText = `Error: ${event.message} at ${event.filename}:${event.lineno}:${event.colno}`;
+  errDiv.style.display = 'flex';
+  errDiv.style.justifyContent = 'space-between';
+  errDiv.style.alignItems = 'center';
+  
+  const textSpan = document.createElement('span');
+  textSpan.innerText = `Error: ${event.message} at ${event.filename}:${event.lineno}:${event.colno}`;
+  errDiv.appendChild(textSpan);
+  
+  const closeBtn = document.createElement('button');
+  closeBtn.innerText = '关闭';
+  closeBtn.style.cursor = 'pointer';
+  closeBtn.style.padding = '4px 12px';
+  closeBtn.style.color = 'black';
+  closeBtn.style.backgroundColor = 'white';
+  closeBtn.style.border = 'none';
+  closeBtn.style.borderRadius = '4px';
+  closeBtn.onclick = () => {
+    if (document.body.contains(errDiv)) {
+      document.body.removeChild(errDiv);
+    }
+  };
+  errDiv.appendChild(closeBtn);
+  
   document.body.appendChild(errDiv);
 });
 
@@ -45,11 +77,34 @@ window.addEventListener('unhandledrejection', (event) => {
   errDiv.style.position = 'fixed';
   errDiv.style.top = '50px';
   errDiv.style.left = '0';
+  errDiv.style.width = '100%';
   errDiv.style.backgroundColor = 'orange';
   errDiv.style.color = 'black';
   errDiv.style.zIndex = '999999';
   errDiv.style.padding = '20px';
-  errDiv.innerText = `Unhandled Rejection: ${event.reason}`;
+  errDiv.style.display = 'flex';
+  errDiv.style.justifyContent = 'space-between';
+  errDiv.style.alignItems = 'center';
+  
+  const textSpan = document.createElement('span');
+  textSpan.innerText = `Unhandled Rejection: ${event.reason}`;
+  errDiv.appendChild(textSpan);
+  
+  const closeBtn = document.createElement('button');
+  closeBtn.innerText = '关闭';
+  closeBtn.style.cursor = 'pointer';
+  closeBtn.style.padding = '4px 12px';
+  closeBtn.style.color = 'black';
+  closeBtn.style.backgroundColor = 'white';
+  closeBtn.style.border = 'none';
+  closeBtn.style.borderRadius = '4px';
+  closeBtn.onclick = () => {
+    if (document.body.contains(errDiv)) {
+      document.body.removeChild(errDiv);
+    }
+  };
+  errDiv.appendChild(closeBtn);
+  
   document.body.appendChild(errDiv);
 });
 
