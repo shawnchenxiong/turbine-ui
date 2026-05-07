@@ -32,12 +32,12 @@ export async function editMessage(data: Partial<SysMessage>): Promise<boolean> {
   return response.success
 }
 
-export async function deleteMessage(id: string): Promise<boolean> {
+export async function deleteSysMessage(id: string): Promise<boolean> {
   const response = await request.delete<any>('/sys/message/sysMessage/delete', { params: { id } })
   return response.success
 }
 
-export async function deleteMessageBatch(ids: string): Promise<boolean> {
+export async function deleteSysMessageBatch(ids: string): Promise<boolean> {
   const response = await request.delete<any>('/sys/message/sysMessage/deleteBatch', { params: { ids } })
   return response.success
 }

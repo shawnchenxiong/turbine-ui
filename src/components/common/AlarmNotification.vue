@@ -1,81 +1,137 @@
 <template>
   <!-- 可拖拽的浮动铃铛 -->
-  <div 
+  <div
     class="floating-alarm-bell"
     :style="{ left: position.x + 'px', top: position.y + 'px' }"
     @mousedown="handleMouseDown"
   >
     <!-- 铃铛按钮 -->
-    <el-badge :value="unconfirmedCount" :max="99" :hidden="unconfirmedCount === 0" class="bell-badge">
-      <el-button 
-        :icon="Bell" 
-        circle 
+    <el-badge :value="totalBadgeCount" :max="99" :hidden="totalBadgeCount === 0" class="bell-badge">
+      <el-button
+        :icon="Bell"
+        circle
         @click.stop="togglePopover"
         class="bell-button"
         size="large"
       />
     </el-badge>
 
-    <!-- 告警列表弹窗 -->
+    <!-- 告警/消息弹窗 -->
     <Transition name="alarm-fade">
       <div v-if="showPopover" class="alarm-popover" @mousedown.stop>
         <div class="popover-header">
-          <span class="header-title">告警</span>
+          <div class="header-tabs">
+            <span
+              class="tab-item"
+              :class="{ active: activeTab === 'alarm' }"
+              @click="activeTab = 'alarm'"
+            >
+              告警
+              <span v-if="unconfirmedCount > 0" class="tab-count">({{ unconfirmedCount }})</span>
+            </span>
+            <span
+              class="tab-item"
+              :class="{ active: activeTab === 'message' }"
+              @click="activeTab = 'message'"
+            >
+              消息
+              <span v-if="unreadMsgCount > 0" class="tab-count">({{ unreadMsgCount }})</span>
+            </span>
+          </div>
           <div class="header-actions">
-            <el-button text @click="handleGoToList" class="goto-list-btn" size="small">
-              前往列表
+            <el-button text @click="handleGoToPage" class="goto-list-btn" size="small">
+              {{ activeTab === 'alarm' ? '告警列表' : '消息中心' }}
             </el-button>
-            <el-button text @click="handleClearAll" class="clear-btn" size="small">
+            <el-button v-if="activeTab === 'alarm'" text @click="handleClearAll" class="clear-btn" size="small">
               <el-icon><Delete /></el-icon>
             </el-button>
           </div>
         </div>
 
         <div class="popover-content">
-          <el-scrollbar 
-            v-if="alarmList.length > 0" 
-            max-height="300px"
-            @scroll="handleScroll"
-            ref="scrollbarRef"
-          >
-            <div 
-              v-for="alarm in alarmList" 
-              :key="alarm.id"
-              class="alarm-item"
-              @click="handleAlarmClick(alarm)"
+          <!-- 告警列表 -->
+          <template v-if="activeTab === 'alarm'">
+            <el-scrollbar
+              v-if="alarmList.length > 0"
+              max-height="300px"
+              @scroll="handleScroll"
+              ref="scrollbarRef"
             >
-              <div class="alarm-badge" :class="`alarm-level-${getAlarmLevelNumber(alarm.logLevel)}`">
-                {{ getLevelText(alarm.logLevel) }}
-              </div>
-              <div class="alarm-content">
-                <div 
-                  class="alarm-title" 
-                  :title="alarm.operationalInformation && alarm.operationalInformation.length > 30 ? alarm.operationalInformation : ''"
-                >
-                  <el-badge is-dot :hidden="alarm.isConfirm === 1" class="unread-dot" />
-                  {{ alarm.operationalInformation || alarm.content }}
+              <div
+                v-for="alarm in alarmList"
+                :key="alarm.id"
+                class="alarm-item"
+                @click="handleAlarmClick(alarm)"
+              >
+                <div class="alarm-badge" :class="`alarm-level-${getAlarmLevelNumber(alarm.logLevel)}`">
+                  {{ getLevelText(alarm.logLevel) }}
                 </div>
-                <div 
-                  class="alarm-desc" 
-                  :title="alarm.suggest && alarm.suggest.length > 50 ? alarm.suggest : ''"
+                <div class="alarm-content">
+                  <div
+                    class="alarm-title"
+                    :title="alarm.operationalInformation && alarm.operationalInformation.length > 30 ? alarm.operationalInformation : ''"
+                  >
+                    <el-badge is-dot :hidden="alarm.isConfirm === 1" class="unread-dot" />
+                    {{ alarm.operationalInformation || alarm.content }}
+                  </div>
+                  <div
+                    class="alarm-desc"
+                    :title="alarm.suggest && alarm.suggest.length > 50 ? alarm.suggest : ''"
+                  >
+                    {{ alarm.suggest || alarm.source }}
+                  </div>
+                </div>
+                <div class="alarm-time">{{ alarm.time }}</div>
+              </div>
+              <div v-if="loading" class="loading-more">
+                <el-icon class="is-loading"><Loading /></el-icon>
+                <span>加载中...</span>
+              </div>
+              <div v-else-if="hasMore && alarmList.length > 0" class="loading-more">
+                <span>加载更多数据...</span>
+              </div>
+              <div v-else-if="alarmList.length > 0 && !hasMore" class="no-more">
+                <span>没有更多了</span>
+              </div>
+            </el-scrollbar>
+            <el-empty v-else description="暂无告警" :image-size="80" />
+          </template>
+
+          <!-- 消息列表 -->
+          <template v-if="activeTab === 'message'">
+            <el-scrollbar max-height="300px">
+              <div v-if="allNotifications.length > 0">
+                <div
+                  v-for="msg in allNotifications"
+                  :key="msg.id"
+                  class="msg-item"
+                  @click="handleMsgClick(msg)"
                 >
-                  {{ alarm.suggest || alarm.source }}
+                  <div class="msg-content">
+                    <div class="msg-title">
+                      {{ msg.titile }}
+                    </div>
+                    <div class="msg-meta">
+                      <span class="msg-time">{{ msg.createTime }}</span>
+                      <el-tag
+                        v-if="msg.priority === 'H'"
+                        type="danger"
+                        size="small"
+                        class="msg-priority-tag"
+                      >紧急</el-tag>
+                      <el-tag
+                        v-else-if="msg.priority === 'M'"
+                        type="warning"
+                        size="small"
+                        class="msg-priority-tag"
+                      >重要</el-tag>
+                    </div>
+                  </div>
                 </div>
               </div>
-              <div class="alarm-time">{{ alarm.time }}</div>
-            </div>
-            <div v-if="loading" class="loading-more">
-              <el-icon class="is-loading"><Loading /></el-icon>
-              <span>加载中...</span>
-            </div>
-            <div v-else-if="hasMore && alarmList.length > 0" class="loading-more">
-              <span>加载更多数据...</span>
-            </div>
-            <div v-else-if="alarmList.length > 0 && !hasMore" class="no-more">
-              <span>没有更多了</span>
-            </div>
-          </el-scrollbar>
-          <el-empty v-else description="暂无告警" :image-size="80" />
+              <el-empty v-else description="暂无消息" :image-size="80" />
+            </el-scrollbar>
+          </template>
         </div>
       </div>
     </Transition>
@@ -84,182 +140,220 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue';
-import { useRouter } from 'vue-router';
-import { Bell, Delete, Loading } from '@element-plus/icons-vue';
-import dayjs from 'dayjs';
-import request from '@/utils/request';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
+import { Bell, Delete, Loading } from '@element-plus/icons-vue'
+import request from '@/utils/request'
+import { getNotificationByUser, markNotificationRead } from '@/api/common/messageCenterApi'
+import type { NotificationItem } from '@/api/types/message-center'
 
-const router = useRouter();
+const router = useRouter()
+const route = useRoute()
 
 // 告警数据类型
 interface DeviceLogItem {
-  id: string;
-  sn: string;
-  time: string;
-  source: string; 
-  type: string;
-  operationalInformation: string;
-  content: string;
-  logLevel: number;
-  suggest: string;
-  categorize: string;
-  isConfirm?: number; // 0:未确认 1:已确认
+  id: string
+  sn: string
+  time: string
+  source: string
+  type: string
+  operationalInformation: string
+  content: string
+  logLevel: number
+  suggest: string
+  categorize: string
+  isConfirm?: number
 }
 
 // 状态
-const showPopover = ref(false);
-const alarmList = ref<DeviceLogItem[]>([]);
-const totalCount = ref(0);
-const unconfirmedCount = ref(0);
-let refreshTimer: number | null = null;
+const showPopover = ref(false)
+const activeTab = ref<'alarm' | 'message'>('alarm')
+const alarmList = ref<DeviceLogItem[]>([])
+const totalCount = ref(0)
+const unconfirmedCount = ref(0)
+let refreshTimer: number | null = null
+
+// 消息通知相关
+const notifications = ref<{
+  anntMsgList: NotificationItem[]
+  anntMsgTotal: number
+  sysMsgList: NotificationItem[]
+  sysMsgTotal: number
+  alertMsgList: NotificationItem[]
+  alertMsgTotal: number
+}>({
+  anntMsgList: [], anntMsgTotal: 0,
+  sysMsgList: [], sysMsgTotal: 0,
+  alertMsgList: [], alertMsgTotal: 0,
+})
+
+const allNotifications = computed(() => [
+  ...notifications.value.anntMsgList,
+  ...notifications.value.sysMsgList,
+  ...notifications.value.alertMsgList,
+])
+
+const unreadMsgCount = computed(() =>
+  notifications.value.anntMsgTotal +
+  notifications.value.sysMsgTotal +
+  notifications.value.alertMsgTotal
+)
+
+const totalBadgeCount = computed(() => unconfirmedCount.value + unreadMsgCount.value)
 
 // 分页相关
-const currentPage = ref(1);
-const pageSize = ref(10);
-const hasMore = ref(false);
-const loading = ref(false);
+const currentPage = ref(1)
+const pageSize = ref(10)
+const hasMore = ref(false)
+const loading = ref(false)
 
 // 拖拽相关
-const position = ref({ x: 0, y: 0 });
-const isDragging = ref(false);
-const dragStart = ref({ x: 0, y: 0 });
+const position = ref({ x: 0, y: 0 })
+const isDragging = ref(false)
+const dragStart = ref({ x: 0, y: 0 })
 
 // 滚动条引用
-const scrollbarRef = ref<any>(null);
+const scrollbarRef = ref<any>(null)
 
 // 移动端检测
-const isMobile = ref(false);
+const isMobile = ref(false)
 
-// 检测是否为移动端
 const checkIsMobile = () => {
-  isMobile.value = window.innerWidth <= 768;
-};
+  isMobile.value = window.innerWidth <= 768
+}
 
-// 窗口大小变化处理
-let resizeTimer: number | null = null;
+let resizeTimer: number | null = null
 const handleResize = () => {
-  if (resizeTimer) clearTimeout(resizeTimer);
+  if (resizeTimer) clearTimeout(resizeTimer)
   resizeTimer = window.setTimeout(() => {
-    checkIsMobile();
-    const buttonSize = 50;
-    const maxX = window.innerWidth - buttonSize - 4;
-    const maxY = window.innerHeight - buttonSize - 4;
-    
-    // 保持在原来的相对位置，只做边界限制
+    checkIsMobile()
+    const buttonSize = 50
+    const maxX = window.innerWidth - buttonSize - 4
+    const maxY = window.innerHeight - buttonSize - 4
+
     position.value = {
       x: Math.min(Math.max(0, position.value.x), maxX),
       y: Math.min(Math.max(0, position.value.y), maxY)
-    };
-  }, 100);
-};
+    }
+  }, 100)
+}
 
 // 处理滚动事件
-const handleScroll = (scrollInfo: { scrollTop: number; scrollLeft: number; }) => {
-  const scrollbarWrap = scrollbarRef.value?.wrapRef;
-  if (!scrollbarWrap) return;
-  
-  const { scrollTop, scrollHeight, clientHeight } = scrollbarWrap;
-  
-  // 当滚动到底部且还有更多数据时，自动加载更多
+const handleScroll = (scrollInfo: { scrollTop: number; scrollLeft: number }) => {
+  const scrollbarWrap = scrollbarRef.value?.wrapRef
+  if (!scrollbarWrap) return
+
+  const { scrollTop, scrollHeight, clientHeight } = scrollbarWrap
+
   if (scrollTop + clientHeight >= scrollHeight - 10 && hasMore.value && !loading.value) {
-    loadMore();
+    loadMore()
   }
-};
+}
 
-// 获取告警等级文本
 const getLevelText = (level: number | string): string => {
-  const levelNum = typeof level === 'string' ? parseInt(level) : level;
-  if (levelNum === 1) return '紧急';
-  if (levelNum === 2) return '严重';
-  return '一般';
-};
+  const levelNum = typeof level === 'string' ? parseInt(level) : level
+  if (levelNum === 1) return '紧急'
+  if (levelNum === 2) return '严重'
+  return '一般'
+}
 
-// 获取告警等级对应的数字（用于样式：3为红，2为黄，1为蓝）
 const getAlarmLevelNumber = (level: number | string): number => {
-  const levelNum = typeof level === 'string' ? parseInt(level) : level;
-  if (levelNum === 1) return 3; // 红色 (紧急)
-  if (levelNum === 2) return 2; // 黄色 (严重)
-  return 1; // 蓝色 (一般)
-};
+  const levelNum = typeof level === 'string' ? parseInt(level) : level
+  if (levelNum === 1) return 3
+  if (levelNum === 2) return 2
+  return 1
+}
 
-// 切换弹窗显示
 const togglePopover = () => {
   if (!isDragging.value) {
-    showPopover.value = !showPopover.value;
-    // 如果弹窗打开且列表为空，则加载数据
+    showPopover.value = !showPopover.value
     if (showPopover.value && alarmList.value.length === 0) {
-      resetPagination();
-      loadAlarmData();
+      resetPagination()
+      loadAlarmData()
+    }
+    if (showPopover.value && allNotifications.value.length === 0) {
+      loadNotificationData()
     }
   }
-};
+}
 
-// 重置分页信息
 const resetPagination = () => {
-  currentPage.value = 1;
-  hasMore.value = true;
-  alarmList.value = [];
-};
+  currentPage.value = 1
+  hasMore.value = true
+  alarmList.value = []
+}
 
-// 点击告警项 -> 根据确认状态跳转不同页面
+// 获取当前系统前缀 (pv 或 es)
+const currentPrefix = computed(() => {
+  const path = route.path
+  if (path.startsWith('/es')) return '/es'
+  return '/pv'
+})
+
+// 告警点击
 const handleAlarmClick = (alarm: DeviceLogItem) => {
-  showPopover.value = false;
+  showPopover.value = false
   if (alarm.isConfirm === 0) {
-    router.push('/pv/diagnosis/alarm-realtime');
+    router.push(`${currentPrefix.value}/diagnosis/alarm-realtime`)
   } else {
-    router.push('/pv/diagnosis/alarm-history');
+    router.push(`${currentPrefix.value}/diagnosis/alarm-history`)
   }
-};
+}
 
-// 清空所有告警
-const handleClearAll = () => {
-  alarmList.value = [];
-  showPopover.value = false;
-};
-
-// 前往告警列表页面
-const handleGoToList = () => {
-  showPopover.value = false;
-  router.push('/pv/diagnosis/alarm-history');
-};
-
-// 告警处理完成后的回调
-const handleAlarmHandled = () => {
-  // 重新加载告警数据
-  resetPagination();
-  loadAlarmData();
-};
-
-// 加载更多数据
-const loadMore = async () => {
-  if (loading.value || !hasMore.value) return;
-  
-  loading.value = true;
-  currentPage.value++;
-  
+// 消息点击 -> 标记已读 + 跳转消息中心
+const handleMsgClick = async (msg: NotificationItem) => {
+  showPopover.value = false
   try {
-    await loadAlarmData();
-  } finally {
-    loading.value = false;
+    await markNotificationRead(msg.id)
+  } catch (e) {
+    // 标记失败不影响跳转
   }
-};
+  router.push(`${currentPrefix.value}/system/message-center`)
+  // 刷新消息数据
+  loadNotificationData()
+}
+
+// 前往告警列表或消息中心
+const handleGoToPage = () => {
+  showPopover.value = false
+  if (activeTab.value === 'alarm') {
+    router.push(`${currentPrefix.value}/diagnosis/alarm-history`)
+  } else {
+    router.push(`${currentPrefix.value}/system/message-center`)
+  }
+}
+
+const handleClearAll = () => {
+  alarmList.value = []
+  showPopover.value = false
+}
+
+const loadMore = async () => {
+  if (loading.value || !hasMore.value) return
+
+  loading.value = true
+  currentPage.value++
+
+  try {
+    await loadAlarmData()
+  } finally {
+    loading.value = false
+  }
+}
 
 /**
- * 加载真实告警数据 (对接/jeecg-boot/deviceLog/list)
+ * 加载告警数据
  */
 const loadAlarmData = async () => {
   try {
-    // 1. 获取告警列表（包含已确认和未确认）用于气泡展示
     const raw: any = await request.get('/deviceLog/list', {
       params: {
         page: currentPage.value,
         pageSize: pageSize.value,
         _t: new Date().getTime()
       }
-    });
-    
-    // 2. 获取未确认的告警总数（isConfirm = 0）用于红色角标
+    })
+
     const unconfirmRaw: any = await request.get('/deviceLog/list', {
       params: {
         page: 1,
@@ -267,149 +361,159 @@ const loadAlarmData = async () => {
         isConfirm: 0,
         _t: new Date().getTime()
       }
-    });
-    
-    let list: DeviceLogItem[] = [];
-    let total = 0;
-    
-    // 解析列表响应
+    })
+
+    let list: DeviceLogItem[] = []
+    let total = 0
+
     if (raw) {
       if (raw.code === 200) {
         if (raw.data && Array.isArray(raw.data.records)) {
-          list = raw.data.records;
-          total = raw.data.total;
+          list = raw.data.records
+          total = raw.data.total
         } else if (Array.isArray(raw.data)) {
-          list = raw.data;
-          total = raw.total || list.length;
+          list = raw.data
+          total = raw.total || list.length
         } else if (raw.result && Array.isArray(raw.result.data)) {
-          list = raw.result.data;
-          total = raw.result.total || list.length;
+          list = raw.result.data
+          total = raw.result.total || list.length
         } else if (raw.result && Array.isArray(raw.result.records)) {
-          list = raw.result.records;
-          total = raw.result.total || list.length;
+          list = raw.result.records
+          total = raw.result.total || list.length
         }
       } else if (Array.isArray(raw)) {
-        list = raw;
-        total = raw.length;
+        list = raw
+        total = raw.length
       }
     }
-    
-    // 解析未确认数响应
-    let unconfirmedTot = 0;
+
+    let unconfirmedTot = 0
     if (unconfirmRaw) {
       if (unconfirmRaw.code === 200) {
-        if (unconfirmRaw.data?.total !== undefined) unconfirmedTot = unconfirmRaw.data.total;
-        else if (unconfirmRaw.result?.total !== undefined) unconfirmedTot = unconfirmRaw.result.total;
-        else if (unconfirmRaw.total !== undefined) unconfirmedTot = unconfirmRaw.total;
+        if (unconfirmRaw.data?.total !== undefined) unconfirmedTot = unconfirmRaw.data.total
+        else if (unconfirmRaw.result?.total !== undefined) unconfirmedTot = unconfirmRaw.result.total
+        else if (unconfirmRaw.total !== undefined) unconfirmedTot = unconfirmRaw.total
       }
     }
-    
-    if (currentPage.value === 1) {
-      alarmList.value = list;
-    } else {
-      alarmList.value = [...alarmList.value, ...list];
-    }
-    totalCount.value = total;
-    unconfirmedCount.value = unconfirmedTot;
-    hasMore.value = alarmList.value.length < total;
-  } catch (error) {
-    console.error('获取告警数据失败', error);
-  }
-};
 
-// 启动定时刷新
+    if (currentPage.value === 1) {
+      alarmList.value = list
+    } else {
+      alarmList.value = [...alarmList.value, ...list]
+    }
+    totalCount.value = total
+    unconfirmedCount.value = unconfirmedTot
+    hasMore.value = alarmList.value.length < total
+  } catch (error) {
+    console.error('获取告警数据失败', error)
+  }
+}
+
+/**
+ * 加载消息通知数据
+ */
+const loadNotificationData = async () => {
+  try {
+    const data = await getNotificationByUser()
+    notifications.value = data
+  } catch (error) {
+    console.error('获取消息通知失败', error)
+  }
+}
+
 const startAutoRefresh = () => {
   refreshTimer = window.setInterval(() => {
-    // 只有当弹窗关闭时才自动刷新，避免干扰用户操作
     if (!showPopover.value) {
-      resetPagination();
-      loadAlarmData();
+      resetPagination()
+      loadAlarmData()
+      loadNotificationData()
     }
-  }, 30000);
-};
+  }, 30000)
+}
 
-// 停止定时刷新
 const stopAutoRefresh = () => {
   if (refreshTimer) {
-    clearInterval(refreshTimer);
-    refreshTimer = null;
+    clearInterval(refreshTimer)
+    refreshTimer = null
   }
-};
+}
 
 // 拖拽处理
 const handleMouseDown = (e: MouseEvent) => {
-  isDragging.value = false;
+  isDragging.value = false
   dragStart.value = {
     x: e.clientX - position.value.x,
     y: e.clientY - position.value.y
-  };
-  
-  document.addEventListener('mousemove', handleMouseMove);
-  document.addEventListener('mouseup', handleMouseUp);
-};
+  }
+
+  document.addEventListener('mousemove', handleMouseMove)
+  document.addEventListener('mouseup', handleMouseUp)
+}
 
 const handleMouseMove = (e: MouseEvent) => {
-  isDragging.value = true;
-  showPopover.value = false; // 拖拽时关闭弹窗
-  
-  const newX = e.clientX - dragStart.value.x;
-  const newY = e.clientY - dragStart.value.y;
-  
-  // 限制在窗口范围内 - 统一使用50px
-  const buttonSize = 50;
-  const maxX = window.innerWidth - buttonSize - 4;
-  const maxY = window.innerHeight - buttonSize - 4;
-  
+  isDragging.value = true
+  showPopover.value = false
+
+  const newX = e.clientX - dragStart.value.x
+  const newY = e.clientY - dragStart.value.y
+
+  const buttonSize = 50
+  const maxX = window.innerWidth - buttonSize - 4
+  const maxY = window.innerHeight - buttonSize - 4
+
   position.value = {
     x: Math.max(0, Math.min(newX, maxX)),
     y: Math.max(0, Math.min(newY, maxY))
-  };
-};
+  }
+}
 
 const handleMouseUp = () => {
-  document.removeEventListener('mousemove', handleMouseMove);
-  document.removeEventListener('mouseup', handleMouseUp);
-  
-  // 延迟重置拖拽状态，避免触发点击事件
-  setTimeout(() => {
-    isDragging.value = false;
-  }, 100);
-};
+  document.removeEventListener('mousemove', handleMouseMove)
+  document.removeEventListener('mouseup', handleMouseUp)
 
-// 初始化位置（右下角）
+  setTimeout(() => {
+    isDragging.value = false
+  }, 100)
+}
+
 const initPosition = () => {
-  const buttonSize = 50;
-  const margin = 25;
+  const buttonSize = 50
+  const margin = 25
   position.value = {
     x: window.innerWidth - buttonSize - margin,
     y: window.innerHeight - buttonSize - margin
-  };
-};
+  }
+}
 
-// 生命周期
+// 切换到消息 tab 时加载数据
+watch(activeTab, (val) => {
+  if (val === 'message' && allNotifications.value.length === 0) {
+    loadNotificationData()
+  }
+})
+
 onMounted(() => {
-  checkIsMobile();
-  initPosition();
-  resetPagination();
-  loadAlarmData();
-  startAutoRefresh();
-  
-  // 监听窗口大小变化
-  window.addEventListener('resize', handleResize);
-});
+  checkIsMobile()
+  initPosition()
+  resetPagination()
+  loadAlarmData()
+  loadNotificationData()
+  startAutoRefresh()
+
+  window.addEventListener('resize', handleResize)
+})
 
 onUnmounted(() => {
-  stopAutoRefresh();
-  document.removeEventListener('mousemove', handleMouseMove);
-  document.removeEventListener('mouseup', handleMouseUp);
-  window.removeEventListener('resize', handleResize);
-  
-  // 清理resize定时器
+  stopAutoRefresh()
+  document.removeEventListener('mousemove', handleMouseMove)
+  document.removeEventListener('mouseup', handleMouseUp)
+  window.removeEventListener('resize', handleResize)
+
   if (resizeTimer) {
-    clearTimeout(resizeTimer);
-    resizeTimer = null;
+    clearTimeout(resizeTimer)
+    resizeTimer = null
   }
-});
+})
 </script>
 
 <style scoped lang="scss">
@@ -454,7 +558,7 @@ onUnmounted(() => {
     bottom: calc(100% + 12px);
     right: 0;
     width: 500px;
-    max-height: 375px;
+    max-height: 400px;
     background: rgba(10, 24, 45, 0.98);
     backdrop-filter: blur(15px);
     border: 1px solid rgba(0, 212, 255, 0.4);
@@ -462,12 +566,11 @@ onUnmounted(() => {
     box-shadow: 0 7px 28px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(0, 212, 255, 0.2);
     overflow: hidden;
     cursor: default;
-    
-    /* 移动端适配 */
+
     @media (max-width: 768px) {
       right: -15px;
     }
-    
+
     @media (max-width: 480px) {
       width: 320px;
       right: -30px;
@@ -477,23 +580,37 @@ onUnmounted(() => {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 11px 18px;
+      padding: 10px 18px;
       border-bottom: 1px solid rgba(0, 212, 255, 0.3);
       background: rgba(0, 20, 40, 0.8);
 
-      .header-title {
-        font-size: 15px;
-        font-weight: 600;
-        color: #00d4ff;
-        text-shadow: 0 0 10px rgba(0, 212, 255, 0.5);
+      .header-tabs {
+        display: flex;
+        gap: 16px;
       }
-      
-      /* 移动端适配 */
-      @media (max-width: 480px) {
-        padding: 9px 14px;
-        
-        .header-title {
-          font-size: 14px;
+
+      .tab-item {
+        font-size: 14px;
+        font-weight: 500;
+        color: rgba(255, 255, 255, 0.5);
+        cursor: pointer;
+        padding-bottom: 4px;
+        border-bottom: 2px solid transparent;
+        transition: all 0.2s;
+
+        &:hover {
+          color: rgba(255, 255, 255, 0.8);
+        }
+
+        &.active {
+          color: #00d4ff;
+          border-bottom-color: #00d4ff;
+        }
+
+        .tab-count {
+          font-size: 12px;
+          color: #ff4444;
+          margin-left: 2px;
         }
       }
 
@@ -506,12 +623,11 @@ onUnmounted(() => {
       .goto-list-btn {
         color: #00d4ff;
         font-size: 12px;
-        
+
         &:hover {
           color: #00f0ff;
         }
-        
-        /* 移动端适配 */
+
         @media (max-width: 480px) {
           font-size: 11px;
           padding: 4px 7px;
@@ -520,15 +636,14 @@ onUnmounted(() => {
 
       .clear-btn {
         color: rgba(255, 255, 255, 0.6);
-        
+
         &:hover {
           color: #00d4ff;
         }
-        
-        /* 移动端适配 */
+
         @media (max-width: 480px) {
           padding: 4px;
-          
+
           .el-icon {
             font-size: 13px;
           }
@@ -537,7 +652,7 @@ onUnmounted(() => {
     }
 
     .popover-content {
-      max-height: 300px;
+      max-height: 320px;
       overflow: hidden;
 
       .alarm-item {
@@ -557,8 +672,7 @@ onUnmounted(() => {
         &:last-child {
           border-bottom: none;
         }
-        
-        /* 移动端适配 */
+
         @media (max-width: 480px) {
           grid-template-columns: 40px 1fr 90px;
           gap: 10px;
@@ -575,8 +689,7 @@ onUnmounted(() => {
           border-radius: 7px;
           font-size: 11px;
           font-weight: 600;
-          
-          /* 移动端适配 */
+
           @media (max-width: 480px) {
             width: 36px;
             height: 36px;
@@ -617,8 +730,7 @@ onUnmounted(() => {
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-            
-            /* 移动端适配 */
+
             @media (max-width: 480px) {
               font-size: 13px;
             }
@@ -630,8 +742,7 @@ onUnmounted(() => {
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-            
-            /* 移动端适配 */
+
             @media (max-width: 480px) {
               font-size: 11px;
             }
@@ -644,14 +755,63 @@ onUnmounted(() => {
           color: rgba(0, 212, 255, 0.9);
           text-align: right;
           white-space: nowrap;
-          
-          /* 移动端适配 */
+
           @media (max-width: 480px) {
             font-size: 10px;
           }
         }
       }
-      
+
+      // 消息列表项样式
+      .msg-item {
+        display: flex;
+        align-items: center;
+        padding: 12px 18px;
+        border-bottom: 1px solid rgba(0, 212, 255, 0.1);
+        cursor: pointer;
+        transition: all 0.3s;
+
+        &:hover {
+          background: rgba(0, 212, 255, 0.08);
+        }
+
+        &:last-child {
+          border-bottom: none;
+        }
+
+        .msg-content {
+          flex: 1;
+          min-width: 0;
+          display: flex;
+          flex-direction: column;
+          gap: 4px;
+
+          .msg-title {
+            font-size: 14px;
+            font-weight: 500;
+            color: rgba(255, 255, 255, 0.95);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+          }
+
+          .msg-meta {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+
+            .msg-time {
+              font-size: 11px;
+              color: rgba(0, 212, 255, 0.8);
+            }
+
+            .msg-priority-tag {
+              transform: scale(0.85);
+            }
+          }
+        }
+      }
+
       .loading-more, .no-more {
         display: flex;
         justify-content: center;
@@ -659,7 +819,7 @@ onUnmounted(() => {
         padding: 12px;
         font-size: 12px;
         color: rgba(255, 255, 255, 0.6);
-        
+
         .el-icon {
           margin-right: 5px;
         }
