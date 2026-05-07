@@ -1,28 +1,5 @@
 <template>
-  <DeviceMonitorLayout>
-    <!-- ========== 左侧工艺流程树菜单 ========== -->
-    <template #left>
-      <div style="padding: 10px; color: #fff;">
-        <el-input v-model="treeSearch" placeholder="请输入关键字搜索" clearable style="margin-bottom: 15px;" />
-        <el-tree
-          :data="stationTree"
-          :props="{ label: 'name', children: 'children' }"
-          @node-click="handleNodeClick"
-          default-expand-all
-          highlight-current
-          style="background: transparent; color: #fff;"
-        >
-          <template #default="{ node, data }">
-            <AutoTooltip :content="node.label || data.name || data.label || data.regionName" placement="top-start" effect="dark" :show-after="200" :enterable="false">
-              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; display: inline-block;">
-                {{ node.label || data.name || data.label || data.regionName }}
-              </span>
-            </AutoTooltip>
-          </template>
-        </el-tree>
-      </div>
-    </template>
-
+  <DeviceMonitorLayout hideLeft>
     <!-- ========== 右侧内容区 ========== -->
     <template #right>
       <div class="alarm-overview-wrapper">
@@ -215,34 +192,6 @@ const navTabs = computed(() => [
 
 const isActiveTab = (path: string) => route.path === path
 
-// ==================== 左侧工艺流程树 ====================
-const treeSearch = ref('')
-const selectedNode = ref('')
-const stationTree = ref([
-  {
-    name: '污水处理厂',
-    children: [
-      { id: 'pre-treatment', name: '预处理' },
-      { id: 'stage1-aao', name: 'I段AAO' },
-      { id: 'sedimentation', name: '二沉池及出水' },
-      { id: 'sludge', name: '污泥脱水' },
-      { id: 'high-sedimentation', name: '高效沉淀池' },
-      { id: 'denitrification', name: '反硝化深床滤池' },
-      { id: 'dosing', name: '加药系统' },
-      { id: 'stage2-aao', name: 'II段AAO' },
-      { id: 'blower', name: '鼓风机房' },
-    ]
-  }
-])
-
-const handleNodeClick = (node: any) => {
-  if (node.id) {
-    selectedNode.value = node.id
-    // 切换工艺时重新加载数据
-    loadAllData()
-  }
-}
-
 // ==================== 图表 DOM 引用 ====================
 const donutChartRef = ref<HTMLElement>()
 const hourlyChartRef = ref<HTMLElement>()
@@ -335,7 +284,7 @@ async function loadAlarmTrendData() {
  */
 async function loadAlarmRankData() {
   try {
-    const regionId = selectedNode.value || 'LHYR98NH00000001'
+    const regionId = 'LHYR98NH00000001'
     const result = await getAlarmRank({
       regionId,
       dateType: topPeriod.value

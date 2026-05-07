@@ -1,13 +1,5 @@
 <template>
-  <DeviceMonitorLayout>
-    <!-- 左侧电站树 -->
-    <template #left>
-      <StationTree 
-        device-type="0917"
-        @node-click="handleStationSelect" 
-      />
-    </template>
-    
+  <DeviceMonitorLayout hideLeft>
     <!-- 右侧内容 -->
     <template #right>
       <div class="alarm-overview-content">
@@ -137,7 +129,6 @@ import { ElMessage } from 'element-plus'
 import * as echarts from 'echarts'
 import dayjs from 'dayjs'
 import DeviceMonitorLayout from '@/components/layout/DeviceMonitorLayout.vue'
-import StationTree from '@/components/layout/StationTree.vue'
 import { getAlarmCountTrend, getAlarmRank } from '@/api/alarm/overview'
 import type { TimeGranularity, AlarmTrendData, AlarmRankItem } from '@/api/types/alarm/overview'
 
@@ -207,13 +198,6 @@ let todayChart: echarts.ECharts | null = null
 async function initData() {
   selectedStationId.value = 'LHYR98NH00000014'
   await Promise.all([fetchTrendData(), fetchRankData()])
-}
-
-// 电站选择
-function handleStationSelect(node: any) {
-  // 使用regionId或id作为站点ID
-  selectedStationId.value = node.regionId || node.id
-  Promise.all([fetchTrendData(), fetchRankData()])
 }
 
 // 时间粒度切换

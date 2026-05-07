@@ -1,13 +1,5 @@
 <template>
-  <DeviceMonitorLayout>
-    <!-- 左侧电站树 -->
-    <template #left>
-      <StationTree
-        device-type="0917"
-        @node-click="handleStationSelect"
-      />
-    </template>
-    
+  <DeviceMonitorLayout hideLeft>
     <!-- 右侧内容 -->
     <template #right>
       <div class="alarm-shield-content">
@@ -179,7 +171,6 @@
 import { ref, onMounted, onBeforeUnmount } from 'vue';
 import { ArrowUp, ArrowDown } from '@element-plus/icons-vue';
 import DeviceMonitorLayout from '@/components/layout/DeviceMonitorLayout.vue'
-import StationTree from '@/components/layout/StationTree.vue'
 import { getShieldList } from '@/api/alarm/shield';
 import type { AlarmShieldRow, AvoidType } from '@/api/types/alarm/shield';
 
@@ -242,14 +233,6 @@ const toggleFilterExpanded = () => {
  */
 function initData() {
   selectedRegionId.value = 'LHYR98NH00000001'
-  handleSearch()
-}
-
-/**
- * 电站选择
- */
-function handleStationSelect(node: any) {
-  selectedRegionId.value = node.regionId || node.id
   handleSearch()
 }
 

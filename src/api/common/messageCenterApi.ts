@@ -8,7 +8,8 @@ import type {
   MessageStatistics,
   MessageQueryParams,
   MessageTab,
-  Message
+  Message,
+  NotificationByUserResponse,
 } from '../types/message-center'
 import {
   getMessageListMock,
@@ -212,7 +213,7 @@ export async function getMessageDetail(messageId: string): Promise<Message> {
         // 从Mock数据中查找消息
         const mockData = getMessageListMock({ page: 1, pageSize: 1000 })
         const message = mockData.list.find(msg => msg.id === messageId)
-        
+
         if (message) {
           resolve(message)
         } else {
@@ -221,7 +222,36 @@ export async function getMessageDetail(messageId: string): Promise<Message> {
       }, 200)
     })
   }
-  
+
   // 调用真实API
   return request.get(`/api/message/${messageId}`)
+}
+
+// ==================== 头部通知气泡 ====================
+
+/**
+ * 获取当前用户的通知消息（通知 + 系统消息 + 告警消息）
+ */
+export async function getNotificationByUser(): Promise<NotificationByUserResponse> {
+  const response = await request.get<any>('/sys/annountCement/listByUser')
+  if (response.success) {
+    return response.result || {
+      anntMsgList: [], anntMsgTotal: 0,
+      sysMsgList: [], sysMsgTotal: 0,
+      alertMsgList: [], alertMsgTotal: 0,
+    }
+  }
+  return {
+    anntMsgList: [], anntMsgTotal: 0,
+    sysMsgList: [], sysMsgTotal: 0,
+    alertMsgList: [], alertMsgTotal: 0,
+  }
+}
+
+/**
+ * 标记通知已读（气泡中点击消息时调用）
+ */
+export async function markNotificationRead(anntId: string): Promise<boolean> {
+  const response = await request.put<any>('/sys/sysAnnouncementSend/editByAnntIdAndUserId', { anntId })
+  return response.success
 }

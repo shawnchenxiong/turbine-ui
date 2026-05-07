@@ -1,13 +1,5 @@
 <template>
-  <DeviceMonitorLayout>
-    <!-- 左侧电站树 -->
-    <template #left>
-      <StationTree 
-        device-type="0917"
-        @node-click="handleStationSelect" 
-      />
-    </template>
-    
+  <DeviceMonitorLayout hideLeft>
     <!-- 右侧内容 -->
     <template #right>
       <div class="realtime-alarm-content">
@@ -189,7 +181,6 @@ import { Download, ArrowUp, ArrowDown } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import dayjs from 'dayjs'
 import DeviceMonitorLayout from '@/components/layout/DeviceMonitorLayout.vue'
-import StationTree from '@/components/layout/StationTree.vue'
 import AlarmDetailDialog from '@/pages/es/diagnosis/device-detail/AlarmDetailDialog.vue'
 import { getAlarmList } from '@/api/alarm/realtime'
 import type { AlarmRecord, CollectType } from '@/api/types/alarm/realtime'
@@ -252,12 +243,6 @@ const selectedAlarmId = ref('')
 // 初始化数据
 function initData() {
   selectedStationId.value = 'LHYR98NH00000014'
-  handleQuery()
-}
-
-// 电站选择
-function handleStationSelect(node: any) {
-  selectedStationId.value = node.regionId || node.id
   handleQuery()
 }
 

@@ -1,7 +1,7 @@
 <template>
   <div class="device-monitor-layout">
     <!-- 移动端浮动菜单按钮 -->
-    <div class="mobile-menu-fab" v-if="isMobile" @click="toggleCollapse">
+    <div class="mobile-menu-fab" v-if="isMobile && !hideLeft" @click="toggleCollapse">
       <el-icon :size="20">
         <MenuIcon v-if="!mobileDrawerVisible" />
         <Close v-else />
@@ -11,7 +11,7 @@
     <!-- 桌面端展开按钮（收起时浮在主窗口左侧边缘） -->
     <div
       class="expand-float-btn"
-      v-if="!isMobile && shared.isCollapsed"
+      v-if="!isMobile && !hideLeft && shared.isCollapsed"
       @click="toggleCollapse"
       title="展开菜单"
     >
@@ -20,6 +20,7 @@
 
     <!-- 桌面端左侧面板 -->
     <div
+      v-if="!hideLeft"
       class="left-panel"
       :class="{ collapsed: shared.isCollapsed }"
       v-show="!isMobile"
@@ -36,6 +37,7 @@
 
     <!-- 移动端抽屉面板 -->
     <el-drawer
+      v-if="!hideLeft"
       v-model="mobileDrawerVisible"
       title="设备监控"
       direction="ltr"
@@ -63,6 +65,10 @@ import { ref, onMounted, onBeforeUnmount } from 'vue';
 import { DArrowLeft, DArrowRight, Menu as MenuIcon, Close } from '@element-plus/icons-vue';
 // 导入模块级共享状态（真正只初始化一次，跨组件实例共享）
 import { shared } from './deviceLayoutState'
+
+const props = defineProps<{
+  hideLeft?: boolean
+}>()
 
 const isMobile = ref(false);
 const mobileDrawerVisible = ref(false);

@@ -79,3 +79,27 @@ export interface SortParams {
   field: string
   order: 'asc' | 'desc'
 }
+
+// ==================== 头部通知气泡相关 ====================
+
+export interface NotificationItem {
+  id: string
+  titile: string
+  msgContent: string
+  createTime: string
+  sender: string
+  priority: string // L=低, M=中, H=高
+  msgCategory: string // 1=通知, 2=系统消息, 3=告警
+  openType: string | null
+  openPage: string | null
+  busId: string | null
+}
+
+export interface NotificationByUserResponse {
+  anntMsgList: NotificationItem[]
+  anntMsgTotal: number
+  sysMsgList: NotificationItem[]
+  sysMsgTotal: number
+  alertMsgList: NotificationItem[]
+  alertMsgTotal: number
+}

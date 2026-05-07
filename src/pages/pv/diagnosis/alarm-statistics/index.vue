@@ -1,28 +1,5 @@
 <template>
-  <DeviceMonitorLayout>
-    <!-- ========== 左侧工艺流程树菜单 ========== -->
-    <template #left>
-      <div style="padding: 10px; color: #fff;">
-        <el-input v-model="treeSearch" placeholder="请输入关键字搜索" clearable style="margin-bottom: 15px;" />
-        <el-tree
-          :data="stationTree"
-          :props="{ label: 'name', children: 'children' }"
-          @node-click="handleNodeClick"
-          default-expand-all
-          highlight-current
-          style="background: transparent; color: #fff;"
-        >
-          <template #default="{ node, data }">
-            <AutoTooltip :content="node.label || data.name || data.label || data.regionName" placement="top-start" effect="dark" :show-after="200" :enterable="false">
-              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; display: inline-block;">
-                {{ node.label || data.name || data.label || data.regionName }}
-              </span>
-            </AutoTooltip>
-          </template>
-        </el-tree>
-      </div>
-    </template>
-
+  <DeviceMonitorLayout hideLeft>
     <!-- ========== 右侧内容区 ========== -->
     <template #right>
       <div class="alarm-statistics-wrapper">
@@ -38,16 +15,6 @@
 
         <!-- 告警统计大屏内容 -->
         <div class="statistics-content">
-          <!-- ========== 范围指示标签 ========== -->
-          <div class="scope-indicator">
-            <span class="scope-icon">📊</span>
-            <span class="scope-text">当前范围：</span>
-            <span class="scope-name">{{ selectedNodeName }}</span>
-            <span v-if="!isAllMode" class="scope-reset" @click="resetToAll">
-              <el-icon :size="12"><Close /></el-icon> 返回全厂
-            </span>
-          </div>
-
           <!-- ========== 第一行：顶部统计指标卡片 ========== -->
           <div class="stat-cards-row">
             <div
@@ -204,7 +171,7 @@ import * as echarts from 'echarts'
 import DeviceMonitorLayout from '@/components/layout/DeviceMonitorLayout.vue'
 import dayjs from 'dayjs'
 import {
-  Bell, Warning, SuccessFilled, Timer, DataLine, Close
+  Bell, Warning, SuccessFilled, Timer, DataLine
 } from '@element-plus/icons-vue'
 import {
   getDeviceAlarmRate,
@@ -234,46 +201,6 @@ const navTabs = computed(() => [
   { name: '告警统计', path: `${prefix.value}/diagnosis/alarm-statistics` },
 ])
 const isActiveTab = (path: string) => route.path === path
-
-// ==================== 左侧工艺流程树 ====================
-const treeSearch = ref('')
-const selectedNode = ref('all')
-
-const nodeNameMap: Record<string, string> = {
-  'all': '污水处理厂（全厂）',
-  'pre-treatment': '预处理', 'stage1-aao': 'I段AAO',
-  'sedimentation': '二沉池及出水', 'sludge': '污泥脱水',
-  'high-sedimentation': '高效沉淀池', 'denitrification': '反硝化深床滤池',
-  'dosing': '加药系统', 'stage2-aao': 'II段AAO', 'blower': '鼓风机房',
-}
-const isAllMode = computed(() => selectedNode.value === 'all')
-const selectedNodeName = computed(() => nodeNameMap[selectedNode.value] || '污水处理厂（全厂）')
-
-const stationTree = ref([
-  {
-    id: 'all', name: '污水处理厂',
-    children: [
-      { id: 'pre-treatment', name: '预处理' },
-      { id: 'stage1-aao', name: 'I段AAO' },
-      { id: 'sedimentation', name: '二沉池及出水' },
-      { id: 'sludge', name: '污泥脱水' },
-      { id: 'high-sedimentation', name: '高效沉淀池' },
-      { id: 'denitrification', name: '反硝化深床滤池' },
-      { id: 'dosing', name: '加药系统' },
-      { id: 'stage2-aao', name: 'II段AAO' },
-      { id: 'blower', name: '鼓风机房' },
-    ]
-  }
-])
-
-const handleNodeClick = (node: any) => {
-  selectedNode.value = node.id || 'all'
-  loadAllData()
-}
-const resetToAll = () => {
-  selectedNode.value = 'all'
-  loadAllData()
-}
 
 // ==================== 图表 DOM 引用 ====================
 const trendChartRef = ref<HTMLElement>()
@@ -394,7 +321,7 @@ async function loadStatNumbers() {
  */
 async function loadTrendData() {
   try {
-    const regionId = selectedNode.value === 'all' ? 'LHYR98NH00000001' : selectedNode.value
+    const regionId = 'LHYR98NH00000001'
     const result = await getAlarmCountTrend({
       regionId,
       dateType: trendPeriod.value
@@ -429,7 +356,7 @@ async function loadTimeIntervalData() {
  */
 async function loadAlarmRankData() {
   try {
-    const regionId = selectedNode.value === 'all' ? 'LHYR98NH00000001' : selectedNode.value
+    const regionId = 'LHYR98NH00000001'
     const result = await getAlarmRank({ regionId, dateType: 0 })
     if (result.code === 200 && result.data) {
       nextTick(() => initDeviceTop(result.data))
@@ -1039,35 +966,6 @@ onUnmounted(() => {
     font-weight: 400; transition: all 0.2s; border: 1px solid transparent;
     &.active { background: rgba(0, 212, 255, 0.2); color: #00d4ff; border-color: rgba(0, 212, 255, 0.4); }
     &:hover:not(.active) { color: rgba(255,255,255,0.8); }
-  }
-}
-
-/* ========== 范围指示标签 ========== */
-.scope-indicator {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  background: rgba(0, 212, 255, 0.06);
-  border: 1px solid rgba(0, 212, 255, 0.15);
-  border-radius: 6px;
-  flex-shrink: 0;
-
-  .scope-icon { font-size: 16px; }
-  .scope-text { font-size: 12px; color: rgba(255, 255, 255, 0.55); }
-  .scope-name {
-    font-size: 13px; font-weight: 600; color: #00d4ff;
-    text-shadow: 0 0 6px rgba(0, 212, 255, 0.3);
-  }
-  .scope-reset {
-    display: inline-flex; align-items: center; gap: 3px;
-    margin-left: auto; font-size: 11px; color: rgba(255, 255, 255, 0.5);
-    cursor: pointer; padding: 2px 8px; border-radius: 3px;
-    border: 1px solid rgba(255, 255, 255, 0.15); transition: all 0.2s;
-    &:hover {
-      color: #00d4ff; border-color: rgba(0, 212, 255, 0.4);
-      background: rgba(0, 212, 255, 0.1);
-    }
   }
 }
 
