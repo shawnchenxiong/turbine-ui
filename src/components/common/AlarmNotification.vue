@@ -99,10 +99,10 @@
 
           <!-- 消息列表 -->
           <template v-if="activeTab === 'message'">
-            <el-scrollbar max-height="300px">
-              <div v-if="allNotifications.length > 0">
+            <el-scrollbar max-height="300px" v-loading="messageLoading">
+              <div v-if="messageList.length > 0">
                 <div
-                  v-for="msg in allNotifications"
+                  v-for="msg in messageList"
                   :key="msg.id"
                   class="msg-item"
                   @click="handleMsgClick(msg)"
@@ -112,7 +112,13 @@
                       {{ msg.titile }}
                     </div>
                     <div class="msg-meta">
-                      <span class="msg-time">{{ msg.createTime }}</span>
+                      <span class="msg-type-tag">
+                        <el-tag
+                          :type="msg.msgCategory === '1' ? '' : msg.msgCategory === '2' ? 'info' : 'danger'"
+                          size="small"
+                        >{{ msg.msgCategory === '1' ? '通知' : msg.msgCategory === '2' ? '系统' : '告警' }}</el-tag>
+                      </span>
+                      <span class="msg-time">{{ msg.sendTime }}</span>
                       <el-tag
                         v-if="msg.priority === 'H'"
                         type="danger"
@@ -144,8 +150,8 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { Bell, Delete, Loading } from '@element-plus/icons-vue'
 import request from '@/utils/request'
-import { getNotificationByUser, markNotificationRead } from '@/api/common/messageCenterApi'
-import type { NotificationItem } from '@/api/types/message-center'
+import { getMessageList, getMessageStatistics, markMessageAsRead } from '@/api/common/messageCenterApi'
+import type { Message } from '@/api/types/message-center'
 
 const router = useRouter()
 const route = useRoute()
@@ -173,30 +179,13 @@ const totalCount = ref(0)
 const unconfirmedCount = ref(0)
 let refreshTimer: number | null = null
 
-// 消息通知相关
-const notifications = ref<{
-  anntMsgList: NotificationItem[]
-  anntMsgTotal: number
-  sysMsgList: NotificationItem[]
-  sysMsgTotal: number
-  alertMsgList: NotificationItem[]
-  alertMsgTotal: number
-}>({
-  anntMsgList: [], anntMsgTotal: 0,
-  sysMsgList: [], sysMsgTotal: 0,
-  alertMsgList: [], alertMsgTotal: 0,
-})
-
-const allNotifications = computed(() => [
-  ...notifications.value.anntMsgList,
-  ...notifications.value.sysMsgList,
-  ...notifications.value.alertMsgList,
-])
+// 消息列表（复用消息中心同一接口）
+const messageList = ref<Message[]>([])
+const messageTotal = ref(0)
+const messageLoading = ref(false)
 
 const unreadMsgCount = computed(() =>
-  notifications.value.anntMsgTotal +
-  notifications.value.sysMsgTotal +
-  notifications.value.alertMsgTotal
+  messageList.value.filter(m => m.readFlag === '0' || m.readFlag === 0).length
 )
 
 const totalBadgeCount = computed(() => unconfirmedCount.value + unreadMsgCount.value)
@@ -271,7 +260,7 @@ const togglePopover = () => {
       resetPagination()
       loadAlarmData()
     }
-    if (showPopover.value && allNotifications.value.length === 0) {
+    if (showPopover.value && messageList.value.length === 0) {
       loadNotificationData()
     }
   }
@@ -301,15 +290,14 @@ const handleAlarmClick = (alarm: DeviceLogItem) => {
 }
 
 // 消息点击 -> 标记已读 + 跳转消息中心
-const handleMsgClick = async (msg: NotificationItem) => {
+const handleMsgClick = async (msg: Message) => {
   showPopover.value = false
   try {
-    await markNotificationRead(msg.id)
+    await markMessageAsRead(msg.id)
   } catch (e) {
     // 标记失败不影响跳转
   }
   router.push(`${currentPrefix.value}/system/message-center`)
-  // 刷新消息数据
   loadNotificationData()
 }
 
@@ -410,14 +398,18 @@ const loadAlarmData = async () => {
 }
 
 /**
- * 加载消息通知数据
+ * 加载消息数据（复用消息中心同一接口 /api/operation-logs/messageCenter）
  */
 const loadNotificationData = async () => {
   try {
-    const data = await getNotificationByUser()
-    notifications.value = data
+    messageLoading.value = true
+    const response = await getMessageList({ pageNum: 1, pageSize: 20 })
+    messageList.value = response.list
+    messageTotal.value = response.total
   } catch (error) {
     console.error('获取消息通知失败', error)
+  } finally {
+    messageLoading.value = false
   }
 }
 
@@ -487,7 +479,7 @@ const initPosition = () => {
 
 // 切换到消息 tab 时加载数据
 watch(activeTab, (val) => {
-  if (val === 'message' && allNotifications.value.length === 0) {
+  if (val === 'message' && messageList.value.length === 0) {
     loadNotificationData()
   }
 })

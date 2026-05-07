@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <!-- 背景 -->
+  <rect width="80" height="80" fill="#F9F0FF" rx="8"/>
+  <!-- 计算器主体 -->
+  <rect x="14" y="8" width="52" height="58" rx="6" fill="#FFFFFF" stroke="#722ed1" stroke-width="3"/>
+  <!-- 顶部显示屏 -->
+  <rect x="19" y="13" width="42" height="18" rx="3" fill="#F0E6FF"/>
+  <!-- fx 标识线（用路径代替文字） -->
+  <!-- f 形状 -->
+  <path d="M26 25 L26 19 Q26 17 28 17 L30 17" fill="none" stroke="#722ed1" stroke-width="2" stroke-linecap="round"/>
+  <line x1="24" y1="22" x2="30" y2="22" stroke="#722ed1" stroke-width="2" stroke-linecap="round"/>
+  <!-- x 形状 -->
+  <line x1="33" y1="17" x2="39" y2="25" stroke="#722ed1" stroke-width="2" stroke-linecap="round"/>
+  <line x1="39" y1="17" x2="33" y2="25" stroke="#722ed1" stroke-width="2" stroke-linecap="round"/>
+  <!-- 等号 -->
+  <line x1="41" y1="19" x2="48" y2="19" stroke="#722ed1" stroke-width="1.5" stroke-linecap="round"/>
+  <line x1="41" y1="23" x2="48" y2="23" stroke="#722ed1" stroke-width="1.5" stroke-linecap="round"/>
+  <!-- 按键区（3列2行） -->
+  <!-- 行1 -->
+  <rect x="19" y="36" width="13" height="11" rx="2" fill="#F0E6FF"/>
+  <rect x="34" y="36" width="13" height="11" rx="2" fill="#F0E6FF"/>
+  <rect x="49" y="36" width="13" height="11" rx="2" fill="#722ed1"/>
+  <!-- 行2 -->
+  <rect x="19" y="50" width="13" height="11" rx="2" fill="#F0E6FF"/>
+  <rect x="34" y="50" width="13" height="11" rx="2" fill="#F0E6FF"/>
+  <rect x="49" y="50" width="13" height="11" rx="2" fill="#F0E6FF"/>
+  <!-- 按键符号（+ - = × ÷）用线条代替 -->
+  <!-- + -->
+  <line x1="25" y1="42" x2="25" y2="46" stroke="#722ed1" stroke-width="2" stroke-linecap="round"/>
+  <line x1="23" y1="44" x2="27" y2="44" stroke="#722ed1" stroke-width="2" stroke-linecap="round"/>
+  <!-- - -->
+  <line x1="38" y1="44" x2="44" y2="44" stroke="#722ed1" stroke-width="2" stroke-linecap="round"/>
+  <!-- = (白色 on purple bg) -->
+  <line x1="53" y1="42" x2="59" y2="42" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+  <line x1="53" y1="46" x2="59" y2="46" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/>
+  <!-- × (×形状) -->
+  <line x1="22" y1="53" x2="28" y2="59" stroke="#722ed1" stroke-width="1.8" stroke-linecap="round"/>
+  <line x1="28" y1="53" x2="22" y2="59" stroke="#722ed1" stroke-width="1.8" stroke-linecap="round"/>
+  <!-- ÷ -->
+  <circle cx="41" cy="53" r="1.5" fill="#722ed1"/>
+  <line x1="37" y1="56" x2="45" y2="56" stroke="#722ed1" stroke-width="1.8" stroke-linecap="round"/>
+  <circle cx="41" cy="59" r="1.5" fill="#722ed1"/>
+</svg>

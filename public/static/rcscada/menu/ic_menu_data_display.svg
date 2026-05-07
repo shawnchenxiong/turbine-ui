@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <!-- 背景 -->
+  <rect width="80" height="80" fill="#EBF3FF" rx="8"/>
+  <!-- 数据卡片主体 -->
+  <rect x="8" y="14" width="64" height="46" rx="5" fill="#1e4b9e" stroke="#409EFF" stroke-width="2.5"/>
+  <!-- 顶部标题条 -->
+  <rect x="8" y="14" width="64" height="16" rx="5" fill="#1a3d80"/>
+  <rect x="8" y="24" width="64" height="6" fill="#1a3d80"/>
+  <!-- 标题行（3条短线模拟文字） -->
+  <rect x="16" y="19" width="30" height="3" rx="1.5" fill="#FFFFFF" opacity="0.7"/>
+  <!-- 数值区（大数字用粗矩形组合模拟） -->
+  <!-- 数字 "9" 形状 - 左 -->
+  <rect x="18" y="36" width="8" height="12" rx="2" fill="#FFFF00" opacity="0.9"/>
+  <!-- 数字 "9" 形状 - 中 -->
+  <rect x="30" y="36" width="8" height="12" rx="2" fill="#FFFF00" opacity="0.9"/>
+  <!-- 小数点 -->
+  <circle cx="42" cy="46" r="2" fill="#FFFF00" opacity="0.9"/>
+  <!-- 数字 "5" 形状 - 右 -->
+  <rect x="46" y="36" width="8" height="12" rx="2" fill="#FFFF00" opacity="0.9"/>
+  <!-- 单位小线条 -->
+  <rect x="18" y="52" width="20" height="2.5" rx="1.5" fill="#FFFFFF" opacity="0.5"/>
+  <!-- 右上角数据绑定图标（链条符号） -->
+  <circle cx="60" cy="20" r="3.5" fill="none" stroke="#409EFF" stroke-width="1.5"/>
+  <circle cx="67" cy="20" r="3.5" fill="none" stroke="#409EFF" stroke-width="1.5"/>
+  <rect x="62" y="17.5" width="4" height="5" fill="#1a3d80"/>
+</svg>

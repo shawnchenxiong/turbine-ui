@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <!-- 背景 -->
+  <rect width="80" height="80" fill="#F0F4FF" rx="8"/>
+  <!-- 参数行外框 -->
+  <rect x="6" y="28" width="68" height="24" rx="4" fill="none" stroke="#000000" stroke-width="1.5"/>
+  <!-- 左侧标签区（黄色横线代表参数名） -->
+  <rect x="12" y="35" width="24" height="4" rx="2" fill="#FFAA00"/>
+  <rect x="12" y="43" width="16" height="3" rx="1.5" fill="#FFAA00" opacity="0.5"/>
+  <!-- 分割竖线 -->
+  <line x1="44" y1="31" x2="44" y2="49" stroke="#CCCCCC" stroke-width="1.5"/>
+  <!-- 右侧输入框 -->
+  <rect x="47" y="32" width="22" height="16" rx="3" fill="#FFFFFF" stroke="#d9d9d9" stroke-width="1.5"/>
+  <!-- 输入框内数值线条 -->
+  <rect x="50" y="37" width="14" height="3" rx="1.5" fill="#333333" opacity="0.7"/>
+  <rect x="50" y="43" width="8" height="2" rx="1" fill="#333333" opacity="0.4"/>
+  <!-- 右外侧单位短线（黄色） -->
+  <rect x="72" y="37" width="5" height="3" rx="1.5" fill="#FFAA00"/>
+</svg>

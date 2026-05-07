@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <!-- 背景 -->
+  <rect width="80" height="80" fill="#F0F4FF" rx="8"/>
+  <!-- 标题栏主体 -->
+  <rect x="6" y="28" width="68" height="24" rx="4" fill="#FFFFFF" stroke="#2d8cf0" stroke-width="2"/>
+  <!-- 左侧蓝色标记条 -->
+  <rect x="6" y="28" width="6" height="24" rx="4" fill="#2d8cf0"/>
+  <!-- 三条横线模拟标题文字 -->
+  <rect x="18" y="34" width="36" height="4" rx="2" fill="#000000" opacity="0.75"/>
+  <rect x="18" y="42" width="24" height="3" rx="1.5" fill="#000000" opacity="0.4"/>
+  <!-- 顶部和底部装饰横线 -->
+  <rect x="6" y="22" width="68" height="3" rx="1.5" fill="#2d8cf0" opacity="0.4"/>
+  <rect x="6" y="55" width="68" height="3" rx="1.5" fill="#2d8cf0" opacity="0.4"/>
+</svg>

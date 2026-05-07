@@ -310,10 +310,11 @@ import api from '../utils/api';
         s = `shape=mxgraph.rc.singleImage;igDprop=commonStrokeColor;rcSprop=imageScaleMode,imageSliceH,imageSliceV,commonOpacity;rcDprop=multiVarStateImageValues;imgUrl=${multiVarDefaultImg};stateImage=;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 60, 60, '', '多变量组件', true, '', '', mxUtils.staticImg(multiVarDefaultImg), ''));
 
-        defaultImg = `/rcscada/menu/ic_menu_text.svg`;
+        defaultImg = `/rcscada/menu/ic_menu_state_text.svg`;
         s = 'text;rcDprop=stateTextValues;rcSprop=fillOpacity;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;';
         fns.push(this.createVertexTemplateEntry(s, 200, 100, '文字', '状态文字', true, '', '', mxUtils.staticImg(defaultImg), ''));
 
+        defaultImg = `/rcscada/menu/ic_menu_var_text.svg`;
         s = 'text;rcDprop=textOutputValues;rcSprop=fillOpacity;html=1;strokeColor=#000000;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=2;';
         fns.push(this.createVertexTemplateEntry(s, 200, 100, '文字', '变量文本', true, '', '', mxUtils.staticImg(defaultImg), ''));
 
@@ -348,15 +349,15 @@ import api from '../utils/api';
         s = `shape=mxgraph.rc.mxRc_gauge1;readonly=1;igBackground=1;igStroke=1;igRound=1;rcDprop=scaleValValues;rcSprop=showScale,bgFillColor1,bgFillColor2,minScale,maxScale,smallUnitScale,bigUnitScale,scaleValDuration,scaleTransX,scaleFontSize,scaleColor,scaleFontColor;perimeterSpacing=40;scaleTransX=0.0;scaleColor=#528CFF;bgFillColor1=#F8D7D1;bgFillColor2=#FF5D3C;igDprop=commonRotateAnim,commonTwinkleAnim,commonStrokeColor,commonFontColor,singleClickEvent,doubleClickEvent;html=1;shadow=0;dashed=0;showScale=1;scaleValDuration=1.0;minScale=0;maxScale=100;smallUnitScale=2;bigUnitScale=20;strokeWidth=1;strokeColor=#528CFF;fillColor=#00000000;fontColor=#528CFF;fontSize=12;title=计量器;opacity=100;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 150, 200, '', '计量器', true, '', '', mxUtils.staticImg(defaultImg), ''));
 
-        defaultImg = `/rcscada/menu/ic_menu_htmlInput.png`;
+        defaultImg = `/rcscada/menu/ic_menu_text_input.svg`;
         s = `shape=mxgraph.rc.mxRc_htmlInput;perimeterSpacing=5;showFontStyle=1;placeholderText=请输入;inputMode=display;readonly=1;rcDprop=htmlTextInputDefaultValues;rcSprop=placeholderText,fillOpacity;igDprop=commonRotateAnim,commonTwinkleAnim,commonStrokeColor,commonFontColor,singleClickEvent,doubleClickEvent;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=#528CFF;fontColor=#333;fontSize=12;title=文本框;fillColor=#FFFFFF;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 200, 60, '', '文本框', true, '', '', mxUtils.staticImg(defaultImg), ''));
 
-        defaultImg = `/rcscada/menu/ic_menu_htmlInput.png`;
+        defaultImg = `/rcscada/menu/ic_menu_formula_calc.svg`;
         s = `shape=mxgraph.rc.mxRc_formulaCalculator;perimeterSpacing=5;showFontStyle=1;placeholderText=公式计算结果;readonly=1;rcDprop=formulaCalculatorValues;rcSprop=placeholderText,fillOpacity;igDprop=commonRotateAnim,commonTwinkleAnim,commonStrokeColor,commonFontColor,singleClickEvent,doubleClickEvent;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=#722ed1;fontColor=#333;fontSize=12;title=公式计算器;fillColor=#FFFFFF;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 200, 60, '', '公式计算器', true, '', '', mxUtils.staticImg(defaultImg), ''));
 
-        defaultImg = `/rcscada/menu/ic_menu_htmlTextArea.png`;
+        defaultImg = `/rcscada/menu/ic_menu_text_area.svg`;
         s = `shape=mxgraph.rc.mxRc_htmlTextarea;perimeterSpacing=5;showFontStyle=1;placeholderText=请输入;textareaRows=4;readonly=1;rcDprop=htmlTextareaDefaultValues;rcSprop=placeholderText,textareaRows;igDprop=commonRotateAnim,commonTwinkleAnim,commonStrokeColor,commonFontColor,singleClickEvent,doubleClickEvent;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=#528CFF;fontColor=#333;fontSize=12;title=文本域;fillColor=#FFFFFF;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 300, 120, '', '文本域', true, '', '', mxUtils.staticImg(defaultImg), ''));
 
@@ -365,7 +366,7 @@ import api from '../utils/api';
         fns.push(this.createVertexTemplateEntry(s, 400, 220, '', '表格', true, '', '', mxUtils.staticImg(defaultImg), ''));
 
         // 脉冲控制组件 - 用于点击触发脉冲信号控制目标点位
-        defaultImg = `/rcscada/menu/ic_menu_pulse_control.png`;
+        defaultImg = `/rcscada/menu/ic_menu_pulse_ctrl.svg`;
         s = `shape=mxgraph.rc.mxRc_pulseControl;rcDprop=pulseControlValues;rcSprop=pulseButtonText,pulseButtonBgColor,pulseBgImage,pulseButtonTextColor,pulseButtonFontSize,pulseButtonRadius;pulseHighValue=1;pulseLowValue=0;pulseDelay=2000;pulseOutputType=numeric;pulseButtonText=脉冲触发;pulseButtonBgColor=#409eff;pulseButtonTextColor=#ffffff;pulseButtonFontSize=14;pulseButtonRadius=4;readonly=1;igStroke=1;igRound=1;igBackground=1;igDprop=commonRotateAnim,commonTwinkleAnim,commonStrokeColor,commonFontColor;html=1;shadow=0;dashed=0;strokeWidth=0;strokeColor=none;fontColor=#333;fontSize=14;title=脉冲控制;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 120, 40, '', '脉冲控制', true, '', '', mxUtils.staticImg(defaultImg), ''));
 
@@ -385,9 +386,7 @@ import api from '../utils/api';
             var cell = new mxCell(textMonitorContent, new mxGeometry(0, 0, 240, 150), textMonitorS);
             cell.vertex = true;
             return this.createVertexTemplateFromCells([cell], 240, 150, '多变量文本');
-        }), this.createVertexTemplateFromCells([
-            new mxCell(textMonitorContent, new mxGeometry(0, 0, 240, 150), textMonitorS)
-        ], 240, 150, '多变量文本')));
+        }), mxUtils.staticImg('/rcscada/menu/ic_menu_multi_var_text.svg')));
 
         // 【原「图表组件」】趋势图 - 支持配置时间范围和设备SN从时序数据库获取历史趋势曲线
         var sTrendChart = 'shape=mxgraph.rc.mxRc_trendChart;html=1;whiteSpace=wrap;opacity=100;connectable=0;' +
@@ -476,14 +475,14 @@ import api from '../utils/api';
 
         // 标题栏
         var sHeader = 'text;html=1;strokeColor=none;fillColor=#ffffff;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#000000;fontSize=14;fontStyle=1;opacity=100;ctrlPanel=1;connectable=0;';
-        fns.push(sb.createVertexTemplateEntry(sHeader, 280, 30, '设备名称/标题', '标题栏', null, null, '标题栏'));
+        fns.push(sb.createVertexTemplateEntry(sHeader, 280, 30, '设备名称/标题', '标题栏', null, null, '标题栏', mxUtils.staticImg('/rcscada/menu/ic_menu_title_bar.svg'), ''));
 
         // 状态指示灯
         var sStatus = 'shape=hexagon;perimeter=hexagonPerimeter2;whiteSpace=wrap;html=1;fixedSize=1;erchenchiType=statusIndicator;rcDprop=erchenchiStatusValues;fillColor=none;strokeColor=#ff4d4f;fontColor=#ff4d4f;strokeWidth=2;fontSize=12;fontStyle=1;opacity=100;ctrlPanel=1;connectable=0;';
         fns.push(sb.createVertexTemplateEntry(sStatus, 60, 50, 'STOP', '状态指示灯', null, null, '状态指示灯'));
 
         // 操作按钮 - 自定义shape，支持右侧面板配置和正则绑定
-        defaultImg = `/rcscada/menu/ic_menu_button_control.svg`;
+        defaultImg = `/rcscada/menu/ic_menu_action_btn.svg`;
         s = `shape=mxgraph.rc.mxRc_buttonControl;rcDprop=buttonControlValues;rcSprop=btnText,btnBgColor,btnBgImage,btnTextColor,btnFontSize,btnRadius;btnCommandValue=1;btnOutputType=numeric;btnText=操作按钮;btnBgColor=#007bff;btnTextColor=#ffffff;btnFontSize=12;btnRadius=10;readonly=1;igStroke=1;igRound=1;igBackground=1;igDprop=commonRotateAnim,commonTwinkleAnim,commonStrokeColor,commonFontColor;html=1;shadow=0;dashed=0;strokeWidth=0;strokeColor=none;fontColor=#333;fontSize=12;title=操作按钮;fillColor=none;ctrlPanel=1;connectable=0;regexField=;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 80, 32, '', '操作按钮', true, '', '', mxUtils.staticImg(defaultImg), ''));
 
@@ -524,66 +523,19 @@ import api from '../utils/api';
 
         // 数据显示
         var sData = 'shape=rectangle;html=1;whiteSpace=wrap;rounded=1;strokeColor=#409EFF;fillColor=#1e4b9e;fontColor=#FFFF00;fontSize=14;fontStyle=1;align=center;verticalAlign=middle;opacity=100;ctrlPanel=1;connectable=0;erchenchiType=dataDisplay;dataTitle=数据显示;dataTitleFontColor=#ffffff;dataValueFontColor=#FFFF00;rcDprop=erchenchiDataValues;regexField=;';
-        fns.push(sb.createVertexTemplateEntry(sData, 160, 28, '0.00', '数据显示', null, null, '数据显示'));
+        fns.push(sb.createVertexTemplateEntry(sData, 160, 28, '0.00', '数据显示', null, null, '数据显示', mxUtils.staticImg('/rcscada/menu/ic_menu_data_display.svg'), ''));
 
         // 数据详情（点击展开）
         var sDetail = 'shape=rectangle;html=1;whiteSpace=wrap;rounded=1;strokeColor=#409EFF;fillColor=#1e4b9e;fontColor=#FFFF00;fontSize=14;fontStyle=1;align=center;verticalAlign=middle;opacity=100;ctrlPanel=1;connectable=0;erchenchiType=dataDetailDisplay;dataTitle=数据详情;dataTitleFontColor=#ffffff;dataValueFontColor=#FFFF00;rcDprop=erchenchiDataValues;cursor=pointer;regexField=;';
-        fns.push(sb.createVertexTemplateEntry(sDetail, 160, 28, '0.00', '数据详情', null, null, '数据详情（点击展开）'));
-
-        // 区域分割线（自定义拖放，可放入控制面板内部）
-        fns.push(function (content) {
-            var div = document.createElement('div');
-            div.style.cssText = 'cursor: pointer;display: inline-block;background: #FFF;width: calc(calc(100% - 10px) / 4);aspect-ratio:1;overflow:hidden;margin: 0px 0px 2px 2px;vertical-align: top;';
-            div.title = '分割线';
-            var inner = document.createElement('div');
-            inner.style.cssText = 'width:100%;height:100%;display:flex;align-items:center;justify-content:center;';
-            var line = document.createElement('div');
-            line.style.width = '60%';
-            line.style.height = '3px';
-            line.style.backgroundColor = '#1890ff';
-            inner.appendChild(line);
-            div.appendChild(inner);
-            var cellStyle = 'shape=line;strokeWidth=3;strokeColor=#1890ff;fillColor=none;dashed=0;resizeHeight=0;divider=1;opacity=100;ctrlPanel=1;connectable=0;';
-            var cell = new mxCell('', new mxGeometry(0, 0, 280, 3), cellStyle);
-            cell.vertex = true;
-            var dropHandler = function (graph, evt, target, x, y) {
-                var c = cell.clone();
-                if (target == null) { target = graph.getCellAt(x, y); }
-                var parent = target;
-                while (parent != null) {
-                    if (graph.isValidDropTarget(parent, [c], evt)) { break; }
-                    parent = graph.getModel().getParent(parent);
-                }
-                if (parent != null && (graph.getModel().isLayer(parent) || graph.getModel().isRoot(parent))) {
-                    parent = null;
-                }
-                graph.getModel().beginUpdate();
-                try { graph.importCells([c], x, y, parent); }
-                finally { graph.getModel().endUpdate(); }
-            };
-            var preview = document.createElement('div');
-            preview.style.border = '1px solid #1890ff';
-            preview.style.width = '280px';
-            preview.style.height = '2px';
-            var ds = sb.createDragSource(div, dropHandler, preview, [cell], new mxRectangle(0, 0, 280, 10));
-            sb.addClickHandler(div, ds, [cell]);
-            if (!mxClient.IS_IOS) {
-                mxEvent.addGestureListeners(div, null, mxUtils.bind(sb, function (evt) {
-                    if (mxEvent.isMouseEvent(evt)) {
-                        this.showTooltip(div, [cell], 280, 10, '分割线', true);
-                    }
-                }));
-            }
-            return div;
-        });
+        fns.push(sb.createVertexTemplateEntry(sDetail, 160, 28, '0.00', '数据详情', null, null, '数据详情（点击展开）', mxUtils.staticImg('/rcscada/menu/ic_menu_data_detail.svg'), ''));
 
         // 信息栏
         var sInfo = 'text;html=1;strokeColor=none;fillColor=#1e4b9e;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#ffffff;fontSize=12;spacingLeft=10;opacity=100;ctrlPanel=1;connectable=0;erchenchiType=infoBar;';
-        fns.push(sb.createVertexTemplateEntry(sInfo, 280, 24, '${snSerial} ${deviceName}', '信息栏', null, null, '信息栏'));
+        fns.push(sb.createVertexTemplateEntry(sInfo, 280, 24, '${snSerial} ${deviceName}', '信息栏', null, null, '信息栏', mxUtils.staticImg('/rcscada/menu/ic_menu_info_bar.svg'), ''));
 
         // 进度滑块
         var sSlider = 'shape=mxgraph.rc.mxRc_progressSlider;whiteSpace=wrap;html=1;fillColor=#FF8800;strokeColor=none;trackColor=#505050;thumbColor=#FF9900;fontColor=#CCCCCC;sliderMin=0;sliderMax=100;sliderValue=37;showThumb=1;opacity=100;ctrlPanel=1;connectable=0;rcDprop=progressSliderValues;sliderTextMode=percent;regexField=;';
-        fns.push(sb.createVertexTemplateEntry(sSlider, 220, 40, '', '进度滑块', null, null, '进度滑块'));
+        fns.push(sb.createVertexTemplateEntry(sSlider, 220, 40, '', '进度滑块', null, null, '进度滑块', mxUtils.staticImg('/rcscada/menu/ic_menu_slider.svg'), ''));
 
         // 圆形指示灯
         var sIndicatorCircle = 'ellipse;whiteSpace=wrap;html=1;aspect=fixed;fillColor=#52c41a;strokeColor=#ffffff;strokeWidth=1;align=center;verticalAlign=middle;fontColor=#ffffff;fontSize=12;opacity=100;ctrlPanel=1;connectable=0;erchenchiType=statusIndicator;rcDprop=erchenchiStatusValues;regexField=;';
@@ -617,7 +569,7 @@ import api from '../utils/api';
         settingCellInner.insert(unitPartInner);
         fns.push(sb.addEntry('参数设定行', function () {
             return sb.createVertexTemplateFromCells([settingCellInner], 260, 30, '参数设定行');
-        }));
+        }, mxUtils.staticImg('/rcscada/menu/ic_menu_param_row.svg')));
 
         // 半圆仪表盘
         var sGauge = 'shape=mxgraph.rc.mxRc_gauge;html=1;whiteSpace=wrap;opacity=100;ctrlPanel=1;connectable=0;' +
@@ -656,8 +608,28 @@ import api from '../utils/api';
     Sidebar.prototype.add3D = function (expand) {
         const fns = [];
         let defaultImg = `/rcscada/menu/ic_menu_htmlTable.png`;
-        let s = `shape=mxgraph.rc.mxRc_threeModel;rcDprop=tableViewListValues;rcSprop=tableBoderColor,tableHeaderBgColor,tableHeaderFontColor,tableHeaderFontSize,tableHeaderFontStyle,tableHeaderFontWeight;tableHeaderFontSize=15;tableHeaderFontStyle=normal;tableHeaderFontWeight=normal;tableHeaderFontColor=#000000;tableBoderColor=#eeeeee;tableHeaderBgColor=#DCDCDC;readonly=1;igStroke=1;igRound=1;igDprop=commonRotateAnim,commonTwinkleAnim,commonStrokeColor,commonFontColor,singleClickEvent,doubleClickEvent;html=1;shadow=0;dashed=0;strokeWidth=0;strokeColor=none;fontColor=#333;fontSize=12;title=表格;fillColor=#FFFFFF;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
-        fns.push(this.createVertexTemplateEntry(s, 600, 600, '', '3d', true, '', '', mxUtils.staticImg(defaultImg), ''));
+
+        // 3D 模型组件 — 完整属性
+        var s3d = 'shape=mxgraph.rc.mxRc_threeModel;'
+            + 'modelUrl=/assets/models/hospital-building-cutaway-with-characters.glb;'
+            + 'modelScale=0.3;'
+            + 'autoRotate=0;'
+            + 'autoRotateSpeed=2;'
+            + 'threeBgColor=#f0f0f0;'
+            + 'cameraPosition=5,5,5;'
+            + 'showGrid=0;'
+            + 'wireframe=0;'
+            + 'interactive=1;'
+            + 'rcDprop=threeDataValues;'
+            + 'rcSprop=modelUrl,modelScale,autoRotate,autoRotateSpeed,threeBgColor,cameraPosition,showGrid,wireframe,interactive;'
+            + 'igDprop=commonRotateAnim,commonTwinkleAnim,commonStrokeColor,commonFontColor,singleClickEvent,doubleClickEvent;'
+            + 'html=1;shadow=0;dashed=0;strokeWidth=0;strokeColor=none;'
+            + 'fontColor=#333;fontSize=12;title=3D模型;'
+            + 'fillColor=#FFFFFF;'
+            + 'igStroke=1;igRound=1;'
+            + mxConstants.STYLE_VERTICAL_LABEL_POSITION + '=bottom;'
+            + mxConstants.STYLE_VERTICAL_ALIGN + '=top;';
+        fns.push(this.createVertexTemplateEntry(s3d, 500, 400, '', '3D模型', true, '', '', mxUtils.staticImg(defaultImg), ''));
 
         this.addPaletteFunctions('mxRc_3d', '3D', null == expand || expand, fns);
     }

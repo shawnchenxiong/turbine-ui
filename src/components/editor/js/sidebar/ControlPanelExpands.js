@@ -268,6 +268,51 @@ import ControlPanelDisplayDialog from "../dialogs/ControlPanelDisplayDialog";
             }));
         })();
 
+        // 6. 区域分割线 (原先在控制面板-组件中，现按要求移入控制面板-背景中)
+        fns.push(function (content) {
+            var div = document.createElement('div');
+            div.style.cssText = 'cursor: pointer;display: inline-block;background: #FFF;width: calc(calc(100% - 10px) / 4);aspect-ratio:1;overflow:hidden;margin: 0px 0px 2px 2px;vertical-align: top;';
+            div.title = '分割线';
+            var inner = document.createElement('div');
+            inner.style.cssText = 'width:100%;height:100%;display:flex;align-items:center;justify-content:center;';
+            var line = document.createElement('div');
+            line.style.width = '60%';
+            line.style.height = '3px';
+            line.style.backgroundColor = '#1890ff';
+            inner.appendChild(line);
+            div.appendChild(inner);
+            var cellStyle = 'shape=line;strokeWidth=3;strokeColor=#1890ff;fillColor=none;dashed=0;resizeHeight=0;divider=1;ctrlPanel=1;connectable=0;';
+            var cell = new mxCell('', new mxGeometry(0, 0, 280, 3), cellStyle);
+            cell.vertex = true;
+            var dropHandler = function (graph, evt, target, x, y) {
+                var c = cell.clone();
+                if (target == null) target = graph.getCellAt(x, y);
+                var parent = target;
+                while (parent != null) {
+                    if (graph.isValidDropTarget(parent, [c], evt)) break;
+                    parent = graph.getModel().getParent(parent);
+                }
+                if (parent != null && (graph.getModel().isLayer(parent) || graph.getModel().isRoot(parent))) {
+                    parent = null;
+                }
+                graph.getModel().beginUpdate();
+                try { graph.importCells([c], x, y, parent); }
+                finally { graph.getModel().endUpdate(); }
+            };
+            var preview = document.createElement('div');
+            preview.style.border = '1px solid #1890ff';
+            preview.style.width = '280px';
+            preview.style.height = '2px';
+            var ds = sb.createDragSource(div, dropHandler, preview, [cell], new mxRectangle(0, 0, 280, 10));
+            sb.addClickHandler(div, ds, [cell]);
+            if (!mxClient.IS_IOS) {
+                mxEvent.addGestureListeners(div, null, mxUtils.bind(sb, function (evt) {
+                    if (mxEvent.isMouseEvent(evt)) this.showTooltip(div, [cell], 280, 10, '分割线', true);
+                }));
+            }
+            return div;
+        });
+
         this.addPaletteFunctions('controlPanelBackground', '控制面板-背景', expand, fns);
     };
 
@@ -277,7 +322,7 @@ import ControlPanelDisplayDialog from "../dialogs/ControlPanelDisplayDialog";
 
         // 1. 标题栏
         var sHeader = 'text;html=1;strokeColor=none;fillColor=#ffffff;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#000000;fontSize=14;fontStyle=1;ctrlPanel=1;connectable=0;';
-        fns.push(sb.createVertexTemplateEntry(sHeader, 280, 30, '设备名称/标题', '标题栏', null, null, '标题栏'));
+        fns.push(sb.createVertexTemplateEntry(sHeader, 280, 30, '设备名称/标题', '标题栏', null, null, '标题栏', mxUtils.staticImg('/rcscada/menu/ic_menu_title_bar.svg'), ''));
 
         // 2. 状态指示灯 (二沉池专用动态指示灯)
         var sStatus = 'shape=hexagon;perimeter=hexagonPerimeter2;whiteSpace=wrap;html=1;fixedSize=1;erchenchiType=statusIndicator;rcDprop=erchenchiStatusValues;fillColor=none;strokeColor=#ff4d4f;fontColor=#ff4d4f;strokeWidth=2;fontSize=12;fontStyle=1;ctrlPanel=1;connectable=0;';
@@ -285,124 +330,34 @@ import ControlPanelDisplayDialog from "../dialogs/ControlPanelDisplayDialog";
 
         // 3. 操作按钮
         var sBtn = 'rounded=1;whiteSpace=wrap;html=1;fillColor=#007bff;strokeColor=none;fontColor=#ffffff;fontSize=12;arcSize=10;ctrlPanel=1;connectable=0;';
-        fns.push(sb.createVertexTemplateEntry(sBtn, 80, 32, '操作按钮', '按钮', null, null, '操作按钮'));
+        fns.push(sb.createVertexTemplateEntry(sBtn, 80, 32, '操作按钮', '按钮', null, null, '操作按钮', mxUtils.staticImg('/rcscada/menu/ic_menu_action_btn.svg'), ''));
 
         // 4. 文字标签 (键名)
         var sLabel = 'text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#ffffff;fontSize=12;ctrlPanel=1;connectable=0;';
-        fns.push(sb.createVertexTemplateEntry(sLabel, 100, 20, '参数名称', '文本标签', null, null, '文本标签'));
+        fns.push(sb.createVertexTemplateEntry(sLabel, 100, 20, '参数名称', '文本标签', null, null, '文本标签', mxUtils.staticImg('/rcscada/menu/ic_menu_text_label.svg'), ''));
 
         // 5. 数据显示 (名称 + 数值)
         // 5. 数据显示 (升级为单组件整体，解决出框和箭头拉取问题)
         // 5. 数据显示 (升级为单组件整体，解决出框和箭头拉取问题)
         var sData = 'shape=rectangle;html=1;whiteSpace=wrap;rounded=1;strokeColor=#409EFF;fillColor=#1e4b9e;fontColor=#FFFF00;fontSize=14;fontStyle=1;align=center;verticalAlign=middle;ctrlPanel=1;connectable=0;erchenchiType=dataDisplay;dataTitle=数据显示;dataTitleFontColor=#ffffff;dataValueFontColor=#FFFF00;rcDprop=erchenchiDataValues;regexField=;';
-        fns.push(sb.createVertexTemplateEntry(sData, 160, 28, '0.00', '数据显示', null, null, '数据显示'));
+        fns.push(sb.createVertexTemplateEntry(sData, 160, 28, '0.00', '数据显示', null, null, '数据显示', mxUtils.staticImg('/rcscada/menu/ic_menu_data_display.svg'), ''));
 
         // 5.5 数据详情 (点击后弹出详细面板：实际值 + 高高/高/低/低低报警)
         // 外观同数据显示组件，erchenchiType=dataDetailDisplay 标识其为详情类型
         // rcDprop 指向 erchenchiDataValues（保证外观数值实时更新）
         // dataDetailPanelValues 存储弹窗绑定配置（实际值变量 + 4 个报警变量）
         var sDetail = 'shape=rectangle;html=1;whiteSpace=wrap;rounded=1;strokeColor=#409EFF;fillColor=#1e4b9e;fontColor=#FFFF00;fontSize=14;fontStyle=1;align=center;verticalAlign=middle;ctrlPanel=1;connectable=0;erchenchiType=dataDetailDisplay;dataTitle=数据详情;dataTitleFontColor=#ffffff;dataValueFontColor=#FFFF00;rcDprop=erchenchiDataValues;cursor=pointer;regexField=;';
-        fns.push(sb.createVertexTemplateEntry(sDetail, 160, 28, '0.00', '数据详情', null, null, '数据详情（点击展开）'));
+        fns.push(sb.createVertexTemplateEntry(sDetail, 160, 28, '0.00', '数据详情', null, null, '数据详情（点击展开）', mxUtils.staticImg('/rcscada/menu/ic_menu_data_detail.svg'), ''));
 
-        // 6. 区域分割线
-        // 结合侧边栏手动 UI 和拖放处理程序的自定义实现方式
-        fns.push(function (content) {
-            // 1. 侧边栏视觉呈现 (HTML 预览)
-            var div = document.createElement('div');
-            div.style.cssText = 'cursor: pointer;display: inline-block;background: #FFF;width: calc(calc(100% - 10px) / 4);aspect-ratio:1;overflow:hidden;margin: 0px 0px 2px 2px;vertical-align: top;';
-            div.title = '分割线';
-
-            var inner = document.createElement('div');
-            inner.style.cssText = 'width:100%;height:100%;display:flex;align-items:center;justify-content:center;';
-
-            var line = document.createElement('div');
-            line.style.width = '60%';
-            line.style.height = '3px';
-            line.style.backgroundColor = '#1890ff';
-            inner.appendChild(line);
-            div.appendChild(inner);
-
-            // 2. 定义拖放放置后的单元格 (Cell)
-            var cellStyle = 'shape=line;strokeWidth=3;strokeColor=#1890ff;fillColor=none;dashed=0;resizeHeight=0;divider=1;ctrlPanel=1;connectable=0;';
-            var cell = new mxCell('', new mxGeometry(0, 0, 280, 3), cellStyle);
-            cell.vertex = true;
-
-            // 3. 创建自定义拖放处理句柄
-            var dropHandler = function (graph, evt, target, x, y) {
-                var c = cell.clone();
-
-                // 增强的目标检测逻辑
-                if (target == null) {
-                    target = graph.getCellAt(x, y);
-                }
-
-                var parent = target;
-                while (parent != null) {
-                    if (graph.isValidDropTarget(parent, [c], evt)) {
-                        break;
-                    }
-                    parent = graph.getModel().getParent(parent);
-                }
-
-                // 如果父级是根节点/层级，视为 null (顶级放置)
-                if (parent != null && (graph.getModel().isLayer(parent) || graph.getModel().isRoot(parent))) {
-                    parent = null;
-                }
-
-                // 重要：如果父级有效 (属于控制面板)，我们必须使用 graph.moveCells 或带目标的 importCells 导入单元格
-                // 但此时 importCells(cells, x, y, target) 是否会自动计算相对于目标的相对坐标？
-                // 问题可能在于带目标的 graph.importCells 会将目标作为新父节点，
-                // 但既然 isValidDropTarget 返回了 true，我们应当相信该结果。
-
-                graph.getModel().beginUpdate(); // 开始更新模型
-                try {
-                    // 导入单元格操作
-                    // 当放入容器时，通常需要计算相对坐标，如果 importCells 在拖放时未能正确处理则需手动修正。
-                    // 不过，侧边栏拖放传入的 x/y 通常代表屏幕/页面坐标。
-                    // 实际上传递给 dropHandler 的 x,y 通常是鼠标坐标点。
-
-                    var cells = graph.importCells([c], x, y, parent);
-
-                    // 监听器会处理布局逻辑，但如果 parent 不为 null，必须确保单元格确实已添加到 parent 中。
-                    // 如果提供了第 4 个参数，graph.importCells 会自动处理父节点的添加。
-
-                } finally {
-                    graph.getModel().endUpdate();
-                }
-            };
-
-            // 4. 注册拖拽源和事件处理逻辑
-            var preview = document.createElement('div');
-            preview.style.border = '1px solid #1890ff';
-            preview.style.width = '280px';
-            preview.style.height = '2px';
-
-            var ds = sb.createDragSource(div, dropHandler, preview, [cell], new mxRectangle(0, 0, 280, 10));
-
-            // 添加点击组件直接添加的功能句柄
-            sb.addClickHandler(div, ds, [cell]);
-
-            // 添加 Tooltip 提示处理句柄
-            if (!mxClient.IS_IOS) {
-                mxEvent.addGestureListeners(div, null, mxUtils.bind(sb, function (evt) {
-                    if (mxEvent.isMouseEvent(evt)) {
-                        // 在预览中使用虚拟单元格以避免在预览中造成“相对”位置的混淆。
-                        // 或者直接显示标准提示。
-                        this.showTooltip(div, [cell], 280, 10, '分割线', true);
-                    }
-                }));
-            }
-
-            return div;
-        });
+        // 6. 区域分割线 (已移动到 addBackgroundPalette)
 
         // 7. 信息栏 (子页眉)
         var sInfo = 'text;html=1;strokeColor=none;fillColor=#1e4b9e;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#ffffff;fontSize=12;spacingLeft=10;ctrlPanel=1;connectable=0;erchenchiType=infoBar;';
-        fns.push(sb.createVertexTemplateEntry(sInfo, 280, 24, '${snSerial} ${deviceName}', '信息栏', null, null, '信息栏'));
+        fns.push(sb.createVertexTemplateEntry(sInfo, 280, 24, '${snSerial} ${deviceName}', '信息栏', null, null, '信息栏', mxUtils.staticImg('/rcscada/menu/ic_menu_info_bar.svg'), ''));
 
         // 7.5 进度滑块
         var sSlider = 'shape=mxgraph.rc.mxRc_progressSlider;whiteSpace=wrap;html=1;fillColor=#FF8800;strokeColor=none;trackColor=#505050;thumbColor=#FF9900;fontColor=#CCCCCC;sliderMin=0;sliderMax=100;sliderValue=37;showThumb=1;ctrlPanel=1;connectable=0;rcDprop=progressSliderValues;sliderTextMode=percent;regexField=;';
-        fns.push(sb.createVertexTemplateEntry(sSlider, 220, 40, '', '进度滑块', null, null, '进度滑块'));
+        fns.push(sb.createVertexTemplateEntry(sSlider, 220, 40, '', '进度滑块', null, null, '进度滑块', mxUtils.staticImg('/rcscada/menu/ic_menu_slider.svg'), ''));
 
         // === 新增效率组件 ===
 
@@ -449,7 +404,7 @@ import ControlPanelDisplayDialog from "../dialogs/ControlPanelDisplayDialog";
 
         fns.push(sb.addEntry('参数设定行', function () {
             return sb.createVertexTemplateFromCells([settingCell], 260, 30, '参数设定行');
-        }));
+        }, mxUtils.staticImg('/rcscada/menu/ic_menu_param_row.svg')));
 
         // 11. 半圆形仪表盘 (动态指针，可绑定变量)
         var sGauge = 'shape=mxgraph.rc.mxRc_gauge;html=1;whiteSpace=wrap;ctrlPanel=1;connectable=0;' +

@@ -1341,7 +1341,7 @@ Sidebar.prototype.createItem = function (cells, title, showLabel, showTitle, wid
     if (!mxClient.IS_IOS && showTooltip) {
         mxEvent.addGestureListeners(elt, null, mxUtils.bind(this, function (evt) {
             if (mxEvent.isMouseEvent(evt)) {
-                this.showTooltip(elt, cells, bounds.width, bounds.height, title, showLabel, thumbImg);
+                this.showTooltip(elt, cells, bounds.width, bounds.height, title, showLabel, null);
             }
         }));
     }

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <!-- 背景 -->
+  <rect width="80" height="80" fill="#F0F4FF" rx="8"/>
+  <!-- 外框（虚线，代表"文字"无边框特性） -->
+  <rect x="8" y="18" width="64" height="40" rx="4" fill="#F8F9FF" stroke="#D0D7FF" stroke-width="1.5" stroke-dasharray="4,3"/>
+  <!-- 状态1（绿色"正常"块） -->
+  <rect x="14" y="26" width="24" height="14" rx="3" fill="#52c41a" opacity="0.25"/>
+  <rect x="17" y="30" width="18" height="4" rx="2" fill="#52c41a" opacity="0.9"/>
+  <rect x="17" y="36" width="12" height="3" rx="1.5" fill="#52c41a" opacity="0.6"/>
+  <!-- 切换箭头 -->
+  <polyline points="40,33 44,30 44,36 40,33" fill="#AAAAAA"/>
+  <polyline points="44,37 40,40 40,34 44,37" fill="#AAAAAA"/>
+  <!-- 状态2（红色"故障"块） -->
+  <rect x="46" y="26" width="22" height="14" rx="3" fill="#ff4d4f" opacity="0.2"/>
+  <rect x="49" y="30" width="16" height="4" rx="2" fill="#ff4d4f" opacity="0.9"/>
+  <rect x="49" y="36" width="10" height="3" rx="1.5" fill="#ff4d4f" opacity="0.6"/>
+  <!-- 底部变量绑定符号 {state} -->
+  <rect x="14" y="46" width="5" height="8" rx="1" fill="#5B6FE0" opacity="0.3"/>
+  <rect x="14" y="46" width="3" height="2" rx="1" fill="#5B6FE0"/>
+  <rect x="14" y="52" width="3" height="2" rx="1" fill="#5B6FE0"/>
+  <rect x="20" y="48" width="20" height="3.5" rx="2" fill="#5B6FE0" opacity="0.7"/>
+  <rect x="42" y="46" width="5" height="8" rx="1" fill="#5B6FE0" opacity="0.3"/>
+  <rect x="44" y="46" width="3" height="2" rx="1" fill="#5B6FE0"/>
+  <rect x="44" y="52" width="3" height="2" rx="1" fill="#5B6FE0"/>
+</svg>

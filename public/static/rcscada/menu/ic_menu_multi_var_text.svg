@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <!-- 蓝色半透明背景 -->
+  <rect width="80" height="80" fill="#EBF3FF" rx="8"/>
+  <!-- 文本框主体（蓝色半透明） -->
+  <rect x="6" y="10" width="68" height="60" rx="6" fill="rgba(0,100,255,0.15)" stroke="#409EFF" stroke-width="1.5"/>
+  <!-- 第1行：箭头标记+长横线+数值框 -->
+  <circle cx="14" cy="22" r="3" fill="#409EFF" opacity="0.8"/>
+  <rect x="20" y="20" width="30" height="3.5" rx="2" fill="#FFFFFF" opacity="0.8"/>
+  <rect x="54" y="19" width="16" height="6" rx="2" fill="#409EFF" opacity="0.8"/>
+  <!-- 第2行 -->
+  <circle cx="14" cy="34" r="3" fill="#409EFF" opacity="0.8"/>
+  <rect x="20" y="32" width="26" height="3.5" rx="2" fill="#FFFFFF" opacity="0.7"/>
+  <rect x="54" y="31" width="16" height="6" rx="2" fill="#409EFF" opacity="0.7"/>
+  <!-- 第3行 -->
+  <circle cx="14" cy="46" r="3" fill="#409EFF" opacity="0.8"/>
+  <rect x="20" y="44" width="22" height="3.5" rx="2" fill="#FFFFFF" opacity="0.6"/>
+  <rect x="54" y="43" width="16" height="6" rx="2" fill="#409EFF" opacity="0.6"/>
+  <!-- 第4行 -->
+  <circle cx="14" cy="58" r="3" fill="#409EFF" opacity="0.6"/>
+  <rect x="20" y="56" width="34" height="3.5" rx="2" fill="#FFFFFF" opacity="0.5"/>
+  <rect x="54" y="55" width="16" height="6" rx="2" fill="#409EFF" opacity="0.5"/>
+  <!-- 右侧链接符号（多变量绑定标识） -->
+  <line x1="66" y1="10" x2="74" y2="10" stroke="#409EFF" stroke-width="0"/>
+</svg>
