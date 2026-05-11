@@ -367,7 +367,7 @@ import ControlPanelDisplayDialog from "../dialogs/ControlPanelDisplayDialog";
         fns.push(sb.createVertexTemplateEntry(sIndicatorCircle, 50, 50, 'RUN', '圆形指示灯', null, null, '圆形指示灯'));
 
         // 9. 开关切换器 (UI 模拟型 - 增强版)
-        var sSwitch = 'rounded=1;whiteSpace=wrap;html=1;arcSize=50;fillColor=#2d8cf0;strokeColor=#2d8cf0;strokeWidth=1;ctrlPanel=1;connectable=0;fontColor=#ffffff;fontSize=10;align=left;spacingLeft=5;rcDprop=openCloseValues;regexField=;';
+        var sSwitch = 'rounded=1;whiteSpace=wrap;html=1;arcSize=50;fillColor=#2d8cf0;strokeColor=#2d8cf0;strokeWidth=1;ctrlPanel=1;connectable=0;fontColor=#ffffff;fontSize=10;align=left;spacingLeft=5;rcDprop=openCloseValues;rcSprop=openStateImg,closeStateImg;regexField=;openStateImg=;closeStateImg=;';
         var switchCell = new mxCell('ON', new mxGeometry(0, 0, 50, 24), sSwitch);
         switchCell.vertex = true;
         // 滑块固定在右侧表示 ON
@@ -460,6 +460,19 @@ import ControlPanelDisplayDialog from "../dialogs/ControlPanelDisplayDialog";
             'trendShowLegend=1;trendShowTitle=1;trendShowTooltip=1;trendShowArea=1;' +
             'rcDprop=trendChartValues;';
         fns.push(sb.createVertexTemplateEntry(sTrendChart, 400, 250, '', '趋势图', null, null, '趋势图 TrendChart 历史数据 时序'));
+
+        // 2. 演示趋势图 (MQTT topic订阅实时数据)
+        // 通过配置MQTT topic订阅实时数据，不依赖历史数据API
+        var sDemoTrendChart = 'shape=mxgraph.rc.mxRc_demoTrendChart;html=1;whiteSpace=wrap;connectable=0;' +
+            'demoTitle=演示趋势图;' +
+            'trendTimeMode=realtime;trendTimePreset=minute_5;' +
+            'trendStartTime=0;trendEndTime=0;' +
+            'demoTopicList=;' +
+            'trendBgColor=#1a1a2e;trendBorderColor=#16213e;trendBorderRadius=8;' +
+            'trendTitleColor=#ffffff;trendTextColor=#aaaaaa;trendGridColor=#2a2a4a;' +
+            'trendShowLegend=1;trendShowTitle=1;trendShowTooltip=1;trendShowArea=1;' +
+            'trendChartStyle=dark;';
+        fns.push(sb.createVertexTemplateEntry(sDemoTrendChart, 400, 250, '', '演示趋势图', null, null, '演示趋势图 DemoTrendChart MQTT Topic 实时数据'));
 
         this.addPaletteFunctions('chartComponents', '图表组件', expand, fns);
     };

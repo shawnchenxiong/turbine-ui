@@ -22,6 +22,7 @@ ChooseImageDialog.prototype.init = function () {
         {key: 'style', title: '系统图库', panel: new SystemImagePanel(this.editorUi, this.sureCallBack, this.cancelCallBack)},
         {key: 'style', title: '我的收藏', panel: new CollectImagePanel(this.editorUi, this.sureCallBack, this.cancelCallBack)},
         {key: 'style', title: '自定义图库', panel: new CustomImagePanel(this.editorUi, this.sureCallBack, this.cancelCallBack)},
+        {key: 'model', title: '上传3D模型', panel: new UploadModelPanel(this.editorUi, this.cancelCallBack)},
     ];
     const titleTabDiv = this.createDiv('rcui-tab2');
     titleTabDiv.style.position = 'relative';
@@ -736,6 +737,212 @@ CustomImagePanel.prototype.checkMenu = function (index) {
         }));
     });
 };
+
+// ─────────────────────────────────────────────────────────────
+// UploadModelPanel — 上传 gltf/glb 文件并在画布中央插入 3D 元件
+// ─────────────────────────────────────────────────────────────
+function UploadModelPanel(editorUi, cancelCallBack) {
+    BaseDialog.call(this, editorUi, this.createTag('div', 'rcui-choose-img-local-root'));
+    this.cancelCallBack = cancelCallBack;
+    this.init();
+}
+mxUtils.extend(UploadModelPanel, BaseDialog);
+
+UploadModelPanel.prototype.init = function () {
+    this.uploadedUrl = null;
+    this.uploadedName = null;
+    this.isBusy = false;
+
+    var self = this;
+
+    // ── 内容区 ──
+    var content = this.createTag('div', 'rcui-dialog-panel-content rcui-dialog-panel-content-center');
+    var localTemporaryDiv = this.createTag('div', 'rcui-choose-img-local-temporary');
+    this.container.style.position = 'relative';
+    localTemporaryDiv.innerHTML =
+        '<input type="file" class="rcui-hide fileInput" accept=".gltf,.glb"/>' +
+        '<div class="rcui-choose-img-local-temporary-img-outer rcui-hide" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;">' +
+        '  <i class="rcui-icon rcui-icon-check" style="font-size:60px;color:#52c41a;"></i>' +
+        '  <div class="model-file-name" style="font-size:13px;color:#333;word-break:break-all;text-align:center;padding:0 16px;"></div>' +
+        '</div>' +
+        '<div class="rcui-choose-img-local-temporary-add">' +
+        '  <i class="rcui-icon rcui-icon-upload" style="font-size:150px;"></i>' +
+        '</div>' +
+        '<div class="rcui-choose-img-local-temporary-delete rcui-hide">' +
+        '  <i class="rcui-icon rcui-icon-delete" style="font-size:50px;"></i>' +
+        '</div>';
+    content.appendChild(localTemporaryDiv);
+
+    // ── 上传遮罩 ──
+    var uploadMask = this.createTag('div');
+    uploadMask.style.cssText = 'display:none;position:absolute;inset:0;background:rgba(255,255,255,0.72);z-index:10;align-items:center;justify-content:center;pointer-events:auto;';
+    uploadMask.innerHTML =
+        '<div style="min-width:240px;padding:20px 24px;background:rgba(255,255,255,0.96);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,0.12);text-align:center;color:#333;line-height:1.8;">' +
+        '  <div style="font-size:18px;font-weight:600;">3D模型上传中</div>' +
+        '  <div class="uploadProgressText" style="font-size:14px;color:#666;">正在准备上传...</div>' +
+        '  <div style="font-size:13px;color:#999;">上传完成前将暂时禁止操作</div>' +
+        '</div>';
+    this.container.appendChild(uploadMask);
+
+    var imgOuter   = localTemporaryDiv.querySelector('div.rcui-choose-img-local-temporary-img-outer');
+    var fileNameEl = localTemporaryDiv.querySelector('div.model-file-name');
+    var addBtn     = localTemporaryDiv.querySelector('div.rcui-choose-img-local-temporary-add');
+    var deleteBtn  = localTemporaryDiv.querySelector('div.rcui-choose-img-local-temporary-delete');
+    var fileInput  = localTemporaryDiv.querySelector('input.fileInput');
+    var progressText = uploadMask.querySelector('div.uploadProgressText');
+
+    var setUploading = mxUtils.bind(this, function (uploading, text) {
+        this.isBusy = uploading;
+        uploadMask.style.display = uploading ? 'flex' : 'none';
+        if (text) progressText.innerText = text;
+        else if (!uploading) progressText.innerText = '正在准备上传...';
+    });
+
+    var getErrorMsg = function (error) {
+        if (!error) return '上传失败，请稍后重试';
+        if (error.code === 'ECONNABORTED' || (error.message && error.message.indexOf('timeout') !== -1)) {
+            return '上传超时，请检查网络后重试';
+        }
+        var rd = error.response && error.response.data ? error.response.data : null;
+        return (rd && (rd.msg || rd.message)) || error.msg || error.message || '上传失败，请稍后重试';
+    };
+
+    mxEvent.addListener(addBtn, 'click', mxUtils.bind(this, function () {
+        if (this.isBusy) return;
+        fileInput.click();
+    }));
+
+    mxEvent.addListener(deleteBtn, 'click', mxUtils.bind(this, function () {
+        if (this.isBusy) return;
+        this.uploadedUrl = null;
+        this.uploadedName = null;
+        fileNameEl.innerText = '';
+        mxUtils.addStyleClass(imgOuter, 'rcui-hide');
+        mxUtils.addStyleClass(deleteBtn, 'rcui-hide');
+        mxUtils.removeStyleClass(addBtn, 'rcui-hide');
+    }));
+
+    mxEvent.addListener(fileInput, 'change', mxUtils.bind(this, function () {
+        var file = fileInput.files && fileInput.files[0];
+        if (!file || this.isBusy) { fileInput.value = ''; return; }
+
+        var ext = file.name.split('.').pop().toLowerCase();
+        if (ext !== 'gltf' && ext !== 'glb') {
+            mxUtils.alert('请选择 .gltf 或 .glb 格式的3D模型文件');
+            fileInput.value = '';
+            return;
+        }
+
+        // 同名文件检测：本次已上传过同名文件，询问是否直接复用
+        if (self.uploadedUrl && self.uploadedName === file.name) {
+            var reuse = window.confirm('已上传过同名文件「' + file.name + '」，是否直接使用已上传的版本？\n\n点击「确定」复用，点击「取消」重新上传。');
+            fileInput.value = '';
+            if (reuse) return; // 保持已有 uploadedUrl 不变
+        }
+
+        setUploading(true, '上传中 0%');
+
+        api.uploadFile(file, {
+            onUploadProgress: function (e) {
+                if (!e) return;
+                if (e.total) {
+                    var pct = Math.min(100, Math.max(0, Math.round(e.loaded / e.total * 100)));
+                    setUploading(true, pct === 100 ? '上传中 100% (处理中...)' : ('上传中 ' + pct + '%'));
+                } else {
+                    setUploading(true, '上传中...');
+                }
+            }
+        }).then(function (res) {
+            if (res.code === 200) {
+                mxUtils.alert(res.msg || '上传成功');
+                self.uploadedUrl = res.data;
+                self.uploadedName = file.name;
+                fileNameEl.innerText = file.name;
+                mxUtils.removeStyleClass(imgOuter, 'rcui-hide');
+                mxUtils.removeStyleClass(deleteBtn, 'rcui-hide');
+                mxUtils.addStyleClass(addBtn, 'rcui-hide');
+            } else {
+                mxUtils.alert(res.msg || res.message || '上传失败');
+            }
+        }).catch(function (e) {
+            mxUtils.alert(getErrorMsg(e));
+        }).finally(function () {
+            setUploading(false);
+            fileInput.value = '';
+        });
+    }));
+
+    // ── 底部按钮 ──
+    var bottom = this.createTag('div', 'rcui-dialog-panel-footer');
+    bottom.innerHTML =
+        '<div class="rcui-btn rcui-btn-primary rcui-border closeBtn" style="margin-right:10px;width:60px;">取消</div>' +
+        '<div class="rcui-btn saveBtn" style="margin-right:20px;width:60px;">确定</div>';
+
+    this.container.appendChild(content);
+    this.container.appendChild(bottom);
+
+    mxEvent.addListener(bottom.querySelector('div.closeBtn'), 'click', mxUtils.bind(this, function () {
+        if (this.isBusy) { mxUtils.alert('上传中，请稍候'); return; }
+        if (this.cancelCallBack) this.cancelCallBack();
+        setTimeout(function () { self.editorUi.hideDialog(true, false); }, 1);
+    }));
+
+    mxEvent.addListener(bottom.querySelector('div.saveBtn'), 'click', mxUtils.bind(this, function () {
+        if (this.isBusy) { mxUtils.alert('上传中，请稍候'); return; }
+        if (!this.uploadedUrl) { mxUtils.alert('请先上传3D模型文件'); return; }
+
+        self._insertModelCell(self.uploadedUrl);
+        setTimeout(function () { self.editorUi.hideDialog(true, false); }, 1);
+    }));
+};
+
+UploadModelPanel.prototype._insertModelCell = function (modelUrl) {
+    var graph = this.editorUi.editor.graph;
+    var parent = graph.getDefaultParent();
+
+    // 补全为完整 URL，确保 GLTFLoader 能跨域访问后端文件
+    var fullUrl = mxUtils.remoteImg(modelUrl);
+    console.log('[3D Upload] raw url=', modelUrl, 'fullUrl=', fullUrl);
+
+    // 计算视口中央坐标（图形坐标系）
+    var scale = graph.view.scale;
+    var tr = graph.view.translate;
+    var container = graph.container;
+    var cx = (container.scrollLeft + container.clientWidth / 2) / scale - tr.x;
+    var cy = (container.scrollTop + container.clientHeight / 2) / scale - tr.y;
+    var w = 500, h = 400;
+    var x = cx - w / 2;
+    var y = cy - h / 2;
+
+    var style =
+        'shape=mxgraph.rc.mxRc_threeModel;' +
+        'modelUrl=' + fullUrl + ';' +
+        'modelScale=1;' +
+        'autoRotate=0;' +
+        'autoRotateSpeed=2;' +
+        'threeBgColor=#f0f0f0;' +
+        'cameraPosition=5,5,5;' +
+        'showGrid=0;' +
+        'wireframe=0;' +
+        'interactive=1;' +
+        'rcDprop=threeDataValues;' +
+        'rcSprop=modelUrl,modelScale,autoRotate,autoRotateSpeed,threeBgColor,cameraPosition,showGrid,wireframe,interactive;' +
+        'igDprop=commonRotateAnim,commonTwinkleAnim,commonStrokeColor,commonFontColor,singleClickEvent,doubleClickEvent;' +
+        'html=1;shadow=0;dashed=0;strokeWidth=0;strokeColor=none;' +
+        'fontColor=#333;fontSize=12;title=3D模型;' +
+        'fillColor=#FFFFFF;' +
+        'igStroke=1;igRound=1;' +
+        'verticalLabelPosition=bottom;verticalAlign=top;';
+
+    graph.getModel().beginUpdate();
+    try {
+        graph.insertVertex(parent, null, '', x, y, w, h, style);
+    } finally {
+        graph.getModel().endUpdate();
+    }
+};
+
+// ─────────────────────────────────────────────────────────────
 
 CustomImagePanel.prototype.loadMenu = function () {
     api.getFolderList().then(res => {

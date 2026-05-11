@@ -1557,8 +1557,13 @@ Menus.prototype.addPopupMenuArrangeItems = function (menu, cell, evt) {
         if (vertexCount >= 2) {
             this.addMenuItem(menu, 'saveAsCombinedComponent', null, evt, null, '保存为组合组件');
         }
-    } else if (graph.getSelectionCount() == 1 && !graph.getModel().isEdge(cell) && !graph.isSwimlane(cell) && graph.getModel().getChildCount(cell) > 0) {
-        this.addMenuItems(menu, ['-', 'ungroup'], null, evt);
+    } else if (graph.getSelectionCount() == 1 && !graph.getModel().isEdge(cell) && graph.getModel().isVertex(cell)) {
+        // 单个顶点组件：显示"保存为自定义组件"
+        this.addMenuItems(menu, ['-'], null, evt);
+        this.addMenuItem(menu, 'saveAsCustomComponent', null, evt, null, '保存为自定义组件');
+        if (!graph.isSwimlane(cell) && graph.getModel().getChildCount(cell) > 0) {
+            this.addMenuItems(menu, ['-', 'ungroup'], null, evt);
+        }
     }
 };
 

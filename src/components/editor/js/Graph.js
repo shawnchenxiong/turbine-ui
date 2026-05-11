@@ -1858,7 +1858,10 @@ Graph.prototype.getLabel = function (cell) {
         const valueColor = style['dataValueFontColor'] || '#00ddff';
         const valueSpacing = style['dataValueSpacing'] || '8';
 
-        const unitText = unit ? `<span style="color:${titleColor};font-size:${titleFontSize}px;margin-left:2px;">${unit}</span>` : '';
+        const unitFontSize = style['dataUnitFontSize'] || '10';
+        const unitFontColor = style['dataUnitFontColor'] || '#aaaaaa';
+
+        const unitText = unit ? `<span style="color:${unitFontColor};font-size:${unitFontSize}px;margin-left:2px;vertical-align:middle;position:relative;top:-1px;">${unit}</span>` : '';
 
         // 使用 flex 布局实现左侧名称、右侧数值+单位的效果，并支持独立配置样式
         return `<div style="display:flex;justify-content:space-between;align-items:center;width:100%;height:100%;padding:0 5px;box-sizing:border-box;white-space:nowrap;overflow:hidden;">` +

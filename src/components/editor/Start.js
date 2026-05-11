@@ -114,9 +114,6 @@ Start.home = function (root, option) {
             spinner.stop();
             Start.showError(root, e.message);
         });
-    api.getDeviceDataByKey('t_' + 'test004' + '_' + 'ATTR1').then(async (res) => {
-        console.log('getDeviceDataByKey', JSON.stringify(res.data));
-    })
 };
 
 Start.showError = function (container, text) {

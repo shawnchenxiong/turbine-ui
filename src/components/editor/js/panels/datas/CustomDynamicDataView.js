@@ -154,6 +154,17 @@ CustomDynamicDataView.prototype.loadDpropWithArray = function (ss, rcDprop) {
         if (prop && StaticPointPropMap[key] && StaticPointPropMap[key].props) {
             prop.props = StaticPointPropMap[key].props;
         }
+        // 对于 openCloseValues，如果 cons 中的 img 为空，从单元格样式中读取 openStateImg/closeStateImg
+        if (key === 'openCloseValues' && prop.cons) {
+            const openStateImg = mxUtils.getValue(cellStyle, 'openStateImg', null);
+            const closeStateImg = mxUtils.getValue(cellStyle, 'closeStateImg', null);
+            if (prop.cons[0] && !prop.cons[0].img && openStateImg) {
+                prop.cons[0].img = openStateImg;
+            }
+            if (prop.cons[1] && !prop.cons[1].img && closeStateImg) {
+                prop.cons[1].img = closeStateImg;
+            }
+        }
         if (mxUtils.isNotNullOrUndefined(prop)) {
             // console.log('loadDpropWithArray--prop', prop, key);
             this.genCellWithProp(prop);
@@ -186,6 +197,12 @@ CustomDynamicDataView.prototype.genCellWithProp = function (prop) {
         let propPropertyContainer = this.createTag('div');
         propPropertyContainer.style.cssText = `padding: 10px 10px 0 10px;box-sizing: border-box;margin:0px;border:none;display:flex;flex-direction: column;`;
         dataPanel.container.appendChild(propPropertyContainer);
+
+        // 初始化依赖关系跟踪对象
+        if (!propPropertyContainer._dependentRows) {
+            propPropertyContainer._dependentRows = {};
+        }
+
         for (let i = 0; i < prop.props.length; i++) {
             let propProperty = JSON.parse(JSON.stringify(StaticStylePropMap[prop.props[i]]));
             if (mxUtils.isNotNullOrUndefined(propProperty)) {
@@ -450,7 +467,7 @@ CustomDynamicDataView.prototype.genPropertyViewWithProp = function (container, p
     } else if (prop.type === 'switch') {
         let setSwitchCellRow = this.createLabelCellRowSwitch(prop.name, prop.config, mxUtils.bind(this, function () {
             let cellStyle = mxUtils.getCellStyleWithStr(graph.getModel().getStyle(ss.cells[0]));
-            return mxUtils.getValue(cellStyle, prop.key, '0') == '1';
+            return mxUtils.getValue(cellStyle, prop.key, prop.defVal || '0') == '1';
         }), mxUtils.bind(this, function (value) {
             if (graph.isEditing()) {
                 graph.stopEditing(true);
@@ -604,6 +621,27 @@ CustomDynamicDataView.prototype.genPropertyViewWithProp = function (container, p
         }));
         container.appendChild(setVirvarRow.root);
     }
+
+    // ============================================
+    // 通用 dependsOn 处理逻辑
+    // ============================================
+    if (prop.dependsOn) {
+        const graph = this.editorUi.editor.graph;
+        const ss = this.editorUi.getSelectionState();
+        var _depStyle = graph.getCellStyle(ss.cells[0]);
+        var _depVal = mxUtils.getValue(_depStyle, prop.dependsOn, '');
+
+        if (!container._dependentRows) container._dependentRows = {};
+        if (!container._dependentRows[prop.dependsOn]) container._dependentRows[prop.dependsOn] = [];
+
+        // 获取刚添加的所有子元素（可能是一个或多个）
+        var _childCount = container.children.length;
+        if (_childCount > 0) {
+            var _el = container.children[_childCount - 1];
+            _el.style.display = (_depVal === prop.dependsValue) ? '' : 'none';
+            container._dependentRows[prop.dependsOn].push({row: _el, value: prop.dependsValue});
+        }
+    }
 };
 
 CustomDynamicDataView.prototype.createLabelCellRowDatetime = function (label, config, getValueFn, setValueFn) {
@@ -669,6 +707,35 @@ CustomDynamicDataView.prototype.createLabelCellRowDatetime = function (label, co
     });
 
     div.appendChild(confirmBtn);
+
+    return { root: div };
+};
+
+CustomDynamicDataView.prototype.createLabelCellRowVarSelect = function (label, config, getValueFn, setValueFn) {
+    const div = document.createElement('div');
+    div.className = 'rcui-line-row';
+    div.style.cssText = 'display:flex;align-items:flex-start;margin-bottom:10px;padding:0 10px;';
+
+    const labelDiv = document.createElement('div');
+    labelDiv.style.cssText = 'width:60px;font-size:12px;color:#333;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:4px;';
+    labelDiv.innerText = label;
+    labelDiv.title = label;
+    div.appendChild(labelDiv);
+
+    const textarea = document.createElement('textarea');
+    textarea.style.cssText = 'flex:1;height:48px;line-height:1.4;border:1px solid #dcdfe6;border-radius:4px;padding:4px 5px;font-size:12px;color:#606266;outline:none;min-width:0;resize:vertical;font-family:inherit;box-sizing:border-box;';
+    textarea.placeholder = config.placeholder || '输入变量，多个用逗号分隔';
+
+    const val = getValueFn();
+    if (val) {
+        textarea.value = val;
+    }
+
+    mxEvent.addListener(textarea, 'blur', function () {
+        setValueFn(textarea.value.trim());
+    });
+
+    div.appendChild(textarea);
 
     return { root: div };
 };

@@ -167,7 +167,7 @@ mxRc_stateSwitch.prototype.foreground = function (c, x, y, w, h) {
 		var border = hasBorder ? style.strokeWidth + 'px ' + borderStyle + ' ' + style.strokeColor : '';
 		var padding = style.perimeterSpacing || 0;
 		var scaleMode = mxUtils.getValue(style, 'imageScaleMode', 'fill');
-		var commonStyle = 'pointer-events:none!important;' + (hasBorder ? 'border:' + border + ';' + (borderSpace ? 'border-spacing:' + borderSpace + ';' : '') : '') + ' '
+		var commonStyle = 'position:relative;pointer-events:none!important;' + (hasBorder ? 'border:' + border + ';' + (borderSpace ? 'border-spacing:' + borderSpace + ';' : '') : '') + ' '
 			+ (hasRadius ? 'border-radius:' + borderRadius + 'px;' : '') + ' '
 			+ 'width:' + w + 'px;height:' + h + 'px;background:' + background + ';padding:' + padding + 'px;box-sizing:border-box;overflow:hidden;">';
 
@@ -223,6 +223,18 @@ mxRc_stateSwitch.prototype.foreground = function (c, x, y, w, h) {
 			htmlStr = '<div id="' + divId + '" class="rc_custom_view_outer_div singleImage" style="' + commonStyle
 				+ '<img id="' + imgId + '"  src="' + stateImg + '" style="width:100%;height:100%;object-fit:contain;"/></div>';
 		}
+
+			// 自定义标签文字叠加
+			var openLabel = mxUtils.getValue(style, 'switchOpenLabel', '');
+			var closeLabel = mxUtils.getValue(style, 'switchCloseLabel', '');
+			if (openLabel || closeLabel) {
+				var stVal = mxUtils.getValue(style, 'stateValue', '0');
+				var activeLabel = stVal == '1' ? openLabel : closeLabel;
+				htmlStr = htmlStr.replace(/<\/div>$/,
+					'<div style="position:absolute;top:0;left:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;pointer-events:none;">' +
+					'<span style="color:#fff;font-size:12px;font-weight:bold;text-shadow:0 0 3px rgba(0,0,0,0.8);">' + activeLabel + '</span>' +
+					'</div></div>');
+			}
 
 		c.text(x, y, w, h, htmlStr, mxConstants.ALIGN_LEFT, mxConstants.ALIGN_TOP, 0, 'html', 0, 0, 0);
 	}

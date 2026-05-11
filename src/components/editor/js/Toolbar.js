@@ -3,11 +3,12 @@
 /**
  * 转化为vue
  */
-import { mxConstants, mxResources, mxEvent, mxUtils, mxClient, mxPopupMenu } from '../core/mxgraph';
+import { mxConstants, mxResources, mxEvent, mxEventObject, mxUtils, mxClient, mxPopupMenu } from '../core/mxgraph';
 import { EditorUi } from './EditorUi';
 import { Menus } from './Menus';
 import { Editor, FilenameDialog } from './Editor';
 import { dropdownImage } from '../images/base64';
+import UndoHistoryDialog from './dialogs/UndoHistoryDialog';
 
 export { Toolbar };
 
@@ -42,6 +43,8 @@ Toolbar.prototype.init = function () {
 	this.addItem('geSprite-cut', 'cut', null, false, true);
 	this.addItem('geSprite-undo', 'undo', null, false, true);
 	this.addItem('geSprite-redo', 'redo', null, false, true);
+	// 添加历史记录按钮
+	this.addUndoHistoryButton();
 	this.addSeparator();
 	this.addItem('geSprite-leftAlign', 'leftAlign', null, false, true, 'leftAlignTip');
 	this.addItem('geSprite-hCenterAlign', 'hCenterAlign', null, false, true, 'hCenterAlignTip');
@@ -72,6 +75,74 @@ Toolbar.prototype.init = function () {
 	this.addItem('geSprite-ungroup', 'ungroup', null, false, true);
 	this.addItem('geSprite-lock', 'lock', null, false, true);
 	this.addItem('geSprite-unlock', 'unlock', null, false, true);
+		// 格式刷按钮：选中多个同类型组件时可用，点击弹出菜单选择样式源组件
+		var formatPainterMenuHandler = mxUtils.bind(this, function (menu) {
+			var graph = this.editorUi.editor.graph;
+			var cells = graph.getSelectionCells();
+			if (!cells || cells.length < 2) return;
+
+			var ui = this.editorUi;
+			for (var i = 0; i < cells.length; i++) {
+				(function (idx) {
+					var cell = cells[idx];
+					var cellId = cell.id || '';
+					var state = graph.view.getState(cell);
+					var style = state ? state.style : graph.getCellStyle(cell);
+					var name = mxUtils.getValue(style, 'title', '') || mxUtils.getValue(style, 'defaultTitle', '') || '';
+					if (!name && cell.value && typeof cell.value === 'string') name = cell.value;
+					var label = (name || ('组件' + (idx + 1))) + ' (' + cellId + ')';
+
+					menu.addItem(label, null, function () {
+						var sourceStyleStr = cell.style || '';
+						var targetCells = cells.filter(function (c) { return c !== cell; });
+						if (targetCells.length > 0 && sourceStyleStr) {
+							var sourceProps = mxUtils.getCellStyleWithStr(sourceStyleStr);
+							graph.getModel().beginUpdate();
+							try {
+								for (var j = 0; j < targetCells.length; j++) {
+									var tCell = targetCells[j];
+									var tStyleStr = tCell.style || '';
+									var tProps = mxUtils.getCellStyleWithStr(tStyleStr);
+									var skipKeys = ['openStateImg', 'closeStateImg', 'stateImage', 'imgUrl', 'defaultImg', 'pulseBgImage', 'btnBgImage', 'title', 'defaultTitle'];
+									for (var key in sourceProps) {
+										if (skipKeys.indexOf(key) >= 0) continue;
+										tProps[key] = sourceProps[key];
+									}
+									var newStyle = '';
+									for (var k in tProps) {
+										if (tProps[k] !== null && tProps[k] !== undefined) {
+											newStyle += k + '=' + tProps[k] + ';';
+										}
+									}
+									graph.getModel().setStyle(tCell, newStyle);
+								}
+								var srcGeo = graph.getModel().getGeometry(cell);
+								if (srcGeo) {
+									for (var j = 0; j < targetCells.length; j++) {
+										var tGeo = graph.getModel().getGeometry(targetCells[j]);
+										if (tGeo) {
+											tGeo = tGeo.clone();
+											tGeo.width = srcGeo.width;
+											tGeo.height = srcGeo.height;
+											graph.getModel().setGeometry(targetCells[j], tGeo);
+										}
+									}
+								}
+							} finally {
+								graph.getModel().endUpdate();
+							}
+							ui.fireEvent(new mxEventObject('styleChanged'));
+						}
+					});
+				})(i);
+			}
+		});
+		// 创建带sprite图标的按钮并绑定菜单
+		this.formatPainterBtn = this.createButton('geSprite-formatpainter', mxResources.get('formatPainter') || '格式刷');
+		this.initElement(this.formatPainterBtn, mxResources.get('formatPainter') || '格式刷');
+		this.addMenuHandler(this.formatPainterBtn, true, formatPainterMenuHandler, true);
+		this.container.appendChild(this.formatPainterBtn);
+		this.formatPainterBtn.setEnabled(false);
 
 	var toolbarRight = document.createElement('div');
 	toolbarRight.className = 'toolbar-right';
@@ -1094,6 +1165,42 @@ Toolbar.prototype.addMenuHandler = function (elt, showLabels, funct, showAll) {
 /**
  * Adds a handler for showing a menu in the given element.
  */
+/**
+ * 添加撤销/重做历史按钮
+ */
+Toolbar.prototype.addUndoHistoryButton = function () {
+	// 创建历史对话框实例
+	if (!this.undoHistoryDialog) {
+		this.undoHistoryDialog = new UndoHistoryDialog(this.editorUi);
+	}
+
+	// 创建历史按钮
+	const historyBtn = this.createButton('geSprite-history', '操作历史');
+	this.initElement(historyBtn, '查看操作历史');
+
+	// 点击显示历史对话框
+	this.addClickHandler(historyBtn, mxUtils.bind(this, function() {
+		this.undoHistoryDialog.show();
+	}));
+
+	this.container.appendChild(historyBtn);
+
+	// 监听撤销/重做事件，自动更新历史对话框
+	const undoManager = this.editorUi.editor.undoManager;
+	const updateHistoryDialog = mxUtils.bind(this, function() {
+		if (this.undoHistoryDialog && this.undoHistoryDialog.dialog.style.display === 'flex') {
+			this.undoHistoryDialog.updateHistoryList();
+		}
+	});
+
+	undoManager.addListener(mxEvent.ADD, updateHistoryDialog);
+	undoManager.addListener(mxEvent.UNDO, updateHistoryDialog);
+	undoManager.addListener(mxEvent.REDO, updateHistoryDialog);
+	undoManager.addListener(mxEvent.CLEAR, updateHistoryDialog);
+
+	return historyBtn;
+};
+
 Toolbar.prototype.destroy = function () {
 	if (this.gestureHandler != null) {
 		mxEvent.removeGestureListeners(document, this.gestureHandler);

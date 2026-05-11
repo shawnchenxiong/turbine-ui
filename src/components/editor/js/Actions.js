@@ -182,44 +182,83 @@ Actions.prototype.init = function () {
     );
     this.addAction('saveAsCustomComponent', function () {
         if (graph.isSelectionEmpty()) return;
-
         var cell = graph.getSelectionCell();
-        var ui = this;
+        if (!cell || graph.getModel().isEdge(cell)) return;
 
-        var dlg = new CustomComponentDialog(ui, function (name, category) {
-            var rawCells = [cell];
-            var topmostCells = graph.model.getTopmostCells(rawCells);
-            var clones = graph.cloneCells(topmostCells);
+        // 克隆选中组件，保留完整样式（含数据绑定、正则、图片等）
+        var clones = graph.cloneCells([cell]);
+        var clone = clones[0];
 
-            var tempModel = new mxGraphModel();
-            var parent = tempModel.getChildAt(tempModel.getRoot(), 0);
-            for (var i = 0; i < clones.length; i++) {
-                tempModel.add(parent, clones[i]);
+        // 归一化位置到 (0,0) 原点
+        if (clone.geometry) {
+            clone.geometry.x = 0;
+            clone.geometry.y = 0;
+        }
+
+        // 清除克隆的 id，避免冲突
+        clone.id = null;
+
+        var tempModel = new mxGraphModel();
+        var parent = tempModel.getChildAt(tempModel.getRoot(), 0);
+        tempModel.add(parent, clone);
+
+        // 获取组件默认名称
+        var state = graph.view.getState(cell);
+        var style = state ? state.style : graph.getCellStyle(cell);
+        var defaultName = mxUtils.getValue(style, 'title', '') || cell.value || '';
+
+        var dlg = new ControlPanelSaveDialog(ui, defaultName, '保存为自定义组件', function (name, storageType) {
+            if (!name || !name.trim()) return;
+            name = name.trim();
+
+            var scadaId = '';
+            if (storageType === 'project') {
+                var getParam = function (pname) {
+                    var reg = new RegExp('(^|&|\\\\?)' + pname + '=([^&]*)(&|$)');
+                    var r = window.location.search.substr(1).match(reg);
+                    if (r != null) return unescape(r[2]);
+                    var hash = window.location.hash;
+                    var qIdx = hash.indexOf('?');
+                    if (qIdx > -1) {
+                        r = hash.substring(qIdx + 1).match(reg);
+                        if (r != null) return unescape(r[2]);
+                    }
+                    return null;
+                };
+                scadaId = getParam('scadaId') || getParam('id') || getParam('deviceId') || '';
+                if (!scadaId) {
+                    alert('无法获取项目 ID，将保存为全局共享。');
+                }
             }
 
             var xml = mxUtils.getXml(new mxCodec().encode(tempModel));
+            xml = xml.replace('<mxGraphModel>', '<mxGraphModel type="customComponent">');
 
             var params = {
                 name: name,
                 content: xml,
-                type: 'customComponent',
-                scadaId: ''
+                scadaId: scadaId
             };
 
+            ui.editor.setStatus('<div style="color:#1890ff;">正在保存自定义组件...</div>');
+
             api.saveControlPanelRemote(params).then(function (res) {
-                if (res && res.code === 200) {
+                if (res && (res.code === 200 || res.code === 0 || res.success)) {
+                    ui.editor.setStatus('自定义组件已保存' + (storageType === 'project' ? '（本项目）' : '（全局共享）'));
                     ui.sidebar.customComponentList = null;
                     if (ui.sidebar._ccRefresh) {
                         ui.sidebar._ccRefresh();
                     }
                 } else {
-                    alert('保存失败: ' + (res && res.message || '未知错误'));
+                    ui.editor.setStatus('');
+                    alert('保存失败: ' + ((res && res.message) || (res && res.msg) || '未知错误'));
                 }
             }).catch(function (e) {
-                alert('保存失败');
+                ui.editor.setStatus('');
+                alert('保存失败: ' + (e.message || '网络错误'));
             });
-        });
-        ui.showDialog(dlg.container, 340, 140, true, true);
+        }, false);
+        ui.showDialog(dlg.container, 375, 160, true, true);
     });
 
     this.addAction('saveAsCombinedComponent', function () {
@@ -322,6 +361,8 @@ Actions.prototype.init = function () {
                 scadaId: scadaId
             };
 
+            ui.editor.setStatus('<div style="color:#1890ff;">正在保存组合组件...</div>');
+
             api.saveControlPanelRemote(params).then(function (res) {
                 if (res && (res.code === 200 || res.code === 0 || res.success)) {
                     ui.editor.setStatus('组合组件已保存' + (storageType === 'project' ? '（本项目）' : '（全局共享）'));
@@ -330,9 +371,11 @@ Actions.prototype.init = function () {
                         ui.sidebar._ccRefresh();
                     }
                 } else {
+                    ui.editor.setStatus('');
                     alert('保存失败: ' + ((res && res.message) || (res && res.msg) || '未知错误'));
                 }
             }).catch(function (e) {
+                ui.editor.setStatus('');
                 alert('保存失败: ' + (e.message || '网络错误'));
             });
         }, false);
@@ -1186,19 +1229,63 @@ Actions.prototype.init = function () {
             if (cells != null) {
                 graph.getModel().beginUpdate();
                 try {
-                    for (let i = 0; i < cells.length; i++) {
-                        const cell = cells[i];
+                    for (var i = 0; i < cells.length; i++) {
+                        var cell = cells[i];
+                        var geo = graph.getCellGeometry(cell);
+                        if (!geo) continue;
 
                         if (graph.getModel().getChildCount(cell)) {
                             graph.updateGroupBounds([cell], 20);
                         } else {
-                            const state = graph.view.getState(cell);
-                            let geo = graph.getCellGeometry(cell);
+                            // 从已渲染的 DOM 中查找图片元素，获取原图尺寸
+                            var state = graph.view.getState(cell);
+                            var naturalW = 0, naturalH = 0;
 
-                            if (graph.getModel().isVertex(cell) && state != null && state.text != null && geo != null && graph.isWrapping(cell)) {
-                                geo = geo.clone();
-                                geo.height = state.text.boundingBox.height / graph.view.scale;
-                                graph.getModel().setGeometry(cell, geo);
+                            if (state && state.shape && state.shape.node) {
+                                var imgs = state.shape.node.querySelectorAll('img');
+                                if (imgs.length === 0 && state.shape.node.tagName && state.shape.node.tagName.toLowerCase() === 'img') {
+                                    imgs = [state.shape.node];
+                                }
+                                for (var j = 0; j < imgs.length; j++) {
+                                    if (imgs[j].naturalWidth > 0 && imgs[j].naturalHeight > 0) {
+                                        naturalW = imgs[j].naturalWidth;
+                                        naturalH = imgs[j].naturalHeight;
+                                        break;
+                                    }
+                                }
+                            }
+
+                            // 也尝试从 SVG <image> 元素获取
+                            if (naturalW === 0 && state && state.shape && state.shape.node) {
+                                var svgImgs = state.shape.node.querySelectorAll('image');
+                                for (var k = 0; k < svgImgs.length; k++) {
+                                    var href = svgImgs[k].getAttribute('href') || svgImgs[k].getAttribute('xlink:href');
+                                    if (href) {
+                                        // 从 SVG foreignObject 内嵌的 img 或已渲染的内容提取
+                                        var svgImg = svgImgs[k];
+                                        // mxImageShape 的 image 属性可能持有原始 Image 对象
+                                        break;
+                                    }
+                                }
+                                // 检查 mxImageShape 的内部 image 引用
+                                if (state.shape.image && state.shape.image.naturalWidth > 0) {
+                                    naturalW = state.shape.image.naturalWidth;
+                                    naturalH = state.shape.image.naturalHeight;
+                                }
+                            }
+
+                            if (naturalW > 0 && naturalH > 0) {
+                                // 有图片：宽度不变，高度按原图比例调整
+                                var newGeo = geo.clone();
+                                var ratio = naturalH / naturalW;
+                                newGeo.height = Math.round(geo.width * ratio);
+                                if (newGeo.height !== geo.height) {
+                                    graph.getModel().setGeometry(cell, newGeo);
+                                }
+                            } else if (graph.getModel().isVertex(cell) && state != null && state.text != null && graph.isWrapping(cell)) {
+                                var newGeo = geo.clone();
+                                newGeo.height = state.text.boundingBox.height / graph.view.scale;
+                                graph.getModel().setGeometry(cell, newGeo);
                             } else {
                                 graph.updateCellSize(cell);
                             }

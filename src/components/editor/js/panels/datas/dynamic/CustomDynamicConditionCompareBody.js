@@ -86,6 +86,7 @@ CustomDynamicConditionCompareBody.prototype.refreshTableView = function () {
             <th style="font-size: 10px;text-align: center;font-weight: bold;color:#666;padding:4px 2px;" ${showMax ? '' : 'colspan="2"'}>${minLabel}</th>
             ${showMax ? `<th style="font-size: 10px;text-align: center;font-weight: bold;color:#666;padding:4px 2px;">${maxLabel}</th>` : ''}
             <th style="font-size: 10px;text-align: center;font-weight: bold;color:#666;padding:4px 2px;">设值</th>
+            ${this.prop.hasImageCol ? `<th style="font-size: 10px;text-align: center;font-weight: bold;color:#666;padding:4px 2px;">图片</th>` : ''}
             ${this.prop.fixed ? '' : `<th style="font-size: 10px;text-align: center;font-weight: bold;color:#666;padding:4px 2px; width: 40px;"></th>`}
         </tr>`;
 
@@ -98,6 +99,7 @@ CustomDynamicConditionCompareBody.prototype.refreshTableView = function () {
                 <td style="text-align: center; padding: 2px;" class="fnsBody-row-min" ${showMax ? '' : 'colspan="2"'}></td>
                 ${showMax ? `<td style="text-align: center; padding: 2px;" class="fnsBody-row-max"></td>` : ''}
                 <td style="text-align: center; padding: 2px;" class="fnsBody-row-val"></td>
+                ${this.prop.hasImageCol ? `<td style="text-align: center; padding: 2px;" class="fnsBody-row-image"></td>` : ''}
                 ${this.prop.fixed ? '' : `
                 <td style="text-align: center; padding: 2px;" class="fnsBody-row-ctrl">
                     <div title="删除" class="rcui-btn rcui-btn-sm rcui-btn-primary btnDeleteItem" style="margin: 0 auto; width: 24px; height: 24px; padding: 0; display: flex; align-items: center; justify-content: center;">
@@ -251,7 +253,7 @@ CustomDynamicConditionCompareBody.prototype.refreshTableView = function () {
                 return this.prop.cons[i].val;
             }), mxUtils.bind(this, function (val) {
                 this.prop.cons[i].val = val;
-                
+
                 // 根据图片名称自动提取属性和比较条件进行预设定
                 if (val && typeof val === 'string') {
                     let filename = decodeURIComponent(val.split('/').pop().split('\\').pop());
@@ -346,6 +348,84 @@ CustomDynamicConditionCompareBody.prototype.refreshTableView = function () {
             }));
             td_i_val.appendChild(valInputCell.root);
         }
+
+        // 处理图片列
+        if (this.prop.hasImageCol) {
+            let td_i_image = trRows[i].querySelector('td.fnsBody-row-image');
+            if (td_i_image) {
+                let imageInputCell = this.createOnlyPicture({
+                    width: 40,
+                    height: 40,
+                    small: true,
+                    disable: false,
+                    required: false,
+                }, mxUtils.bind(this, function () {
+                    return this.prop.cons[i].img;
+                }), mxUtils.bind(this, function (val) {
+                    this.prop.cons[i].img = val;
+
+                    // 如果是 openCloseValues，自动切换到图片模式
+                    if (this.prop.dpropKey === 'openCloseValues' && val) {
+                        const graph = this.editorUi.editor.graph;
+                        const ss = this.editorUi.getSelectionState();
+                        if (ss && ss.cells && ss.cells.length > 0) {
+                            const cell = ss.cells[0];
+
+                            graph.getModel().beginUpdate();
+                            try {
+                                // 先立即保存 openCloseValues 数据（包含 img），防止面板重新初始化时丢失
+                                const dropValues = encodeURIComponent(JSON.stringify(this.prop));
+                                graph.setCellStyles(this.prop.dpropKey, dropValues, [cell]);
+
+                                // 删除所有子节点（滑块）
+                                while (cell.getChildCount() > 0) {
+                                    graph.getModel().remove(cell.getChildAt(0));
+                                }
+
+                                // 切换到图片 shape
+                                graph.setCellStyles('shape', 'mxgraph.rc.mxRc_switchImage', [cell]);
+
+                                // 清除原有的滑块样式
+                                graph.setCellStyles('fillColor', 'none', [cell]);
+                                graph.setCellStyles('strokeColor', 'none', [cell]);
+                                graph.setCellStyles('rounded', '0', [cell]);
+
+                                // 根据当前行设置对应的图片属性
+                                if (i === 0) {
+                                    graph.setCellStyles('openStateImg', val, [cell]);
+                                } else if (i === 1) {
+                                    graph.setCellStyles('closeStateImg', val, [cell]);
+                                }
+
+                                // 初始化 stateValue（如果没有绑定变量，默认为0）
+                                let cellStyle = graph.getCellStyle(cell);
+                                let stateValue = mxUtils.getValue(cellStyle, 'stateValue', '0');
+                                graph.setCellStyles('stateValue', stateValue, [cell]);
+
+                                // 清空文本内容
+                                graph.getModel().setValue(cell, '');
+                            } finally {
+                                graph.getModel().endUpdate();
+                            }
+
+                            graph.refresh(cell);
+                        }
+                    }
+
+                    // 数据变化时自动保存
+                    if (this.format && this.format.autoSaveDynamicData) {
+                        this.format.autoSaveDynamicData(this.prop);
+                    }
+
+                    // 刷新表格视图以显示缩略图
+                    setTimeout(mxUtils.bind(this, function() {
+                        this.refreshTableView();
+                    }), 100);
+                }));
+                td_i_image.appendChild(imageInputCell.root);
+            }
+        }
+
         let td_i_ctrl = trRows[i].querySelector('td.fnsBody-row-ctrl');
         if(td_i_ctrl){
             mxEvent.addListener(td_i_ctrl.querySelector('div.rcui-btn.btnDeleteItem'), 'click', mxUtils.bind(this, function (evt) {

@@ -137,6 +137,7 @@ export const StaticPointPropMap = {
         name: '开关状态',
         remark: '条件列表',
         valType: 'input',
+        hasImageCol: true, // 添加图片列
         key: 'style:stateValue',
         fixed: true,
         consType: 5,
@@ -147,11 +148,10 @@ export const StaticPointPropMap = {
         controlOnValue: 1, // 打到ON时回写的值
         controlOffValue: 0, // 打到OFF时回写的值
         cons: [
-            { cot: 3, label: '开', min: null, max: null, val: 1 },
-            { cot: 3, label: '关', min: null, max: null, val: 0 },
+            { cot: 3, label: '开', min: null, max: null, val: 1, img: null },
+            { cot: 3, label: '关', min: null, max: null, val: 0, img: null },
         ],
-        // props: ['openStateImg', 'closeStateImg'],
-        props: ['staticSwitchState'],
+        props: ['staticSwitchState', 'switchOpenLabel', 'switchCloseLabel'],
         category: 'data',
     },
     'stateImageValues': {// 状态值图片
@@ -375,6 +375,7 @@ export const StaticPointPropMap = {
         changePageId: null,
         outerLink: null,
         confirmBeforeSend: false, // 下发前弹出确认框
+        changeScadaId: null, // 跳转组态ID
     },
     'doubleClickEvent': { // 双击事件
         hasSaveClear: true,
@@ -401,6 +402,7 @@ export const StaticPointPropMap = {
         changePageId: null,
         outerLink: null,
         confirmBeforeSend: false, // 下发前弹出确认框
+        changeScadaId: null, // 跳转组态ID
     },
     'globalScript': { // 全局脚本
         hasSaveClear: true,
@@ -439,7 +441,7 @@ export const StaticPointPropMap = {
         dpropKey: 'videoPlayerValues',
         name: '点播/直播',
         consType: 6,
-        props: ['playUrl', 'poster'],
+        props: ['playUrl', 'poster', 'hideUI'],
         category: 'data',
     },
     'htmlTextareaDefaultValues': {
@@ -574,7 +576,7 @@ export const StaticPointPropMap = {
         consType: 4,
         prefix: null,
         suffix: null,
-        props: ['dataLabelHeader', 'dataTitle', 'dataTitleFontSize', 'dataTitleFontColor', 'dataTitleSpacing', 'dataTitleUnit', 'dataControlHeader', 'dataValueFontSize', 'dataValueFontColor', 'dataValueSpacing', 'ddpEnableCommand'],
+        props: ['dataLabelHeader', 'dataTitle', 'dataTitleFontSize', 'dataTitleFontColor', 'dataTitleSpacing', 'dataTitleUnit', 'dataUnitFontSize', 'dataUnitFontColor', 'dataControlHeader', 'dataValueFontSize', 'dataValueFontColor', 'dataValueSpacing', 'ddpEnableCommand'],
         category: 'data',
     },
     // 数据详情面板 (dataDetailDisplay) 的弹窗绑定配置
@@ -712,6 +714,7 @@ export const StaticPointPropMap = {
             'trendSnList',
             'trendShowLegend',
             'trendInterpolationMode',
+            'trendScatterSize',
             'trendShowDataZoom',
             'trendEnablePlayback',
             'trendStyleHeader',
@@ -723,6 +726,43 @@ export const StaticPointPropMap = {
             'trendTitleColor',
             'trendTextColor',
             'trendGridColor'
+        ],
+        category: 'data',
+    },
+    'demoTrendChartValues': { // 演示趋势图配置
+        hasSaveClear: true,
+        hasVirvar: false, // 演示趋势图使用MQTT topic而非变量
+        dpropKey: 'demoTrendChartValues',
+        virvarId: null,
+        name: '演示趋势图配置',
+        outputType: 0,
+        key: 'style:demoTrendConfig',
+        consType: 6, // 使用简单属性配置
+        prefix: null,
+        suffix: null,
+        props: [
+            'demoTrendChartHeader',
+            'demoTitle',
+            'demoTopicList',
+            'demoTimePreset',
+            'demoCustomDuration',
+            'demoChartStyle',
+            'demoInterpolationMode',
+            'demoScatterSize',
+            'demoAxisHeader',
+            'demoYAxisMode',
+            'demoYAxisMin',
+            'demoYAxisMax',
+            'demoStyleHeader',
+            'demoShowTitle',
+            'demoShowLegend',
+            'demoShowTooltip',
+            'demoShowArea',
+            'demoBgColor',
+            'demoBorderColor',
+            'demoTitleColor',
+            'demoTextColor',
+            'demoGridColor'
         ],
         category: 'data',
     },
@@ -764,6 +804,22 @@ export const StaticPointPropMap = {
             'btnOutputType'
         ],
         btnConfirmEnabled: false,
+        category: 'data',
+    },
+    'threeDataValues': { // 3D 模型数据绑定
+        hasSaveClear: true,
+        hasVirvar: true,
+        dpropKey: 'threeDataValues',
+        virvarId: null,
+        name: '3D数据绑定',
+        outputType: 0,
+        key: null, // 数据通过 updateFromData 直接推送，不写入 style
+        consType: 0,
+        prefix: null,
+        suffix: null,
+        props: [
+            'threeDataHeader',
+        ],
         category: 'data',
     },
     'buttonControlStyleValues': { // 按钮控制组件样式配置（显示在样式栏）
@@ -1315,7 +1371,7 @@ export const StaticStylePropMap = {
         config: {},
     },
     'dataTitleSpacing': {
-        name: '标签左右间距',
+        name: '标签间距',
         type: 'input',
         key: 'dataTitleSpacing',
         defVal: '0',
@@ -1340,6 +1396,26 @@ export const StaticStylePropMap = {
             type: 'text',
             placeholder: '如：m、℃、m³/h（留空不显示）',
         },
+    },
+    'dataUnitFontSize': {
+        name: '单位字体大小',
+        type: 'input',
+        key: 'dataUnitFontSize',
+        defVal: '10',
+        config: {
+            type: 'number',
+            min: 8,
+            max: 100,
+            step: 1,
+            unit: 'px',
+        },
+    },
+    'dataUnitFontColor': {
+        name: '单位字体颜色',
+        type: 'color',
+        key: 'dataUnitFontColor',
+        defVal: '#aaaaaa',
+        config: {},
     },
     'dataControlHeader': {
         name: '显示控制',
@@ -1396,6 +1472,40 @@ export const StaticStylePropMap = {
             placeholder: '输入 0/1 测试'
         },
     },
+    'switchOpenLabel': {
+        name: '开启标签',
+        type: 'input',
+        key: 'switchOpenLabel',
+        defVal: 'ON',
+        config: { type: 'text', placeholder: 'ON' },
+        onValueSet: function(value, cells, graph) {
+            var cell = cells[0];
+            var cellStyle = graph.getCellStyle(cell);
+            var stateValue = mxUtils.getValue(cellStyle, 'stateValue', null);
+            // 滑块模式：更新 cell value 显示新标签
+            if (stateValue === '1' && cell.value !== undefined && cell.value !== null && cell.value !== '') {
+                graph.getModel().setValue(cell, value || 'ON');
+            }
+            graph.refresh(cell);
+        }
+    },
+    'switchCloseLabel': {
+        name: '关闭标签',
+        type: 'input',
+        key: 'switchCloseLabel',
+        defVal: 'OFF',
+        config: { type: 'text', placeholder: 'OFF' },
+        onValueSet: function(value, cells, graph) {
+            var cell = cells[0];
+            var cellStyle = graph.getCellStyle(cell);
+            var stateValue = mxUtils.getValue(cellStyle, 'stateValue', null);
+            // 滑块模式：更新 cell value 显示新标签
+            if (stateValue === '0' && cell.value !== undefined && cell.value !== null && cell.value !== '') {
+                graph.getModel().setValue(cell, value || 'OFF');
+            }
+            graph.refresh(cell);
+        }
+    },
     'cellFontSize': {
         name: '文字大小',
         type: 'input',
@@ -1431,12 +1541,32 @@ export const StaticStylePropMap = {
         type: 'image',
         key: 'openStateImg',
         config: {},
+        onValueSet: function(value, cells, graph) {
+            // 当上传图片时，自动切换到图片模式
+            if (value) {
+                graph.setCellStyles('shape', 'mxgraph.rc.mxRc_switchImage', cells);
+                let cellStyle = graph.getCellStyle(cells[0]);
+                let stateValue = mxUtils.getValue(cellStyle, 'stateValue', '0');
+                graph.setCellStyles('stateValue', stateValue, cells);
+                graph.refresh();
+            }
+        }
     },
     'closeStateImg': {
         name: '状态关图',
         type: 'image',
         key: 'closeStateImg',
         config: {},
+        onValueSet: function(value, cells, graph) {
+            // 当上传图片时，自动切换到图片模式
+            if (value) {
+                graph.setCellStyles('shape', 'mxgraph.rc.mxRc_switchImage', cells);
+                let cellStyle = graph.getCellStyle(cells[0]);
+                let stateValue = mxUtils.getValue(cellStyle, 'stateValue', '0');
+                graph.setCellStyles('stateValue', stateValue, cells);
+                graph.refresh();
+            }
+        }
     },
     'defaultImg': {
         name: '默认图片',
@@ -1722,6 +1852,15 @@ export const StaticStylePropMap = {
         config: {
             type: 'text',
             required: false,
+        },
+    },
+    'hideUI': {
+        name: '隐藏UI控件',
+        type: 'switch',
+        key: 'hideUI',
+        config: {
+            trueLabel: '隐藏',
+            falseLabel: '显示'
         },
     },
     'showScale': {
@@ -2237,9 +2376,12 @@ export const StaticStylePropMap = {
         defVal: 'hour_1',
         config: {
             options: [
+                { key: 'second_10', title: '最近10秒' },
+                { key: 'second_30', title: '最近30秒' },
                 { key: 'minute_1', title: '最近1分钟' },
                 { key: 'minute_5', title: '最近5分钟' },
                 { key: 'minute_30', title: '最近半小时' },
+                { key: 'hour_1', title: '最近1小时' },
                 { key: 'hour_3', title: '最近3小时' },
                 { key: 'day_1', title: '最近一天' },
                 { key: 'day_7', title: '最近7天' },
@@ -2289,6 +2431,18 @@ export const StaticStylePropMap = {
                 { key: 'smooth', title: '曲线(平滑过渡)' },
                 { key: 'none', title: '不连线(中间断开)' }
             ]
+        },
+    },
+    'trendScatterSize': {
+        name: '散点大小',
+        type: 'number',
+        key: 'trendScatterSize',
+        defVal: '10',
+        config: {
+            min: 1,
+            max: 50,
+            step: 1,
+            placeholder: '散点图点的大小'
         },
     },
     'trendShowDataZoom': {
@@ -2366,6 +2520,215 @@ export const StaticStylePropMap = {
         config: {},
     },
     'trendGridColor': {
+        name: '网格颜色',
+        type: 'color',
+        key: 'trendGridColor',
+        defVal: '#2a2a4a',
+        config: {},
+    },
+    // ============================================
+    // 演示趋势图样式属性
+    // ============================================
+    'demoTrendChartHeader': {
+        name: '数据配置',
+        type: 'header',
+    },
+    'demoTitle': {
+        name: '图表标题',
+        type: 'input',
+        key: 'demoTitle',
+        defVal: '演示趋势图',
+        config: {
+            type: 'text',
+            placeholder: '输入图表标题'
+        },
+    },
+    'demoTopicList': {
+        name: '订阅主题',
+        type: 'input',
+        key: 'demoTopicList',
+        defVal: '',
+        config: {
+            type: 'text',
+            placeholder: '输入MQTT topic，多个用逗号分隔，如: demo/scada/out'
+        },
+    },
+    'demoTimePreset': {
+        name: '时间范围',
+        type: 'select',
+        key: 'trendTimePreset',
+        defVal: 'minute_5',
+        config: {
+            options: [
+                { key: 'second_10', title: '最近10秒' },
+                { key: 'second_30', title: '最近30秒' },
+                { key: 'minute_1', title: '最近1分钟' },
+                { key: 'minute_5', title: '最近5分钟' },
+                { key: 'minute_30', title: '最近半小时' },
+                { key: 'hour_1', title: '最近1小时' },
+                { key: 'hour_3', title: '最近3小时' },
+                { key: 'day_1', title: '最近一天' },
+                { key: 'custom', title: '自定义' }
+            ]
+        },
+    },
+    'demoCustomDuration': {
+        name: '自定义时长(秒)',
+        type: 'input',
+        key: 'trendCustomDuration',
+        defVal: '300',
+        config: { type: 'number', min: 10, max: 9999999 }
+    },
+    'demoChartStyle': {
+        name: '图表样式',
+        type: 'select',
+        key: 'trendChartStyle',
+        defVal: 'dark',
+        config: {
+            options: [
+                { key: 'dark', title: '深色折线图' },
+                { key: 'transparent', title: '透明折线图' },
+                { key: 'bar', title: '柱状图' },
+                { key: 'scatter', title: '深色离散点图' },
+                { key: 'stacked_area', title: '堆叠面积图' }
+            ]
+        }
+    },
+    'demoInterpolationMode': {
+        name: '数据插值',
+        type: 'select',
+        key: 'demoInterpolationMode',
+        defVal: 'linear',
+        config: {
+            options: [
+                { key: 'linear', title: '折线(断线连接)' },
+                { key: 'step', title: '阶梯线(保持上一值)' },
+                { key: 'smooth', title: '曲线(平滑过渡)' },
+                { key: 'none', title: '离散点状图' }
+            ]
+        },
+    },
+    'demoScatterSize': {
+        name: '散点大小',
+        type: 'number',
+        key: 'demoScatterSize',
+        defVal: '4',
+        config: {
+            min: 1,
+            max: 50,
+            step: 1,
+            placeholder: '散点图点的大小'
+        },
+    },
+    'demoAxisHeader': {
+        name: 'Y轴设置',
+        type: 'header',
+    },
+    'demoYAxisMode': {
+        name: 'Y轴模式',
+        type: 'select',
+        key: 'demoYAxisMode',
+        defVal: 'auto',
+        config: {
+            options: [
+                { key: 'auto', title: '自动调整' },
+                { key: 'fixed', title: '固定范围' }
+            ]
+        },
+    },
+    'demoYAxisMin': {
+        name: 'Y轴最小值',
+        type: 'input',
+        key: 'demoYAxisMin',
+        defVal: '0',
+        dependsOn: 'demoYAxisMode',
+        dependsValue: 'fixed',
+        config: {
+            type: 'number',
+            decimal: true,
+            accuracy: 4,
+            min: -999999,
+            max: 999999,
+            placeholder: '固定模式下的Y轴起始值'
+        },
+    },
+    'demoYAxisMax': {
+        name: 'Y轴最大值',
+        type: 'input',
+        key: 'demoYAxisMax',
+        defVal: '100',
+        dependsOn: 'demoYAxisMode',
+        dependsValue: 'fixed',
+        config: {
+            type: 'number',
+            decimal: true,
+            accuracy: 4,
+            min: -999999,
+            max: 999999,
+            placeholder: '固定模式下的Y轴顶端值'
+        },
+    },
+    'demoStyleHeader': {
+        name: '外观设置',
+        type: 'header',
+    },
+    'demoShowTitle': {
+        name: '显示标题',
+        type: 'switch',
+        key: 'trendShowTitle',
+        defVal: '1',
+        config: { trueLabel: '显示', falseLabel: '隐藏' },
+    },
+    'demoShowLegend': {
+        name: '显示图例',
+        type: 'switch',
+        key: 'trendShowLegend',
+        defVal: '1',
+        config: { trueLabel: '显示', falseLabel: '隐藏' },
+    },
+    'demoShowTooltip': {
+        name: '显示提示',
+        type: 'switch',
+        key: 'trendShowTooltip',
+        defVal: '1',
+        config: { trueLabel: '显示', falseLabel: '隐藏' },
+    },
+    'demoShowArea': {
+        name: '区域填充',
+        type: 'switch',
+        key: 'trendShowArea',
+        defVal: '1',
+        config: { trueLabel: '显示', falseLabel: '隐藏' },
+    },
+    'demoBgColor': {
+        name: '背景颜色',
+        type: 'color',
+        key: 'trendBgColor',
+        defVal: '#1a1a2e',
+        config: {},
+    },
+    'demoBorderColor': {
+        name: '边框颜色',
+        type: 'color',
+        key: 'trendBorderColor',
+        defVal: '#16213e',
+        config: {},
+    },
+    'demoTitleColor': {
+        name: '标题颜色',
+        type: 'color',
+        key: 'trendTitleColor',
+        defVal: '#ffffff',
+        config: {},
+    },
+    'demoTextColor': {
+        name: '文字颜色',
+        type: 'color',
+        key: 'trendTextColor',
+        defVal: '#aaaaaa',
+        config: {},
+    },
+    'demoGridColor': {
         name: '网格颜色',
         type: 'color',
         key: 'trendGridColor',
@@ -2681,6 +3044,106 @@ export const StaticStylePropMap = {
             max: 500,
             step: 1,
             unit: 'px',
+        },
+    },
+    // =============== 3D 模型组件样式配置 ===============
+    'threeDataHeader': {
+        name: '3D数据配置',
+        type: 'header',
+    },
+    'modelUrl': {
+        name: '模型路径',
+        type: 'text',
+        key: 'modelUrl',
+        defVal: '',
+        config: {
+            placeholder: '输入 GLB/GLTF 模型文件 URL',
+        },
+    },
+    'modelScale': {
+        name: '模型缩放',
+        type: 'number',
+        key: 'modelScale',
+        defVal: '1',
+        config: {
+            min: 0.01,
+            max: 100,
+            step: 0.1,
+        },
+    },
+    'autoRotate': {
+        name: '自动旋转',
+        type: 'select',
+        key: 'autoRotate',
+        defVal: '0',
+        config: {
+            options: [
+                { value: '0', label: '关闭' },
+                { value: '1', label: '开启' },
+            ],
+        },
+    },
+    'autoRotateSpeed': {
+        name: '旋转速度',
+        type: 'number',
+        key: 'autoRotateSpeed',
+        defVal: '2',
+        config: {
+            min: 0.1,
+            max: 20,
+            step: 0.1,
+        },
+    },
+    'threeBgColor': {
+        name: '背景颜色',
+        type: 'color',
+        key: 'threeBgColor',
+        defVal: '#f0f0f0',
+        config: {},
+    },
+    'cameraPosition': {
+        name: '相机位置',
+        type: 'text',
+        key: 'cameraPosition',
+        defVal: '5,5,5',
+        config: {
+            placeholder: 'x,y,z 例如 5,5,5',
+        },
+    },
+    'showGrid': {
+        name: '显示网格',
+        type: 'select',
+        key: 'showGrid',
+        defVal: '0',
+        config: {
+            options: [
+                { value: '0', label: '隐藏' },
+                { value: '1', label: '显示' },
+            ],
+        },
+    },
+    'wireframe': {
+        name: '线框模式',
+        type: 'select',
+        key: 'wireframe',
+        defVal: '0',
+        config: {
+            options: [
+                { value: '0', label: '关闭' },
+                { value: '1', label: '开启' },
+            ],
+        },
+    },
+    'interactive': {
+        name: '交互模式',
+        type: 'select',
+        key: 'interactive',
+        defVal: '1',
+        config: {
+            options: [
+                { value: '0', label: '关闭' },
+                { value: '1', label: '开启' },
+            ],
         },
     },
 };

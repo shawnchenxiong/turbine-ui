@@ -51,42 +51,49 @@ ElementStylePanel.prototype.init = function () {
         return;
     }
     const style = graph.getCellStyle(ss.cells[0])
+    // 1. 控件ID / 控件名称
     this.addNameView(ss);
     if(style && style.shape == 'mxgraph.rc.mxRcTableView'){
         this.addSetTabStyleView(ss);
     }
+    // 2. 图片栏（默认图片、状态开图、状态关图等）
+    try{
+        this.loadCustomViewStyle(ss, 'image');
+    }catch (e) {
+        console.error('loadCustomViewStyle image', e);
+    }
+    // 3. 宽度 / 高度 / 固定宽高比 / 自适应宽高 / 坐标X / 坐标Y
+    this.addGeometryView(ss);
+    this.addEdgeGeometryView(ss);
+    // 4. 背景填充 / 填充颜色 / 背景渐变 / 渐变颜色 / 渐变方向
     if (ss.fill && !(ss.style && ss.style.igBackground == '1')) {
         this.addFillView(ss);
     }
+    // 5. 缩放模式 / 透明度 等非图片自定义属性
     try{
-        this.loadCustomViewStyle(ss);
+        this.loadCustomViewStyle(ss, 'nonImage');
     }catch (e) {
-        console.error('loadCustomViewStyle', e);
+        console.error('loadCustomViewStyle nonImage', e);
     }
-
+    // 6. 边框 / 边框样式 / 边框宽度 / 边框间距
     this.addChangeToFlowPipView(ss);
-
     if(!(ss.style && ss.style.igStroke == '1')){
         this.addStrokeView(ss);
     }
-
     this.addLineJumps(ss);
-
+    // 7. 背景圆角
     if(!(ss.style && ss.style.igRound == '1')){
         this.addRoundedView(ss);
     }
-
+    // 8. 可见性
     this.addVisibleView(ss);
-
+    // 9. 层次设置
     this.addLayerOpsView(ss);
-
-    this.addGeometryView(ss);
-
-    this.addEdgeGeometryView(ss);
-
+    // 10. 角度 / 旋转
     if (!ss.containsLabel || ss.edges.length === 0) {
         this.addAngleView(ss);
     }
+    // 11. 翻转
     if (!ss.containsLabel) {
         this.addFlipView(ss);
     }
@@ -149,7 +156,7 @@ ElementStylePanel.prototype.addChangeToFlowPipView = function (ss){
         this.container.appendChild(setEnableFlowRow.root);
     }
 }
-ElementStylePanel.prototype.loadCustomViewStyle = function (ss){
+ElementStylePanel.prototype.loadCustomViewStyle = function (ss, filter){
     if(ss.cells && ss.cells.length > 0){
         let isLine = ss.edges.length > 0 && ss.vertices.length === 0 && ss.lineJumps;
         if(!isLine){
@@ -163,7 +170,7 @@ ElementStylePanel.prototype.loadCustomViewStyle = function (ss){
                 return;
             }
         }
-        this.container.appendChild(new CustomStaticStyleView(this.format).container);
+        this.container.appendChild(new CustomStaticStyleView(this.format, filter).container);
     }
 }
 
@@ -1030,6 +1037,31 @@ ElementStylePanel.prototype.addFillView = function (ss) {
     setGradientEnableRow.root.style.display = setFillEnableRow.cell.getValueFn() ? 'flex' : 'none';
     setGradientColorRow.root.style.display = setFillEnableRow.cell.getValueFn() && setGradientEnableRow.cell.getValueFn() ? 'flex' : 'none';
     setGradientDirectionRow.root.style.display = setFillEnableRow.cell.getValueFn() && setFillEnableRow.cell.getValueFn() ? 'flex' : 'none';
+
+    // 透明度（通用属性，对所有组件可见）
+    const setOpacityRow = this.createLabelCellRowInput('透明度', {
+        type: 'number',
+        min: 0,
+        max: 100,
+        step: 1,
+        hideStep: false,
+        decimal: false,
+        unit: '%',
+    }, mxUtils.bind(this, function () {
+        return parseInt(mxUtils.getValue(ss.style, mxConstants.STYLE_OPACITY, 100));
+    }), mxUtils.bind(this, function (value) {
+        if (graph.isEditing()) {
+            graph.stopEditing(true);
+        }
+        graph.getModel().beginUpdate();
+        try {
+            graph.setCellStyles(mxConstants.STYLE_OPACITY, value, ss.cells);
+            ui.fireEvent(new mxEventObject('styleChanged', 'keys', [mxConstants.STYLE_OPACITY], 'values', [value], 'cells', ss.cells));
+        } finally {
+            graph.getModel().endUpdate();
+        }
+    }));
+    this.container.appendChild(setOpacityRow.root);
 };
 
 ElementStylePanel.prototype.addStrokeView = function (ss) {

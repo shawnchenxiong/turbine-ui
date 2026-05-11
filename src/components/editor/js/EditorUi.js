@@ -3496,6 +3496,37 @@ EditorUi.prototype.updateActionStates = function () {
     this.actions.get('vCenterAlign').setEnabled(graph.getSelectionCount() > 1);
     this.actions.get('lock').setEnabled(graph.getSelectionCount() > 0 && graph.isCellMovable(graph.getSelectionCell()));
     this.actions.get('unlock').setEnabled(graph.getSelectionCount() > 0 && !graph.isCellMovable(graph.getSelectionCell()));
+
+    // 格式刷：选中2+个共用相同样式模板的组件时启用
+    if (this.toolbar && this.toolbar.formatPainterBtn) {
+        var formatPainterEnabled = false;
+        if (cells && cells.length >= 2) {
+            // 检查所有选中组件是否有相同的rcSprop（数据栏样式模板）
+            var firstStyle = graph.getCurrentCellStyle(cells[0]);
+            var firstRcSprop = firstStyle ? (firstStyle.rcSprop || '') : '';
+            var firstShape = firstStyle ? (firstStyle.shape || '') : '';
+            var allSameType = true;
+            for (var i = 1; i < cells.length; i++) {
+                var s = graph.getCurrentCellStyle(cells[i]);
+                var rcSprop = s ? (s.rcSprop || '') : '';
+                var shape = s ? (s.shape || '') : '';
+                // 有rcSprop时按rcSprop匹配，没有时按shape匹配
+                if (firstRcSprop) {
+                    if (rcSprop !== firstRcSprop) {
+                        allSameType = false;
+                        break;
+                    }
+                } else {
+                    if (shape !== firstShape) {
+                        allSameType = false;
+                        break;
+                    }
+                }
+            }
+            formatPainterEnabled = allSameType;
+        }
+        this.toolbar.formatPainterBtn.setEnabled(formatPainterEnabled);
+    }
     this.actions.get('group').setEnabled(graph.getSelectionCount() > 1 && !graph.isContainer(graph.getSelectionCell()));
     this.actions.get('ungroup').setEnabled(graph.getSelectionCount() == 1 && (graph.getModel().getChildCount(graph.getSelectionCell()) > 0 || (oneVertexSelected && graph.isContainer(graph.getSelectionCell()))));
     this.actions.get('removeFromGroup').setEnabled(oneVertexSelected && graph.getModel().isVertex(graph.getModel().getParent(graph.getSelectionCell())));

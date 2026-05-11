@@ -544,13 +544,14 @@ Sidebar.prototype.categoryMenus = [
         checked: false,
         funcNames: ['add3D'],
     },
-    // 注意：「图表组件」分类（趋势图）已合并到「控制组件」的「变量控制」栏，此分类已移除
-    // {
-    //     id: 11,
-    //     name: '图表组件',
-    //     ...
-    //     funcNames: ['addChartComponentsPalette'],
-    // },
+    {
+        id: 11,
+        name: '图表组件',
+        defaultSrc: mxUtils.staticImg('/rcscada/menu/ic_menu_control_default.svg'),
+        checkedSrc: mxUtils.staticImg('/rcscada/menu/ic_menu_control_check.svg'),
+        checked: false,
+        funcNames: ['addChartComponentsPalette'],
+    },
 ];
 
 Sidebar.prototype.initCategoryMenus = function () {

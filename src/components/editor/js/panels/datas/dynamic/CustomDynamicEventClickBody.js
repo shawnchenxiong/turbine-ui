@@ -32,6 +32,7 @@ CustomDynamicEventClickBody.prototype.init = function () {
             { key: 2, title: '切面页面' },
             { key: 3, title: '跳转外部网页' },
             { key: 4, title: '打开控制面板' },
+            { key: 5, title: '跳转组态' },
         ]
     }, mxUtils.bind(this, function () {
         return this.prop.clickType;
@@ -225,6 +226,30 @@ CustomDynamicEventClickBody.prototype.init = function () {
     }
     this.container.appendChild(this.setControlPanelRow.root);
 
+    // 跳转组态：手动构建下拉行
+    var scadaRow = this.createTag('div', 'rcui-line-row');
+    scadaRow.style.marginBottom = '10px';
+    var scadaLabel = this.createTag('div', 'rcui-line-row-label');
+    scadaLabel.innerText = '选择组态';
+    scadaRow.appendChild(scadaLabel);
+    var scadaBlock = this.createTag('div', 'rcui-line-row-block');
+    var scadaSelect = document.createElement('select');
+    scadaSelect.className = 'rcui-input rcui-unselect';
+    scadaSelect.style.cssText = 'width:100%;height:30px;border:1px solid #ddd;border-radius:4px;padding:0 8px;font-size:12px;outline:none;cursor:pointer;background:#fff;appearance:auto;-webkit-appearance:menulist;';
+    scadaSelect.innerHTML = '<option value="">请选择组态</option>';
+    scadaBlock.appendChild(scadaSelect);
+    scadaRow.appendChild(scadaBlock);
+    this.setChangeScadaRow = { root: scadaRow };
+    this.scadaSelectEl = scadaSelect;
+    scadaSelect.addEventListener('change', mxUtils.bind(this, function (evt) {
+        this.prop.changeScadaId = scadaSelect.value || null;
+        if (this.format && this.format.autoSaveDynamicData) {
+            this.format.autoSaveDynamicData(this.prop);
+        }
+    }));
+    this.container.appendChild(scadaRow);
+    this._loadScadaList();
+
     // 下发前确认复选框（clickType 0 或 1 时显示）
     this.setConfirmBeforeSendRow = this.createLabelCellRowSwitch('下发前确认', {
         checked: !!this.prop.confirmBeforeSend,
@@ -250,6 +275,38 @@ CustomDynamicEventClickBody.prototype.init = function () {
 
     this.showHideRowView();
 };
+
+CustomDynamicEventClickBody.prototype._loadScadaList = function () {
+    var self = this;
+    api.getConfigurationDeviceList().then(function (res) {
+        var list = [];
+        if (res) {
+            if (Array.isArray(res)) list = res;
+            else if (res.result && Array.isArray(res.result.data)) list = res.result.data;
+            else if (res.result && Array.isArray(res.result.records)) list = res.result.records;
+            else if (res.result && Array.isArray(res.result)) list = res.result;
+            else if (res.data && Array.isArray(res.data)) list = res.data;
+            else if (res.data && Array.isArray(res.data.records)) list = res.data.records;
+        }
+        self.scadaList = Array.isArray(list) ? list : [];
+        var sel = self.scadaSelectEl;
+        if (!sel) return;
+        var currentVal = self.prop.changeScadaId;
+        sel.innerHTML = '<option value="">请选择组态</option>';
+        for (var i = 0; i < self.scadaList.length; i++) {
+            var item = self.scadaList[i];
+            var id = String(item.id || item.deviceId || '');
+            var name = item.name || id;
+            var opt = document.createElement('option');
+            opt.value = id;
+            opt.textContent = name;
+            if (id && id === String(currentVal)) opt.selected = true;
+            sel.appendChild(opt);
+        }
+    }).catch(function (e) {
+        console.error('获取组态列表失败:', e);
+    });
+};
 CustomDynamicEventClickBody.prototype.showHideRowView = function () {
     mxUtils.hideElement(this.setChooseDataPoints.root);
     mxUtils.hideElement(this.setCtrlTypeRow.root);
@@ -262,6 +319,7 @@ CustomDynamicEventClickBody.prototype.showHideRowView = function () {
     mxUtils.hideElement(this.setOuterLinkRow.root);
     mxUtils.hideElement(this.setControlPanelRow.root);
     mxUtils.hideElement(this.setConfirmBeforeSendRow.root);
+    mxUtils.hideElement(this.setChangeScadaRow.root);
 
     if (this.prop.clickType === 0) {
         mxUtils.showElement(this.setChooseDataPoints.root);
@@ -284,6 +342,8 @@ CustomDynamicEventClickBody.prototype.showHideRowView = function () {
         mxUtils.showElement(this.setOuterLinkRow.root);
     } else if (this.prop.clickType === 4) {
         mxUtils.showElement(this.setControlPanelRow.root);
+    } else if (this.prop.clickType === 5) {
+        mxUtils.showElement(this.setChangeScadaRow.root);
     }
 }
 

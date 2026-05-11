@@ -3,6 +3,7 @@ import { mxCellRenderer, mxConnectionConstraint, mxConstants, mxPoint, mxShape, 
 import { Graph } from './Graph';
 
 import mxRc_stateSwitch from './expands/mxRc_stateSwitch';
+import mxRc_switchImage from './expands/mxRc_switchImage';
 import mxRc_stateImage from './expands/mxRc_stateImage';
 import mxRc_squareTrough from './expands/mxRc_squareTrough';
 import mxRc_shuzitime from './expands/mxRc_shuzitime';
@@ -100,6 +101,8 @@ import mxRc_gaugeCarChart from "./expands/mxRc_gaugeCarChart";
 import mxRc_blazeSpecialEffects from "./expands/mxRc_blazeSpecialEffects";
 // 趋势图组件 - 用于显示时序数据库历史数据
 import mxRc_trendChart from "./expands/mxRc_trendChart";
+// 演示趋势图组件 - 通过MQTT topic订阅实时数据
+import mxRc_demoTrendChart from "./expands/mxRc_demoTrendChart";
 // 脉冲控制组件 - 用于点击触发脉冲信号控制
 import mxRc_pulseControl from "./expands/mxRc_pulseControl";
 import mxRc_buttonControl from "./expands/mxRc_buttonControl";
@@ -182,6 +185,7 @@ mxCellRenderer.registerShape(mxRc_horizontalBarChart.prototype.cst.SHAPE_NAME, m
 mxCellRenderer.registerShape(mxRc_baseBarChar.prototype.cst.SHAPE_NAME, mxRc_baseBarChar);
 mxCellRenderer.registerShape(mxRc_shuzitime.prototype.cst.SHAPE_NAME, mxRc_shuzitime);
 mxCellRenderer.registerShape(mxRc_stateSwitch.prototype.cst.SHAPE_NAME, mxRc_stateSwitch);
+mxCellRenderer.registerShape(mxRc_switchImage.prototype.cst.SHAPE_NAME, mxRc_switchImage);
 mxCellRenderer.registerShape(mxRc_stateImage.prototype.cst.SHAPE_NAME, mxRc_stateImage);
 mxCellRenderer.registerShape(mxRc_singleImage.prototype.cst.SHAPE_NAME, mxRc_singleImage);
 mxCellRenderer.registerShape(mxRc_squareTrough.prototype.cst.SHAPE_NAME, mxRc_squareTrough);
@@ -189,6 +193,8 @@ mxCellRenderer.registerShape(mxRc_dvBorderBox.prototype.cst.SHAPE_NAME, mxRc_dvB
 mxCellRenderer.registerShape(mxRc_dvDecoration.prototype.cst.SHAPE_NAME, mxRc_dvDecoration);
 // 注册趋势图组件
 mxCellRenderer.registerShape(mxRc_trendChart.prototype.cst.SHAPE_NAME, mxRc_trendChart);
+// 注册演示趋势图组件
+mxCellRenderer.registerShape(mxRc_demoTrendChart.prototype.cst.SHAPE_NAME, mxRc_demoTrendChart);
 // 注册脉冲控制组件
 mxCellRenderer.registerShape(mxRc_pulseControl.prototype.cst.SHAPE_NAME, mxRc_pulseControl);
 // 注册按钮控制组件

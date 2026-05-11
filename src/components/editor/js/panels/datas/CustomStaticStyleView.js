@@ -8,10 +8,11 @@ import {StaticStylePropMap} from './StaticPropMap'
 
 export default CustomStaticStyleView;
 
-function CustomStaticStyleView(format) {
+function CustomStaticStyleView(format, filter) {
     let container = this.createTag('div', 'rcui-dynamic-data-panel');
     container.style.cssText = `padding: 0px;box-sizing: border-box;background:transparent`;
     BaseFormatPanel.call(this, format, format.editorUi, container);
+    this.propFilter = filter || null;
     this.init();
 }
 
@@ -20,11 +21,19 @@ mxUtils.extend(CustomStaticStyleView, BaseFormatPanel);
 CustomStaticStyleView.prototype.init = function () {
   const graph = this.editorUi.editor.graph;
     const ss = this.editorUi.getSelectionState();
+    const filter = this.propFilter;
+    // 根据 filter 判断某个 prop 是否应该渲染
+    var shouldRender = function(propObj) {
+        if (!filter) return true;
+        if (filter === 'image') return propObj && propObj.type === 'image';
+        if (filter === 'nonImage') return propObj && propObj.type !== 'image';
+        return true;
+    };
     let showComm = false;
     if (ss.cells && ss.cells.length === 1 && ss.vertices && ss.vertices.length === 1) {
         let cellStyle = graph.getCellStyle(ss.cells[0]);
         let rcSprop = mxUtils.getValue(cellStyle, 'rcSprop', null);
-        console.log('[CustomStaticStyleView] rcSprop:', rcSprop);
+        console.log('[CustomStaticStyleView] rcSprop:', rcSprop, 'filter:', filter);
         if (mxUtils.isNotNullOrUndefined(rcSprop) && rcSprop.trim().length > 0) {
             try {
                 rcSprop = rcSprop.trim().split(',');
@@ -33,7 +42,7 @@ CustomStaticStyleView.prototype.init = function () {
                     for (let i = 0; i < rcSprop.length; i++) {
                         let prop = JSON.parse(JSON.stringify(StaticStylePropMap[rcSprop[i]]));
                         console.log('[CustomStaticStyleView] 加载属性:', rcSprop[i], prop);
-                        if (mxUtils.isNotNullOrUndefined(prop)) {
+                        if (mxUtils.isNotNullOrUndefined(prop) && shouldRender(prop)) {
                             this.genCellWithProp(prop);
                         }
                     }
@@ -63,7 +72,7 @@ CustomStaticStyleView.prototype.init = function () {
         }
         for (let i = 0; i < rcCommonSprops.length; i++) {
             let prop = JSON.parse(JSON.stringify(StaticStylePropMap[rcCommonSprops[i]]));
-            if (mxUtils.isNotNullOrUndefined(prop)) {
+            if (mxUtils.isNotNullOrUndefined(prop) && shouldRender(prop)) {
                 this.genCellWithProp(prop);
             }
         }
@@ -80,7 +89,7 @@ CustomStaticStyleView.prototype.init = function () {
         }
         for (let i = 0; i < rcCommonSprops.length; i++) {
             let prop = JSON.parse(JSON.stringify(StaticStylePropMap[rcCommonSprops[i]]));
-            if (mxUtils.isNotNullOrUndefined(prop)) {
+            if (mxUtils.isNotNullOrUndefined(prop) && shouldRender(prop)) {
                 this.genCellWithProp(prop);
             }
         }
@@ -147,6 +156,9 @@ CustomStaticStyleView.prototype.genCellWithProp = function (prop) {
             graph.getModel().beginUpdate();
             try {
                 graph.setCellStyles(prop.key, value, ss.cells);
+                if (prop.onValueSet) {
+                    prop.onValueSet(value, ss.cells, graph);
+                }
                 this.editorUi.fireEvent(new mxEventObject('styleChanged', 'keys', [prop.key], 'values', [value], 'cells', ss.cells));
             } finally {
                 graph.getModel().endUpdate();

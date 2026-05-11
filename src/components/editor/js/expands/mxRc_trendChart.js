@@ -68,7 +68,13 @@ mxRc_trendChart.prototype.foreground = function (c, x, y, w, h) {
         let divId = 'trend_chart_' + this.state.cell.id;
         cell.setAttribute('divId', divId);
 
-        // 获取样式配置
+        // 图表已初始化且尺寸未变时，跳过 DOM 替换，避免销毁重建 ECharts
+        if (this._chartReady && this._pendingDivId === divId
+            && this._chartWidth === w && this._chartHeight === h
+            && document.getElementById(divId)) {
+            return;
+        }
+
         // 获取样式配置
         const chartStyle = mxUtils.getValue(this.style, 'trendChartStyle', 'dark');
         let bgColor = mxUtils.getValue(this.style, 'trendBgColor', '#1a1a2e');
@@ -82,26 +88,28 @@ mxRc_trendChart.prototype.foreground = function (c, x, y, w, h) {
         const borderRadius = mxUtils.getValue(this.style, 'trendBorderRadius', '8');
 
         let htmlStr = `
-            <div id="${divId}" class="rc_trend_chart_container" style="
-                width: ${w}px;
-                height: ${h}px;
-                overflow: hidden;
-                background: ${bgColor};
-                border: 1px solid ${borderColor};
-                border-radius: ${borderRadius}px;
-                box-sizing: border-box;
-                pointer-events: auto;
-                position: relative;
-                z-index: 10;
-            ">
+            <div id="${divId}" class="rc_custom_view_outer_div" style="width: ${w}px;height: ${h}px;background: ${bgColor};border: 1px solid ${borderColor};border-radius: ${borderRadius}px;overflow: visible;box-sizing: border-box;">
             </div>
         `;
 
         c.text(x, y, w, h, htmlStr, mxConstants.ALIGN_LEFT, mxConstants.ALIGN_TOP, 0, 'html', 0, 0, 0);
 
-        setTimeout(() => {
-            this.initChart(divId, w, h);
-        }, 100);
+        // mxGraph repaint 会替换DOM元素，标记需要重新绑定图表
+        this._domReplaced = true;
+        this._pendingDivId = divId;
+        this._pendingW = w;
+        this._pendingH = h;
+
+        // 首次初始化：通过防抖定时器
+        if (!this._chartReady) {
+            if (this._initTimer) {
+                clearTimeout(this._initTimer);
+            }
+            this._initTimer = setTimeout(() => {
+                this._initTimer = null;
+                this.initChart(divId, w, h);
+            }, 100);
+        }
     }
 };
 
@@ -121,14 +129,24 @@ mxRc_trendChart.prototype.initChart = function (divId, w, h) {
     // 销毁已存在的实例
     if (this.chartInstance) {
         this.chartInstance.dispose();
+        this.chartInstance = null;
     }
 
     // 初始化ECharts实例
     this.chartInstance = echarts.init(chartDom);
 
+    // 确保图表容器尺寸正确后 resize
+    this.chartInstance.resize({ width: w, height: h });
+
     // 初始化实时数据缓冲区
     this._realtimeBuffer = {};
     this._renderThrottleTimer = null;
+    this._hasInitialOption = false; // 标记是否已设置完整配置
+    this._autoScrollTimer = null; // 自动滚动定时器
+
+    // 缓存当前尺寸供后续渲染使用
+    this._chartWidth = w;
+    this._chartHeight = h;
 
     const graph = this.state.view.graph;
     const isPreview = graph.isChromeless;
@@ -136,10 +154,15 @@ mxRc_trendChart.prototype.initChart = function (divId, w, h) {
     if (isPreview) {
         // 预览模式：获取真实数据，后续由MQTT实时推送
         this.loadAndRenderData();
+        // 启动自动滚动（实时模式下即使没有新数据也要滚动）
+        this.startAutoScroll();
     } else {
         // 编辑模式：显示示例数据
         this.renderDemoData();
     }
+
+    // 标记图表已完成首次初始化
+    this._chartReady = true;
 };
 
 /**
@@ -183,6 +206,9 @@ mxRc_trendChart.prototype.renderDemoData = function () {
 
     if (this.chartInstance) {
         this.chartInstance.setOption(option);
+        if (this._chartWidth && this._chartHeight) {
+            this.chartInstance.resize({ width: this._chartWidth, height: this._chartHeight });
+        }
     }
 };
 
@@ -656,14 +682,54 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
     const titleColor = mxUtils.getValue(this.style, 'trendTitleColor', defaultTitle);
     const textColor = mxUtils.getValue(this.style, 'trendTextColor', defaultText);
     const gridColor = mxUtils.getValue(this.style, 'trendGridColor', defaultGrid);
-    const showLegend = mxUtils.getValue(this.style, 'trendShowLegend', '1') === '1';
-    const showTitle = mxUtils.getValue(this.style, 'trendShowTitle', '1') === '1';
+
+    // 读取原始配置值用于调试
+    const rawShowLegend = mxUtils.getValue(this.style, 'trendShowLegend', '1');
+    const rawShowTitle = mxUtils.getValue(this.style, 'trendShowTitle', '1');
+
+    const showLegend = rawShowLegend === '1' || rawShowLegend === 1 || rawShowLegend === true;
+    const showTitle = rawShowTitle === '1' || rawShowTitle === 1 || rawShowTitle === true;
     const showTooltip = mxUtils.getValue(this.style, 'trendShowTooltip', '1') === '1';
     const showDataZoom = mxUtils.getValue(this.style, 'trendShowDataZoom', '0') === '1';
     const enablePlayback = mxUtils.getValue(this.style, 'trendEnablePlayback', '0') === '1';
 
+    // ============================================
+    // 动态计算 grid.top：
+    // 根据容器高度按百分比预留标题+图例的显示空间，
+    // 确保坐标轴 y 轴不会占据满高度，上方留出足够区域
+    // ============================================
+    const chartH = this._chartHeight || 250; // 获取缓存的容器高度，默认250
+    let gridTopPx = 15; // 基础上边距（无标题无图例时）
+    if (showTitle) {
+        gridTopPx = 35; // 标题占用 ~25px + 上下间距
+    }
+    if (showLegend) {
+        // 图例额外预留：根据容器高度动态计算，至少 35px，确保换行时也有空间
+        const legendSpace = Math.max(35, Math.round(chartH * 0.08));
+        gridTopPx += legendSpace;
+    }
+    // 保底：grid.top 不超过容器高度的 35%，避免极端情况下绘图区太小
+    gridTopPx = Math.min(gridTopPx, Math.round(chartH * 0.35));
+
+    // 转换为百分比，确保在不同容器尺寸下都能正确显示
+    const gridTopPercent = Math.round((gridTopPx / chartH) * 100) + '%';
+
+    // 调试信息：输出配置状态
+    console.log('[TrendChart] 显示配置:', {
+        rawShowTitle,
+        rawShowLegend,
+        showTitle,
+        showLegend,
+        title,
+        seriesCount: series ? series.length : 0,
+        chartHeight: chartH,
+        gridTopPercent
+    });
+
     // 根据时间跨度计算合适的时间格式
     const ONE_DAY = 24 * 60 * 60 * 1000;
+    const ONE_HOUR = 60 * 60 * 1000;
+    const FIVE_MINUTES = 5 * 60 * 1000;
     var axisLabelFormatter = function (value) {
         const d = new Date(value);
         if (duration && duration > ONE_DAY) {
@@ -672,25 +738,32 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
                 d.getDate().toString().padStart(2, '0') + ' ' +
                 d.getHours().toString().padStart(2, '0') + ':' +
                 d.getMinutes().toString().padStart(2, '0');
+        } else if (duration && duration <= FIVE_MINUTES) {
+            // 5分钟及以内，显示 时:分:秒
+            return d.getHours().toString().padStart(2, '0') + ':' +
+                d.getMinutes().toString().padStart(2, '0') + ':' +
+                d.getSeconds().toString().padStart(2, '0');
         } else {
-            // 1天以内，显示 时:分
+            // 5分钟到1天之间，显示 时:分
             return d.getHours().toString().padStart(2, '0') + ':' +
                 d.getMinutes().toString().padStart(2, '0');
         }
     };
 
+    // 图例的 top 位置：根据是否显示标题动态调整，确保在预留空间内显示
+    const legendTop = showTitle ? '8%' : '3%';
+    const titleTop = '2%';
+
     return {
-        // 动画配置 - 使数据更新更平滑
-        animation: true,
-        animationDuration: 300,
-        animationDurationUpdate: 300,
-        animationEasing: 'linear',
-        animationEasingUpdate: 'linear',
+        // 关闭动画，避免实时数据更新时的闪烁/重绘
+        animation: false,
+        animationDuration: 0,
+        animationDurationUpdate: 0,
         title: {
             show: showTitle,
-            text: title + (isDemo ? ' (示例)' : ''),
+            text: title,
             left: 'center',
-            top: 10,
+            top: titleTop,
             textStyle: {
                 color: titleColor,
                 fontSize: 14,
@@ -777,9 +850,9 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
         },
         legend: {
             show: showLegend,
-            right: 10,
-            top: showTitle ? 35 : 10,
-            orient: 'vertical',
+            left: 'center',
+            top: legendTop,
+            orient: 'horizontal',
             type: 'scroll',
             itemWidth: 14,
             itemHeight: 8,
@@ -795,9 +868,10 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
         },
         grid: {
             left: '3%',
-            right: showLegend ? '22%' : '4%',
-            bottom: showDataZoom ? '15%' : '8%',
-            top: showTitle ? 40 : 25,
+            right: '4%',
+            bottom: showDataZoom ? '15%' : '10%',
+            // 使用动态计算的百分比值，确保标题+图例区域有足够空间
+            top: gridTopPercent,
             containLabel: true
         },
         xAxis: useTimeAxis ? {
@@ -934,8 +1008,10 @@ mxRc_trendChart.prototype.getTimeRangeConfig = function () {
         } else {
             endTime = Date.now();
             let offsetMs = 3600000; // 默认1小时
-            
-            if (presetKey === 'minute_1') offsetMs = 60 * 1000;
+
+            if (presetKey === 'second_10') offsetMs = 10 * 1000;
+            else if (presetKey === 'second_30') offsetMs = 30 * 1000;
+            else if (presetKey === 'minute_1') offsetMs = 60 * 1000;
             else if (presetKey === 'minute_5') offsetMs = 5 * 60 * 1000;
             else if (presetKey === 'minute_30') offsetMs = 30 * 60 * 1000;
             else if (presetKey === 'hour_1') offsetMs = 3600000;
@@ -943,7 +1019,7 @@ mxRc_trendChart.prototype.getTimeRangeConfig = function () {
             else if (presetKey === 'day_1') offsetMs = 24 * 3600000;
             else if (presetKey === 'day_7') offsetMs = 7 * 24 * 3600000;
             else if (presetKey === 'day_30') offsetMs = 30 * 24 * 3600000;
-            
+
             startTime = endTime - offsetMs;
         }
     }
@@ -1113,7 +1189,7 @@ mxRc_trendChart.prototype.renderErrorState = function (message) {
  * @param {Object} message - MQTT消息对象，如 {"t_sy001_TIMESTAMP":1776299309618,"t_sy001_MX1":26.29}
  */
 mxRc_trendChart.prototype.appendRealtimePoint = function (message) {
-    if (!this.chartInstance || !message) return;
+    if (!message) return;
 
     const snList = this.getSnList();
     if (snList.length === 0) return;
@@ -1130,7 +1206,7 @@ mxRc_trendChart.prototype.appendRealtimePoint = function (message) {
         timestamp = Date.now();
     }
 
-    // 初始化缓冲区
+    // 初始化缓冲区（即使 chartInstance 为 null 也先缓冲）
     if (!this._realtimeBuffer) this._realtimeBuffer = {};
 
     // 提取各SN的值并存入缓冲区
@@ -1147,24 +1223,43 @@ mxRc_trendChart.prototype.appendRealtimePoint = function (message) {
 
     if (!hasUpdate) return;
 
-    // 节流渲染：最多每500ms更新一次图表
+    // chartInstance 不存在时只缓冲，等 initChart 完成后 loadAndRenderData 会从缓冲区读取
+    if (!this.chartInstance) return;
+
+    // 节流渲染：最多每1000ms更新一次图表，减少抖动
     if (!this._renderThrottleTimer) {
         this._renderThrottleTimer = setTimeout(() => {
             this._renderThrottleTimer = null;
             this._updateChartFromBuffer();
-        }, 500);
+        }, 1000);
     }
 };
 
 /**
  * 从实时数据缓冲区重新渲染图表
  */
-mxRc_trendChart.prototype._updateChartFromBuffer = function () {
-    if (!this.chartInstance || !this._realtimeBuffer) return;
+mxRc_trendChart.prototype._updateChartFromBuffer = function (scrollOnly) {
+    if (!this._realtimeBuffer) return;
+
+    // 检查图表实例是否需要重新绑定到新DOM（mxGraph repaint会替换DOM元素）
+    if (this._domReplaced && this._pendingDivId) {
+        var chartDom = document.getElementById(this._pendingDivId);
+        if (chartDom) {
+            if (this.chartInstance) {
+                this.chartInstance.dispose();
+            }
+            this.chartInstance = echarts.init(chartDom);
+            this._chartWidth = this._pendingW;
+            this._chartHeight = this._pendingH;
+            this.chartInstance.resize({ width: this._chartWidth, height: this._chartHeight });
+            this._hasInitialOption = false;
+        }
+        this._domReplaced = false;
+    }
+
+    if (!this.chartInstance) return;
 
     const snList = this.getSnList();
-    const chartStyle = mxUtils.getValue(this.style, 'trendChartStyle', 'dark');
-    const colors = this.getSeriesColors();
     const timeConfig = this.getTimeRangeConfig();
     const timeMode = mxUtils.getValue(this.style, 'trendTimeMode', 'realtime');
 
@@ -1173,36 +1268,98 @@ mxRc_trendChart.prototype._updateChartFromBuffer = function () {
     const windowStart = timeMode === 'realtime' ? now - windowMs : timeConfig.startTime;
     const windowEnd = timeMode === 'realtime' ? now : timeConfig.endTime;
 
+    // 首次渲染：完整配置
+    if (!this._hasInitialOption) {
+        const chartStyle = mxUtils.getValue(this.style, 'trendChartStyle', 'dark');
+        const colors = this.getSeriesColors();
+        const seriesCfg = this.getSeriesConfig();
+        const seriesData = [];
+        snList.forEach((sn, index) => {
+            let data = (this._realtimeBuffer[sn] || []).filter(p => p[0] >= windowStart);
+            this._realtimeBuffer[sn] = data;
+            const cfg = seriesCfg[sn];
+            const color = (cfg && cfg.color) || colors[index % colors.length];
+            seriesData.push(this.buildSeriesItem(
+                this.getSnDisplayName(sn), data, color, chartStyle, cfg
+            ));
+        });
+        const option = this.buildChartOption({
+            title: this.getChartTitle(),
+            series: seriesData,
+            isDemo: false,
+            useTimeAxis: true,
+            xAxisMin: windowStart,
+            xAxisMax: windowEnd,
+            duration: windowMs
+        });
+        this.chartInstance.setOption(option, true);
+        this._hasInitialOption = true;
+        return;
+    }
+
+    // 增量更新：只传 data 数组和 xAxis 范围
     const seriesData = [];
-    const seriesCfg = this.getSeriesConfig();
-    snList.forEach((sn, index) => {
-        let data = this._realtimeBuffer[sn] || [];
-
-        // 裁剪超出时间窗口的旧数据
-        data = data.filter(p => p[0] >= windowStart);
+    let hasNewData = false;
+    snList.forEach((sn) => {
+        let data = (this._realtimeBuffer[sn] || []).filter(p => p[0] >= windowStart);
         this._realtimeBuffer[sn] = data;
-
-        const cfg = seriesCfg[sn];
-        const color = (cfg && cfg.color) || colors[index % colors.length];
-        seriesData.push(this.buildSeriesItem(
-            this.getSnDisplayName(sn), data, color, chartStyle, cfg
-        ));
+        seriesData.push({ data: data });
+        if (data.length > (this._lastRenderedCount && this._lastRenderedCount[sn] || 0)) {
+            hasNewData = true;
+        }
     });
 
-    const option = this.buildChartOption({
-        title: this.getChartTitle(),
-        series: seriesData,
-        isDemo: false,
-        useTimeAxis: true,
-        xAxisMin: windowStart,
-        xAxisMax: windowEnd,
-        duration: windowMs
+    // 记录本次渲染的数据量
+    if (!this._lastRenderedCount) this._lastRenderedCount = {};
+    snList.forEach((sn, i) => {
+        this._lastRenderedCount[sn] = (seriesData[i].data || []).length;
     });
 
-    console.log('[TrendChart] _updateChartFromBuffer option.legend:', JSON.stringify(option.legend));
-    console.log('[TrendChart] _updateChartFromBuffer series names:', seriesData.map(s => s.name));
+    // 如果只是 autoScroll 触发且没有新数据，只更新 xAxis 范围
+    if (scrollOnly && !hasNewData) {
+        this.chartInstance.setOption({
+            xAxis: { min: windowStart, max: windowEnd }
+        }, { notMerge: false, silent: true, replaceMerge: [] });
+        return;
+    }
 
-    this.chartInstance.setOption(option, true);
+    // 有新数据：更新 series + xAxis
+    this.chartInstance.setOption({
+        xAxis: { min: windowStart, max: windowEnd },
+        series: seriesData
+    }, { notMerge: false, silent: true, replaceMerge: [] });
+};
+
+/**
+ * 启动自动滚动（实时模式下横轴持续向左平移）
+ */
+mxRc_trendChart.prototype.startAutoScroll = function () {
+    const timeMode = mxUtils.getValue(this.style, 'trendTimeMode', 'realtime');
+
+    // 只在实时模式下启动自动滚动
+    if (timeMode !== 'realtime') return;
+
+    // 清除已存在的定时器
+    this.stopAutoScroll();
+
+    // 每秒更新一次横轴，让图表平滑向左滚动
+    this._autoScrollTimer = setInterval(() => {
+        if (!this.chartInstance) {
+            this.stopAutoScroll();
+            return;
+        }
+        this._updateChartFromBuffer(true);
+    }, 1000);
+};
+
+/**
+ * 停止自动滚动
+ */
+mxRc_trendChart.prototype.stopAutoScroll = function () {
+    if (this._autoScrollTimer) {
+        clearInterval(this._autoScrollTimer);
+        this._autoScrollTimer = null;
+    }
 };
 
 /**
@@ -1215,10 +1372,23 @@ mxRc_trendChart.prototype.destroy = function () {
         this._renderThrottleTimer = null;
     }
 
+    // 清理初始化防抖定时器
+    if (this._initTimer) {
+        clearTimeout(this._initTimer);
+        this._initTimer = null;
+    }
+
+    // 清理自动滚动定时器
+    this.stopAutoScroll();
+
     if (this.chartInstance) {
         this.chartInstance.dispose();
         this.chartInstance = null;
     }
+
+    this._chartReady = false;
+    this._hasInitialOption = false;
+    this._lastRenderedCount = null;
 
     mxShape.prototype.destroy.apply(this, arguments);
 };

@@ -16,12 +16,13 @@ import api from '../utils/api';
 
 export default CustomComponentDialog;
 
-// ─── 组件模板定义（已移除 composite 组合样式） ───
+// ─── 组件模板定义 ───
 var TEMPLATES = [
     {
         id: 'stateImage',
         name: '状态图片',
         desc: '根据变量值切换不同图片（如开/关/报警）',
+        isThreeD: false,
         buildStyle: function (imgUrl, name) {
             return 'shape=mxgraph.rc.mxRc_stateImage;readonly=1;'
                 + 'igDprop=commonStrokeColor;'
@@ -38,6 +39,7 @@ var TEMPLATES = [
         id: 'multiVarStateImage',
         name: '多变量状态图片',
         desc: '多个变量组合条件驱动图片切换',
+        isThreeD: false,
         buildStyle: function (imgUrl, name) {
             return 'shape=mxgraph.rc.singleImage;'
                 + 'igDprop=commonStrokeColor;'
@@ -54,6 +56,7 @@ var TEMPLATES = [
         id: 'switch',
         name: '开关控制',
         desc: '开关量控制，显示开/关两种状态图片',
+        isThreeD: false,
         buildStyle: function (imgUrl, name) {
             return 'shape=mxgraph.rc.mxRc_stateSwitch;'
                 + 'igDprop=commonStrokeColor;'
@@ -70,6 +73,7 @@ var TEMPLATES = [
         id: 'plain',
         name: '纯图片',
         desc: '静态图片展示，无数据绑定',
+        isThreeD: false,
         buildStyle: function (imgUrl, name) {
             return 'shape=mxgraph.rc.singleImage;'
                 + 'igDprop=commonStrokeColor;'
@@ -77,6 +81,27 @@ var TEMPLATES = [
                 + 'imgUrl=' + imgUrl + ';'
                 + 'html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;'
                 + 'opacity=100;fillColor=none;'
+                + mxConstants.STYLE_VERTICAL_LABEL_POSITION + '=bottom;'
+                + mxConstants.STYLE_VERTICAL_ALIGN + '=top;';
+        }
+    },
+    {
+        id: 'threeModel',
+        name: '3D模型',
+        desc: '三维模型组件，支持数据驱动变色/动画，运行时可旋转交互',
+        isThreeD: true,
+        buildStyle: function (modelUrl, name) {
+            return 'shape=mxgraph.rc.mxRc_threeModel;'
+                + 'modelUrl=' + modelUrl + ';'
+                + 'modelScale=1;autoRotate=0;autoRotateSpeed=2;'
+                + 'threeBgColor=#f0f0f0;cameraPosition=5,5,5;'
+                + 'showGrid=0;wireframe=0;interactive=1;'
+                + 'rcDprop=threeDataValues;'
+                + 'rcSprop=modelUrl,modelScale,autoRotate,autoRotateSpeed,threeBgColor,cameraPosition,showGrid,wireframe,interactive;'
+                + 'igDprop=commonRotateAnim,commonTwinkleAnim,commonStrokeColor,commonFontColor,singleClickEvent,doubleClickEvent;'
+                + 'html=1;shadow=0;dashed=0;strokeWidth=0;strokeColor=none;'
+                + 'fontColor=#333;fontSize=12;title=' + name + ';fillColor=#FFFFFF;'
+                + 'igStroke=1;igRound=1;'
                 + mxConstants.STYLE_VERTICAL_LABEL_POSITION + '=bottom;'
                 + mxConstants.STYLE_VERTICAL_ALIGN + '=top;';
         }
@@ -201,6 +226,7 @@ CustomComponentDialog.prototype._buildUI = function () {
 
     var okBtn = mxUtils.button('保存', mxUtils.bind(this, this._onSave));
     okBtn.className = 'geBtn gePrimaryBtn';
+    this._okBtn = okBtn;
     btnRow.appendChild(okBtn);
     div.appendChild(btnRow);
 
@@ -255,20 +281,40 @@ CustomComponentDialog.prototype._createTemplateOption = function (tpl, selected)
                 rb.checked = false;
             }
         }
+        // 切换上传区域提示文字
+        self._updateUploadHint();
     });
 
     return row;
 };
 
 /**
- * 处理图片上传
- * 打开文件选择器，上传图片后显示预览
+ * 根据当前选中的模板更新上传区域提示
+ */
+CustomComponentDialog.prototype._updateUploadHint = function () {
+    if (!this.uploadArea || this.imageUrl) return;
+    var is3D = this.selectedTemplate && this.selectedTemplate.isThreeD;
+    if (is3D) {
+        this.imgLabel.textContent = '模型文件 *';
+        this.uploadArea.innerHTML = '<div style="font-size:28px;color:#bbb;">&#x1F4E4;</div>'
+            + '<div style="font-size:13px;color:#999;">点击上传 3D 模型（.glb / .gltf）</div>';
+    } else {
+        this.imgLabel.textContent = '组件图片 *';
+        this.uploadArea.innerHTML = '<div style="font-size:28px;color:#bbb;">+</div>'
+            + '<div style="font-size:13px;color:#999;">点击上传图片（SVG / PNG / JPG）</div>';
+    }
+};
+
+/**
+ * 处理文件上传
+ * 根据模板类型：图片模板上传图片，3D 模板上传 GLB/GLTF 文件
  */
 CustomComponentDialog.prototype._handleUpload = function () {
     var self = this;
+    var is3D = this.selectedTemplate && this.selectedTemplate.isThreeD;
     var input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/*';
+    input.accept = is3D ? '.glb,.gltf' : 'image/*';
     input.addEventListener('change', function (evt) {
         var file = evt.target.files[0];
         if (!file) return;
@@ -276,14 +322,25 @@ CustomComponentDialog.prototype._handleUpload = function () {
             if (res && res.code === 200) {
                 self.imageUrl = res.data;
                 self.uploadArea.innerHTML = '';
-                var img = document.createElement('img');
-                img.src = mxUtils.remoteImg(self.imageUrl);
-                img.style.cssText = 'max-width:120px;max-height:80px;border-radius:4px;';
-                self.uploadArea.appendChild(img);
-                var hint = document.createElement('div');
-                hint.style.cssText = 'font-size:11px;color:#999;margin-top:4px;';
-                hint.textContent = '点击更换图片';
-                self.uploadArea.appendChild(hint);
+                if (is3D) {
+                    var info = document.createElement('div');
+                    info.style.cssText = 'font-size:13px;color:#1890ff;word-break:break-all;';
+                    info.textContent = file.name;
+                    self.uploadArea.appendChild(info);
+                    var hint = document.createElement('div');
+                    hint.style.cssText = 'font-size:11px;color:#999;margin-top:4px;';
+                    hint.textContent = '点击更换模型文件';
+                    self.uploadArea.appendChild(hint);
+                } else {
+                    var img = document.createElement('img');
+                    img.src = mxUtils.remoteImg(self.imageUrl);
+                    img.style.cssText = 'max-width:120px;max-height:80px;border-radius:4px;';
+                    self.uploadArea.appendChild(img);
+                    var hint = document.createElement('div');
+                    hint.style.cssText = 'font-size:11px;color:#999;margin-top:4px;';
+                    hint.textContent = '点击更换图片';
+                    self.uploadArea.appendChild(hint);
+                }
             } else {
                 alert('上传失败');
             }
@@ -339,9 +396,12 @@ CustomComponentDialog.prototype._onSave = function () {
 
     // 根据选中的模板构建组件样式
     var style = this.selectedTemplate.buildStyle(this.imageUrl, name);
+    var is3D = this.selectedTemplate && this.selectedTemplate.isThreeD;
+    var defaultW = is3D ? 400 : 120;
+    var defaultH = is3D ? 300 : 120;
     var tempModel = new mxGraphModel();
     var parent = tempModel.getChildAt(tempModel.getRoot(), 0);
-    var cell = new mxCell('', new mxGeometry(0, 0, 120, 120), style);
+    var cell = new mxCell('', new mxGeometry(0, 0, defaultW, defaultH), style);
     cell.vertex = true;
     tempModel.add(parent, cell);
     var xml = mxUtils.getXml(new mxCodec().encode(tempModel));
@@ -353,15 +413,36 @@ CustomComponentDialog.prototype._onSave = function () {
         scadaId: targetScadaId
     };
 
+    // 显示保存中状态
     var self = this;
+    var btn = this._okBtn;
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = '保存中...';
+        btn.style.opacity = '0.6';
+        btn.style.cursor = 'wait';
+    }
+
     api.saveControlPanelRemote(params).then(function (res) {
         if (res && (res.code === 200 || res.code === 0 || res.success)) {
             self.ui.hideDialog();
             if (self.onSave) self.onSave();
         } else {
             alert('保存失败: ' + ((res && res.message) || (res && res.msg) || '未知错误'));
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = '保存';
+                btn.style.opacity = '';
+                btn.style.cursor = '';
+            }
         }
     }).catch(function (e) {
         alert('保存失败: ' + (e.message || '网络错误'));
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = '保存';
+            btn.style.opacity = '';
+            btn.style.cursor = '';
+        }
     });
 };

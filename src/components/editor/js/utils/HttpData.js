@@ -12,17 +12,6 @@ export default class HttpData {
                 baseURL: option.host,
                 timeout: 10000,
             });
-            // 自动携带认证信息，与主应用鉴权逻辑保持一致
-            this.httpClient.interceptors.request.use((config) => {
-                const token = localStorage.getItem('token') || localStorage.getItem('Access-Token');
-                if (token) {
-                    config.headers['X-Access-Token'] = token;
-                    config.headers['Authorization'] = `Bearer ${token}`;
-                }
-                const tenantId = localStorage.getItem('tenant_id') || localStorage.getItem('TENANT_ID') || '0';
-                config.headers['tenant-id'] = tenantId;
-                return config;
-            });
         }
         this.heartbeat_timer = null;
     }

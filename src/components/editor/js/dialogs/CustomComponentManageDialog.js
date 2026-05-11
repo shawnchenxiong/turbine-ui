@@ -194,6 +194,11 @@ CustomComponentManageDialog.prototype._createRow = function (item) {
     delSpan.addEventListener('click', function () {
         var sourceHint = item.source === 'project' ? '（本项目）' : '（全局共享）';
         if (!confirm('确认删除组件「' + item.name + '」' + sourceHint + '？\n已使用该组件的画面不受影响。')) return;
+
+        delSpan.textContent = '删除中...';
+        delSpan.style.color = '#999';
+        delSpan.style.cursor = 'wait';
+
         api.deleteControlPanelRemote({ id: item.id }).then(function (res) {
             if (res && (res.code === 200 || res.code === 0 || res.success)) {
                 self._loadList(function () {
@@ -201,9 +206,15 @@ CustomComponentManageDialog.prototype._createRow = function (item) {
                 });
             } else {
                 alert('删除失败: ' + ((res && res.message) || '未知错误'));
+                delSpan.textContent = '删除';
+                delSpan.style.color = '#ff4d4f';
+                delSpan.style.cursor = 'pointer';
             }
         }).catch(function () {
             alert('删除失败，网络错误');
+            delSpan.textContent = '删除';
+            delSpan.style.color = '#ff4d4f';
+            delSpan.style.cursor = 'pointer';
         });
     });
     tdOp.appendChild(delSpan);

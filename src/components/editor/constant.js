@@ -27,6 +27,8 @@ export const rcMqttConfig = {
     password: import.meta.env.VITE_APP_RC_MQTT_PASSWORD || '',
 };
 
+export const wsApiUrl = import.meta.env.VITE_APP_WS_API_URL || '';
+
 export const PRESENT_COLORS = [
     "E6D0DE",
     "CDA2BE",

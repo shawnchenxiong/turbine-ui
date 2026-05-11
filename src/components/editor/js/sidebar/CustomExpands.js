@@ -338,7 +338,7 @@ import api from '../utils/api';
         fns.push(this.createVertexTemplateEntry(s, 180, 50, '', '数字日期', true, '', '', mxUtils.staticImg(defaultImg), ''));
 
         defaultImg = `/rcscada/menu/ic_menu_video_play.svg`;//rcDprop=videoPlayerValues;
-        s = `shape=mxgraph.rc.mxRc_video_play;rcSprop=playUrl,poster;igBackground=1;igStroke=1;igRound=1;readonly=1;igDprop=commonRotateAnim,commonTwinkleAnim,commonStrokeColor,commonFontColor,singleClickEvent,doubleClickEvent;html=1;shadow=0;dashed=0;strokeWidth=0;strokeColor=none;title=点播直播;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+        s = `shape=mxgraph.rc.mxRc_video_play;rcSprop=playUrl,poster,hideUI;igBackground=1;igStroke=1;igRound=1;readonly=1;igDprop=commonRotateAnim,commonTwinkleAnim,commonStrokeColor,commonFontColor,singleClickEvent,doubleClickEvent;html=1;shadow=0;dashed=0;strokeWidth=0;strokeColor=none;title=点播直播;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 200, 120, '', '点播/直播', true, '', '', mxUtils.staticImg(defaultImg), ''));
 
         defaultImg = `/rcscada/menu/ic_menu_thermometer.png`;
@@ -462,6 +462,84 @@ import api from '../utils/api';
                 mxEvent.addGestureListeners(div, null, mxUtils.bind(sb, function (evt) {
                     if (mxEvent.isMouseEvent(evt)) {
                         this.showTooltip(div, cells, 400, 250, '趋势图', true);
+                    }
+                }));
+            }
+            return div;
+        }));
+
+        // 【原「图表组件」】演示趋势图 - 通过MQTT topic订阅实时数据
+        var sDemoTrendChart = 'shape=mxgraph.rc.mxRc_demoTrendChart;html=1;whiteSpace=wrap;opacity=100;connectable=0;' +
+            'demoTitle=演示趋势图;' +
+            'trendTimeMode=realtime;trendTimePreset=minute_5;' +
+            'trendStartTime=0;trendEndTime=0;' +
+            'demoTopicList=;' +
+            'trendBgColor=#1a1a2e;trendBorderColor=#16213e;trendBorderRadius=8;' +
+            'trendTitleColor=#ffffff;trendTextColor=#aaaaaa;trendGridColor=#2a2a4a;' +
+            'trendShowLegend=1;trendShowTitle=1;trendShowTooltip=1;trendShowArea=1;' +
+            'trendChartStyle=dark;' +
+            'rcDprop=demoTrendChartValues;';
+        var demoTrendChartCell = new mxCell('', new mxGeometry(0, 0, 400, 250), sDemoTrendChart);
+        demoTrendChartCell.vertex = true;
+        var demoTrendChartBounds = new mxRectangle(0, 0, 400, 250);
+        fns.push(mxUtils.bind(this, function (content) {
+            var div = document.createElement('div');
+            div.style.cssText = 'cursor:pointer;display:inline-block;background:#1a1a2e;width:calc(calc(100% - 10px) / 4);aspect-ratio:1;overflow:hidden;margin:0px 0px 2px 2px;vertical-align:top;border-radius:4px;';
+            div.title = '演示趋势图';
+
+            // 用内联 SVG 绘制迷你趋势折线图（橙色和紫色折线以区分）
+            var svgNS = 'http://www.w3.org/2000/svg';
+            var svg = document.createElementNS(svgNS, 'svg');
+            svg.setAttribute('viewBox', '0 0 80 80');
+            svg.style.cssText = 'width:100%;height:100%;';
+
+            // 背景
+            var bg = document.createElementNS(svgNS, 'rect');
+            bg.setAttribute('width', '80'); bg.setAttribute('height', '80'); bg.setAttribute('fill', '#1a1a2e');
+            svg.appendChild(bg);
+
+            // 横向网格线
+            [20, 40, 60].forEach(function(y) {
+                var line = document.createElementNS(svgNS, 'line');
+                line.setAttribute('x1', '8'); line.setAttribute('y1', y); line.setAttribute('x2', '76'); line.setAttribute('y2', y);
+                line.setAttribute('stroke', '#2a2a4a'); line.setAttribute('stroke-width', '0.8');
+                svg.appendChild(line);
+            });
+
+            // 橙色折线
+            var orangeLine = document.createElementNS(svgNS, 'polyline');
+            orangeLine.setAttribute('points', '8,50 22,42 36,48 50,32 64,28 76,35');
+            orangeLine.setAttribute('fill', 'none'); orangeLine.setAttribute('stroke', '#fa8c16'); orangeLine.setAttribute('stroke-width', '2'); orangeLine.setAttribute('stroke-linejoin', 'round');
+            svg.appendChild(orangeLine);
+
+            // 紫色折线
+            var purpleLine = document.createElementNS(svgNS, 'polyline');
+            purpleLine.setAttribute('points', '8,58 22,54 36,60 50,46 64,50 76,42');
+            purpleLine.setAttribute('fill', 'none'); purpleLine.setAttribute('stroke', '#9a60b4'); purpleLine.setAttribute('stroke-width', '2'); purpleLine.setAttribute('stroke-linejoin', 'round');
+            svg.appendChild(purpleLine);
+
+            // 图例色块
+            var o1 = document.createElementNS(svgNS, 'rect');
+            o1.setAttribute('x', '10'); o1.setAttribute('y', '8'); o1.setAttribute('width', '8'); o1.setAttribute('height', '3'); o1.setAttribute('rx', '1.5'); o1.setAttribute('fill', '#fa8c16');
+            svg.appendChild(o1);
+            var p1 = document.createElementNS(svgNS, 'rect');
+            p1.setAttribute('x', '24'); p1.setAttribute('y', '8'); p1.setAttribute('width', '8'); p1.setAttribute('height', '3'); p1.setAttribute('rx', '1.5'); p1.setAttribute('fill', '#9a60b4');
+            svg.appendChild(p1);
+
+            div.appendChild(svg);
+
+            // 拖放处理
+            var cells = [demoTrendChartCell];
+            var ds = sb.createDragSource(div,
+                sb.createDropHandler(cells, true, true, demoTrendChartBounds),
+                sb.createDragPreview(400, 250), cells, demoTrendChartBounds);
+            sb.addClickHandler(div, ds, cells);
+
+            // Tooltip
+            if (!mxClient.IS_IOS) {
+                mxEvent.addGestureListeners(div, null, mxUtils.bind(sb, function (evt) {
+                    if (mxEvent.isMouseEvent(evt)) {
+                        this.showTooltip(div, cells, 400, 250, '演示趋势图', true);
                     }
                 }));
             }
