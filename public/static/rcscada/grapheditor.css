@@ -1092,6 +1092,19 @@ html body .geBigStandardButton:active {
   background-position: 0 -920px;
 }
 
+.geSprite-history {
+  background-position: 0 -920px;
+  position: relative;
+}
+
+.geSprite-history::after {
+  content: '📋';
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  font-size: 10px;
+}
+
 .geSprite-zoomin {
   background-position: 0 -966px;
 }
@@ -2511,6 +2524,11 @@ element.style {}
   background-size: 22px;
 }
 
+.geToolbarContainer .geToolbar .geSprite-formatpainter {
+  background: url(./images/nav_icon_format_painter.png) no-repeat center top;
+  background-size: 22px;
+}
+
 .geToolbarContainer .geToolbar .geSprite-save {
   background: url(./images/nav_icon_save.png) no-repeat center top;
   background-size: 22px;
@@ -2523,6 +2541,27 @@ element.style {}
 .geToolbarContainer .geToolbar .geSprite-point-set {
   background: url(./images/nav_icon_point_set.png) no-repeat center top;
   background-size: 22px;
+}
+.geToolbarContainer .geToolbar .geSprite-regex-bind {
+  background: none;
+  padding-top: 26px;
+  position: relative;
+}
+.geToolbarContainer .geToolbar .geSprite-regex-bind::before {
+  content: "REGEX";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  font-weight: bold;
+  color: #fff;
+  background: #fa8c16;
+  border-radius: 3px;
+  padding: 2px 5px;
+  letter-spacing: 0.5px;
+  line-height: 16px;
+  white-space: nowrap;
 }
 
 .geToolbarContainer .geLabel {
@@ -3009,23 +3048,4 @@ element.style {}
 
 .select2-container{
 	z-index: 99999;
-}
-
-.geToolbarContainer .geToolbar .geSprite-regex-bind {
-  background: none;
-  padding-top: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.geToolbarContainer .geToolbar .geSprite-regex-bind::before {
-  content: "REGEX";
-  font-size: 10px;
-  font-weight: bold;
-  color: #fff;
-  background: #fa8c16;
-  border-radius: 3px;
-  padding: 2px 5px;
-  letter-spacing: 0.5px;
-  line-height: 16px;
 }

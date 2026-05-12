@@ -26,6 +26,12 @@ import './styles/element-theme.scss'
 // 全局样式
 import './styles/global.css'
 
+// Turbine 字体
+import './styles/turbine-fonts.scss'
+
+// xgplayer 播放器样式
+import '../public/static/rcscada/xgplayer.css'
+
 window.addEventListener('error', (event) => {
   // 忽略跨域脚本错误（通常为无关紧要的第三方脚本报错）和常见的 ResizeObserver 良性报错
   if (event.message === 'Script error.' || (event.message && event.message.includes('ResizeObserver'))) {

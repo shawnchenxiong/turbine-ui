@@ -56,6 +56,15 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/turbine-monitor',
+    name: 'TurbineMonitor',
+    component: () => import('@/pages/turbine-monitor/index.vue'),
+    meta: {
+      title: '风力发电机监控平台',
+      requiresAuth: false,
+    },
+  },
+  {
     path: '/:pathMatch(.*)*',
     redirect: '/404',
   },

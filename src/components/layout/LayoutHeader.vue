@@ -32,12 +32,20 @@
                         <span class="menu-name">鹤问湖一期工厂</span>
                       </div>
                     </el-dropdown-item>
-                    <el-dropdown-item 
-                      command="es" 
+                    <el-dropdown-item
+                      command="es"
                       :class="{ 'is-active': systemStore.isESSystem }"
                     >
                       <div class="el-dropdown-item-inner">
                         <span class="menu-name">鹤问湖二期工厂</span>
+                      </div>
+                    </el-dropdown-item>
+                    <el-dropdown-item
+                      command="turbine"
+                      :class="{ 'is-active': route.path === '/turbine-monitor' }"
+                    >
+                      <div class="el-dropdown-item-inner">
+                        <span class="menu-name">风力发电机监控平台</span>
                       </div>
                     </el-dropdown-item>
                   </div>
@@ -74,12 +82,20 @@
                         <span class="menu-name">鹤问湖一期工厂</span>
                       </div>
                     </el-dropdown-item>
-                    <el-dropdown-item 
-                      command="es" 
+                    <el-dropdown-item
+                      command="es"
                       :class="{ 'is-active': systemStore.isESSystem }"
                     >
                       <div class="el-dropdown-item-inner">
                         <span class="menu-name">鹤问湖二期工厂</span>
+                      </div>
+                    </el-dropdown-item>
+                    <el-dropdown-item
+                      command="turbine"
+                      :class="{ 'is-active': route.path === '/turbine-monitor' }"
+                    >
+                      <div class="el-dropdown-item-inner">
+                        <span class="menu-name">风力发电机监控平台</span>
                       </div>
                     </el-dropdown-item>
                   </div>
@@ -623,11 +639,16 @@ const getSystemTitle = () => {
 /**
  * 处理系统切换
  */
-const handleSystemSwitch = (systemType: 'pv' | 'es') => {
+const handleSystemSwitch = (systemType: 'pv' | 'es' | 'turbine') => {
+  if (systemType === 'turbine') {
+    router.push('/turbine-monitor')
+    return
+  }
+
   if (systemType === systemStore.currentSystemType) return
-  
+
   systemStore.setCurrentSystem(systemType)
-  
+
   // 根据系统类型跳转到对应的首页
   const homePath = systemType === 'pv' ? '/pv/dashboard' : '/es/dashboard'
   router.push(homePath)
