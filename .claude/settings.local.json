@@ -51,7 +51,19 @@
       "Bash(cp /c/mywork/MF-TurbineMonitor-master/src/layout/LayoutFooter.vue /c/mywork/hewenhu/wastewater-vue-master/src/pages/turbine-monitor/components/TurbineFooter.vue)",
       "Bash(cp /c/mywork/MF-TurbineMonitor-master/src/layout/Layout.vue /c/mywork/hewenhu/wastewater-vue-master/src/pages/turbine-monitor/components/TurbineLayout.vue)",
       "Bash(cat)",
-      "Read(//tmp/**)"
+      "Read(//tmp/**)",
+      "Bash(lsof -ti:5173)",
+      "Bash(pkill -f \"npm run dev\")",
+      "Bash(pkill -f \"vite\")",
+      "Bash(taskkill //F //IM node.exe)",
+      "Bash(tasklist)",
+      "Bash(netstat -ano)",
+      "Bash(taskkill //F //PID 209084)",
+      "Bash(taskkill //F //PID 198144)",
+      "Bash(taskkill //F //PID 223244)",
+      "Bash(taskkill *)",
+      "Bash(xargs grep -l \"variable\\\\|变量\\\\|pointId\")",
+      "Bash(xargs grep -l \"flv\\\\|video\\\\|player\\\\|播放\\\\|直播\")"
     ]
   }
 }

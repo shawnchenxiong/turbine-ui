@@ -72,6 +72,7 @@ export function useTurbine(
     ocontrol,
     outlinePass,
     hexPass,
+    renderMixins,
     boostrap: boostrapThree,
     loadGltf,
     loadAnimationMixer,
@@ -241,6 +242,11 @@ export function useTurbine(
         to[`x${index}`] = decompose.x
         to[`y${index}`] = decompose.y
         to[`z${index}`] = decompose.z
+
+        // 调试：打印分解动画的目标位置
+        if (name === '变桨系统') {
+          console.log('变桨系统分解动画:', 'from:', compose, 'to:', decompose)
+        }
       })
 
       const eqAnimate = transitionAnimation({
@@ -414,6 +420,47 @@ export function useTurbine(
     }).start()
   }
 
+  //显示外部形状（白色外壳）
+  const showExternalShell = () => {
+    return new Promise((resolve) => {
+      isAnimation.value = true
+      skeletons.wireframe.visible = true
+      skeletons.color.visible = true
+
+      planeClippingAnimation({
+        objects: [skeletons.color],
+        from: 2,
+        to: 4,
+        during: 1000 * 2,
+        onComplete: () => {
+          skeletons.color.visible = true
+          isAnimation.value = false
+          resolve(void 0)
+        },
+      }).start()
+    })
+  }
+
+  //显示内部结构（线框外壳）
+  const showInternalStructure = () => {
+    return new Promise((resolve) => {
+      isAnimation.value = true
+      skeletons.wireframe.visible = true
+
+      planeClippingAnimation({
+        objects: [skeletons.color],
+        from: 4,
+        to: 2,
+        during: 1000 * 2,
+        onComplete: () => {
+          skeletons.color.visible = false
+          isAnimation.value = false
+          resolve(void 0)
+        },
+      }).start()
+    })
+  }
+
   nextTick(async () => {
     await boostrap()
   })
@@ -427,6 +474,8 @@ export function useTurbine(
     eqComposeAnimation,
     startWarning,
     stopWarning,
+    showExternalShell,
+    showInternalStructure,
   }
 }
 

@@ -45,7 +45,7 @@
                       :class="{ 'is-active': route.path === '/turbine-monitor' }"
                     >
                       <div class="el-dropdown-item-inner">
-                        <span class="menu-name">风力发电机监控平台</span>
+                        <span class="menu-name">多能互补场景演示</span>
                       </div>
                     </el-dropdown-item>
                   </div>
@@ -95,7 +95,7 @@
                       :class="{ 'is-active': route.path === '/turbine-monitor' }"
                     >
                       <div class="el-dropdown-item-inner">
-                        <span class="menu-name">风力发电机监控平台</span>
+                        <span class="menu-name">多能互补场景演示</span>
                       </div>
                     </el-dropdown-item>
                   </div>
@@ -424,7 +424,7 @@ const getSystemTitle = () => {
   if (isMobile.value) {
     return '风力发电机监控'
   } else {
-    return '大型风力发电机监控平台'
+    return '多能互补场景演示'
   }
 }
 

@@ -60,8 +60,38 @@ const routes: RouteRecordRaw[] = [
     name: 'TurbineMonitor',
     component: () => import('@/pages/turbine-monitor/index.vue'),
     meta: {
-      title: '风力发电机监控平台',
+      title: '多能互补场景演示',
       requiresAuth: false,
+    },
+  },
+  {
+    path: '/turbine/monitor/process-overview',
+    name: 'TurbineProcessOverview',
+    component: () => import('@/pages/turbine/monitor/process-overview/index.vue'),
+    meta: {
+      title: '工艺流程主页',
+      requiresAuth: false,
+      breadcrumb: ['综合信息', '主窗口'],
+    },
+  },
+  {
+    path: '/turbine/monitor/solar-farm',
+    name: 'TurbineSolarFarm',
+    component: () => import('@/pages/turbine/monitor/solar-farm/index.vue'),
+    meta: {
+      title: '光伏电站',
+      requiresAuth: false,
+      breadcrumb: ['工艺流程', '光伏电站'],
+    },
+  },
+  {
+    path: '/turbine/monitor/water-dam',
+    name: 'TurbineWaterDam',
+    component: () => import('@/pages/turbine/monitor/water-dam/index.vue'),
+    meta: {
+      title: '水坝',
+      requiresAuth: false,
+      breadcrumb: ['工艺流程', '水坝'],
     },
   },
   {

@@ -25,22 +25,22 @@ const props = defineProps<PropsType>()
   .panel-header {
     display: flex;
     align-items: center;
-    height: 65px;
+    height: 45px;
     font-family: DouyuFont;
     background-image: url('@/pages/turbine-monitor/assets/images/panel_title_bg.png');
     background-repeat: no-repeat;
     background-size: 100% 100%;
     .panel-header-title {
       position: relative;
-      top: -12px;
+      top: -8px;
       left: 70px;
-      font-size: 15px;
+      font-size: 14px;
     }
   }
   .panel-body {
     box-sizing: border-box;
-    height: calc(100% - 65px);
-    padding: 0 10px 10px;
+    height: calc(100% - 45px);
+    padding: 0 8px 8px;
     overflow: hidden;
   }
 }

@@ -97,8 +97,10 @@ onBeforeUnmount(() => {
     position: relative;
     display: flex;
     align-items: center;
-    padding: 5px;
-    font-size: 16px;
+    padding: 8px 10px;
+    min-height: 40px;
+    font-size: 14px;
+    line-height: 1.4;
     background: linear-gradient(90deg, #74fabd22, transparent);
     &.error {
       background: linear-gradient(90deg, #e38d7022, transparent);
@@ -114,15 +116,18 @@ onBeforeUnmount(() => {
       background-color: #74fabd;
     }
     .item-name {
-      width: 30%;
-      padding-left: 15px;
+      width: 25%;
+      padding-left: 20px;
+      flex-shrink: 0;
     }
     .item-type {
-      width: 30%;
+      width: 25%;
+      flex-shrink: 0;
     }
     .item-time {
-      width: 60%;
+      width: 50%;
       text-align: end;
+      flex-shrink: 0;
     }
   }
 }

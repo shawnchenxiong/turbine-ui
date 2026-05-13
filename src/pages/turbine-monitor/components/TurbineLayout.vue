@@ -18,6 +18,17 @@
 <script setup lang="ts">
 // 布局容器组件，使用插槽来组织内容
 </script>
+<style lang="scss">
+/* 全局样式，确保宽度生效 */
+.layout .layout-main .main-left {
+  width: 220px !important;
+  max-width: 220px !important;
+}
+.layout .layout-main .main-right {
+  width: 263px !important;
+  max-width: 263px !important;
+}
+</style>
 <style lang="scss" scoped>
 .layout {
   width: 100%;
@@ -38,21 +49,21 @@
       z-index: 999;
       box-sizing: border-box;
       display: grid;
-      grid-template-rows: repeat(3, calc((100% - 40px) / 3));
-      grid-gap: 20px;
-      width: 420px;
+      grid-template-rows: repeat(3, calc((100% - 30px) / 3));
+      grid-gap: 15px;
+      width: 300px !important;
       height: calc(100% - 20px);
     }
     .main-right {
       position: absolute;
       top: 10px;
       right: 10px;
-      z-index: 999;
+      z-index: 1000;
       box-sizing: border-box;
       display: grid;
-      grid-template-rows: repeat(3, calc((100% - 40px) / 3));
-      grid-gap: 20px;
-      width: 420px;
+      grid-template-rows: repeat(3, calc((100% - 30px) / 3));
+      grid-gap: 15px;
+      width: 350px !important;
       height: calc(100% - 20px);
     }
     .main-middle {

@@ -34,6 +34,7 @@
     "html2pdf.js": "^0.12.1",
     "jquery": "^4.0.0",
     "lz-string": "^1.5.0",
+    "mockjs": "^1.1.0",
     "nprogress": "^0.2.0",
     "pinia": "^2.1.7",
     "three": "^0.183.2",
@@ -41,10 +42,10 @@
     "vue-cropper": "^0.6.5",
     "vue-router": "^4.2.5",
     "wscat": "^6.1.0",
-    "xgplayer": "^3.0.23",
-    "xgplayer-flv": "^3.0.23",
-    "xgplayer-hls": "^3.0.23",
-    "xgplayer-mp4": "^3.0.23",
+    "xgplayer": "3.0.23",
+    "xgplayer-flv": "3.0.23",
+    "xgplayer-hls": "3.0.23",
+    "xgplayer-mp4": "3.0.23",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {

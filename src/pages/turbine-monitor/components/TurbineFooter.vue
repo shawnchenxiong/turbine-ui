@@ -1,5 +1,8 @@
 <template>
   <div class="layout-footer">
+    <div class="item" :style="viewModeStyle" @click="viewModeHandle">
+      {{ state.isExternalView ? '内部结构' : '外部形状' }}
+    </div>
     <div class="item" :style="warningStyle" @click="warningHandle">
       {{ state.isWarning ? '取消告警' : '设备告警' }}
     </div>
@@ -15,9 +18,19 @@ const state = reactive({
   isWarning: false,
   isDecompose: false,
   isDecomposeRuning: false,
+  isExternalView: false,
 })
 
 const events = inject<any>('events')
+
+const viewModeHandle = async () => {
+  state.isExternalView = !state.isExternalView
+  if (state.isExternalView) {
+    await events.showExternalShell()
+  } else {
+    await events.showInternalStructure()
+  }
+}
 
 const warningHandle = async () => {
   // if (state.isDecompose) return void 0
@@ -47,6 +60,18 @@ const decomposeHandle = async () => {
     state.isDecomposeRuning = false
   }
 }
+
+const viewModeStyle = computed(() => {
+  const style: any = {}
+  style.cursor = 'pointer'
+
+  if (state.isExternalView) {
+    style.color = '#5bc7fa'
+  } else {
+    style.color = '#fff'
+  }
+  return style
+})
 
 const warningStyle = computed(() => {
   const style: any = {}

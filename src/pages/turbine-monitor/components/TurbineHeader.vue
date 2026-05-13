@@ -5,20 +5,106 @@
     <div class="header-content">
         <!-- Logo & 系统标题 -->
         <div class="sys-info">
-          <!-- PC端Logo -->
+          <!-- PC端Logo系统切换下拉菜单 -->
           <div v-if="!isMobile" class="logo-dropdown-wrapper">
-            <button class="logo-btn">
-              <img src="/images/layout/logo.svg" alt="logo" class="logo-icon" />
-            </button>
+            <el-dropdown
+              @command="handleSystemSwitch"
+              trigger="hover"
+              class="logo-system-dropdown"
+              popper-class="new-dropdown-popper"
+              placement="bottom-end"
+              :show-timeout="100"
+              :hide-timeout="200"
+              :hide-on-click="false"
+            >
+              <button class="logo-btn">
+                <img src="/images/layout/logo.svg" alt="logo" class="logo-icon" />
+              </button>
+              <template #dropdown>
+                <el-dropdown-menu class="new-dropdown-menu">
+                  <div class="drop-menu-top"></div>
+                  <div class="drop-menu-center">
+                    <el-dropdown-item
+                      command="pv"
+                      :class="{ 'is-active': false }"
+                    >
+                      <div class="el-dropdown-item-inner">
+                        <span class="menu-name">鹤问湖一期工厂</span>
+                      </div>
+                    </el-dropdown-item>
+                    <el-dropdown-item
+                      command="es"
+                      :class="{ 'is-active': false }"
+                    >
+                      <div class="el-dropdown-item-inner">
+                        <span class="menu-name">鹤问湖二期工厂</span>
+                      </div>
+                    </el-dropdown-item>
+                    <el-dropdown-item
+                      command="turbine"
+                      :class="{ 'is-active': true }"
+                    >
+                      <div class="el-dropdown-item-inner">
+                        <span class="menu-name">多能互补场景演示</span>
+                      </div>
+                    </el-dropdown-item>
+                  </div>
+                  <div class="drop-menu-bottom"></div>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </div>
-          
-          <!-- 移动端Logo -->
+
+          <!-- 移动端Logo系统切换下拉菜单 -->
           <div v-if="isMobile" class="mobile-logo-dropdown-wrapper">
-            <button class="mobile-logo-btn">
-              <img src="/images/layout/logo.svg" alt="logo" class="logo-icon" />
-            </button>
+            <el-dropdown
+              @command="handleSystemSwitch"
+              trigger="click"
+              class="mobile-logo-system-dropdown"
+              popper-class="new-dropdown-popper"
+              :show-timeout="50"
+              :hide-timeout="200"
+              :hide-on-click="true"
+              placement="bottom-end"
+            >
+              <button class="mobile-logo-btn">
+                <img src="/images/layout/logo.svg" alt="logo" class="logo-icon" />
+              </button>
+              <template #dropdown>
+                <el-dropdown-menu class="new-dropdown-menu">
+                  <div class="drop-menu-top"></div>
+                  <div class="drop-menu-center">
+                    <el-dropdown-item
+                      command="pv"
+                      :class="{ 'is-active': false }"
+                    >
+                      <div class="el-dropdown-item-inner">
+                        <span class="menu-name">鹤问湖一期工厂</span>
+                      </div>
+                    </el-dropdown-item>
+                    <el-dropdown-item
+                      command="es"
+                      :class="{ 'is-active': false }"
+                    >
+                      <div class="el-dropdown-item-inner">
+                        <span class="menu-name">鹤问湖二期工厂</span>
+                      </div>
+                    </el-dropdown-item>
+                    <el-dropdown-item
+                      command="turbine"
+                      :class="{ 'is-active': true }"
+                    >
+                      <div class="el-dropdown-item-inner">
+                        <span class="menu-name">多能互补场景演示</span>
+                      </div>
+                    </el-dropdown-item>
+                  </div>
+                  <div class="drop-menu-bottom"></div>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </div>
-          
+
           <div class="system-title" :class="{ 'mobile-title': isMobile }" style="display: flex; align-items: center; gap: 12px;">
             <img src="/images/layout/hewenhu_logo.png" alt="logo" style="height: 1.5em; width: auto; object-fit: contain; display: block;" />
             {{ getSystemTitle() }}
@@ -155,6 +241,18 @@
       </div>
     </div>
 
+    <!-- 面包屑 + TagsView -->
+    <div class="child-menu">
+      <div class="submenu-content">
+        <div class="menu-crumbs">
+          <span class="sub-menu-flag"></span>
+          <span class="sub-menu-name" :title="breadcrumbText">{{ breadcrumbText }}</span>
+        </div>
+
+        <TagsView class="header-tags-view" />
+      </div>
+    </div>
+
     <!-- 消息中心弹窗 -->
     <MessageCenter v-model="messageCenterVisible" />
     
@@ -170,6 +268,7 @@ import { useTenantStore } from '@/stores/tenant'
 import { ElMessageBox, ElMessage } from 'element-plus'
 import { Message, HomeFilled, Setting, Bell, ArrowDown, Menu as MenuIcon, Close, SwitchButton } from '@element-plus/icons-vue'
 import MessageCenter from '@/components/common/MessageCenter.vue'
+import TagsView from '@/components/layout/TagsView.vue'
 import { getMessageStatistics } from '@/api/common/messageCenterApi'
 import { turbineMenuList } from '@/components/layout/menu'
 
@@ -217,6 +316,15 @@ let refreshMessageCountTimer: ReturnType<typeof setInterval> | null = null
 const isMobile = ref(false)
 const mobileMenuVisible = ref(false)
 
+// 动态面包屑文本
+const breadcrumbText = computed(() => {
+  const breadcrumb = route.meta.breadcrumb as string[] | undefined
+  if (breadcrumb && breadcrumb.length >= 2) {
+    return breadcrumb.slice(0, 2).join('/')
+  }
+  return '综合信息'
+})
+
 // 响应式检测
 const checkIsMobile = () => {
   isMobile.value = window.innerWidth <= 768
@@ -230,11 +338,11 @@ const updateMenuState = () => {
   const currentPath = route.path
 
   // 特殊处理综合信息
-  if (currentPath === '/turbine-monitor') {
+  if (currentPath === '/turbine/monitor/process-overview' || currentPath === '/turbine-monitor') {
     activeMenu.value = 'turbine-dashboard'
     return
   }
-  
+
   // 更新一级菜单激活状态
   for (const topMenu of menuList.value) {
     if (topMenu.path && currentPath.startsWith(topMenu.path)) {
@@ -279,7 +387,7 @@ const isActivePath = (path?: string) => {
 
 // 回到首页
 const goHome = () => {
-  router.push('/turbine-monitor')
+  router.push('/turbine/monitor/process-overview')
 }
 
 // 消息中心点击
@@ -343,13 +451,28 @@ const logout = async () => {
 }
 
 /**
+ * 处理系统切换
+ */
+const handleSystemSwitch = (systemType: 'pv' | 'es' | 'turbine') => {
+  if (systemType === 'turbine') {
+    // 已经在风力发电机监控平台，不需要跳转
+    return
+  }
+
+  // 切换到其他系统
+  systemStore.setCurrentSystem(systemType)
+  const homePath = systemType === 'pv' ? '/pv/dashboard' : '/es/dashboard'
+  router.push(homePath)
+}
+
+/**
  * 获取系统标题
  */
 const getSystemTitle = () => {
   if (isMobile.value) {
     return '风力发电机监控'
   } else {
-    return '大型风力发电机监控平台'
+    return '多能互补场景演示'
   }
 }
 

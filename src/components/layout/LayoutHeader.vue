@@ -641,7 +641,7 @@ const getSystemTitle = () => {
  */
 const handleSystemSwitch = (systemType: 'pv' | 'es' | 'turbine') => {
   if (systemType === 'turbine') {
-    router.push('/turbine-monitor')
+    router.push('/turbine/monitor/process-overview')
     return
   }
 

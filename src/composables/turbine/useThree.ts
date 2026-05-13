@@ -152,10 +152,9 @@ export function useThree() {
   }
   //渲染循环
   const onAnimate = () => {
-    const delta = new THREE.Clock().getDelta()
+    const delta = clock.getDelta()
     renderer.value!.render(scene.value!, camera.value!)
-    const mixerUpdateDelta = clock.getDelta()
-    mixers.forEach((mixer: any) => mixer.update(mixerUpdateDelta))
+    mixers.forEach((mixer: any) => mixer.update(delta))
     composers.forEach((composer) => composer.render(delta))
     renderMixins.forEach((mixin) => isFunction(mixin) && mixin())
     cssRenderer.value!.render(scene.value!, camera.value!)

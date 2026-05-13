@@ -5,9 +5,8 @@
     </template>
 
     <template #left-panels>
-      <WidgetPanel04 />
-      <WidgetPanel02 />
-      <WidgetPanel03 />
+      <WidgetTrendChart />
+      <TurbineIOPanel />
     </template>
 
     <template #center>
@@ -17,7 +16,7 @@
     <template #right-panels>
       <WidgetPanel07 :name="currentEquipment" />
       <WidgetPanel06 />
-      <WidgetPanel01 />
+      <WidgetPanel04 />
     </template>
 
     <template #footer>
@@ -35,12 +34,11 @@ import TurbineLayout from './components/TurbineLayout.vue'
 import TurbineHeader from './components/TurbineHeader.vue'
 import TurbineFooter from './components/TurbineFooter.vue'
 import TurbineLoading from './components/TurbineLoading.vue'
-import WidgetPanel01 from './components/WidgetPanel01.vue'
-import WidgetPanel02 from './components/WidgetPanel02.vue'
-import WidgetPanel03 from './components/WidgetPanel03.vue'
+import TurbineIOPanel from './components/TurbineIOPanel.vue'
 import WidgetPanel04 from './components/WidgetPanel04.vue'
 import WidgetPanel06 from './components/WidgetPanel06.vue'
 import WidgetPanel07 from './components/WidgetPanel07.vue'
+import WidgetTrendChart from './components/WidgetTrendChart.vue'
 
 const containerRef = ref<HTMLDivElement>()
 const loading = ref(true)
@@ -53,6 +51,8 @@ const {
   eqComposeAnimation,
   startWarning,
   stopWarning,
+  showExternalShell,
+  showInternalStructure,
 } = useTurbine(containerRef, (progress) => {
   loadingProgress.value = progress
   if (progress >= 100) {
@@ -69,6 +69,8 @@ provide('events', {
   eqComposeAnimation,
   startWarning,
   stopWarning,
+  showExternalShell,
+  showInternalStructure,
 })
 
 onMounted(() => {

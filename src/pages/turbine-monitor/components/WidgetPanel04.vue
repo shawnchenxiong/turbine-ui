@@ -96,9 +96,9 @@ $emphasize-color: #74f7fd;
   display: grid;
   grid-template-rows: repeat(3, 1fr);
   grid-template-columns: repeat(3, 1fr);
-  grid-gap: 10px;
+  grid-gap: 8px;
   height: 100%;
-  padding-top: 10px;
+  padding-top: 8px;
 
   $icon-size: 34px;
   .item {
@@ -108,10 +108,12 @@ $emphasize-color: #74f7fd;
     grid-template-rows: repeat(2, 1fr);
     grid-template-columns: $icon-size auto;
     grid-column-gap: 10px;
+    grid-row-gap: 4px;
     align-items: center;
     width: 100%;
     height: 100%;
-    padding: 0 12px;
+    min-height: 60px;
+    padding: 8px 12px;
     overflow: hidden;
     background-color: rgba(93, 101, 122, 20%);
     &.error {
@@ -140,23 +142,27 @@ $emphasize-color: #74f7fd;
       border-radius: 50%;
     }
     .label {
-      margin-top: 10px;
-      font-size: 13px;
+      align-self: end;
+      padding-bottom: 2px;
+      font-size: 12px;
       color: #999;
       text-align: right;
+      line-height: 1.2;
     }
     .key {
-      margin-bottom: 6px;
-      font-size: 14px;
+      align-self: start;
+      padding-top: 2px;
+      font-size: 13px;
       color: #fff;
       text-align: right;
+      line-height: 1.2;
       .value {
-        margin-right: 6px;
-        font-size: 18px;
+        margin-right: 4px;
+        font-size: 16px;
         font-weight: bold;
       }
       .unit {
-        font-size: 13px;
+        font-size: 12px;
       }
     }
     .alert {

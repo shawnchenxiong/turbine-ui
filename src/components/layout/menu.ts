@@ -147,12 +147,17 @@ export const turbineMenuList = [
   {
     id: 'turbine-dashboard',
     name: '综合信息',
-    path: '/turbine-monitor'
+    path: '/turbine/monitor/process-overview'
   },
   {
     id: 'turbine-monitor',
     name: '工艺流程',
-    children: [], // 可根据实际需要添加工艺流程子菜单
+    path: '/turbine/monitor/process-overview',
+    children: [
+      { id: 'turbine-wind-turbine', name: '风力发电机', path: '/turbine-monitor' },
+      { id: 'turbine-solar-farm', name: '光伏电站', path: '/turbine/monitor/solar-farm' },
+      { id: 'turbine-water-dam', name: '水坝', path: '/turbine/monitor/water-dam' },
+    ],
   },
   {
     id: 'turbine-analysis',
