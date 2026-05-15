@@ -24,7 +24,8 @@
                 <el-dropdown-menu class="new-dropdown-menu">
                   <div class="drop-menu-top"></div>
                   <div class="drop-menu-center">
-                    <el-dropdown-item 
+                    <el-dropdown-item
+                      v-if="false"
                       command="pv" 
                       :class="{ 'is-active': systemStore.isPVSystem }"
                     >
@@ -74,7 +75,8 @@
                 <el-dropdown-menu class="new-dropdown-menu">
                   <div class="drop-menu-top"></div>
                   <div class="drop-menu-center">
-                    <el-dropdown-item 
+                    <el-dropdown-item
+                      v-if="false"
                       command="pv" 
                       :class="{ 'is-active': systemStore.isPVSystem }"
                     >
