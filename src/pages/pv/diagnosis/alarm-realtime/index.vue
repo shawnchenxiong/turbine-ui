@@ -232,7 +232,7 @@ async function loadAlarmList() {
     if (filter.value.content) params.content = filter.value.content
     if (filter.value.level) params.level = filter.value.level
 
-    const raw: any = await request.get('/deviceLog/list', { params })
+    const raw: any = await request.get('/api/operation-logs/alarmList', { params })
     let list: DeviceLogItem[] = [];
     let tot = 0;
     

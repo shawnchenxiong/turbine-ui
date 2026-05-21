@@ -219,7 +219,7 @@ async function loadHistoryAlarms() {
     if (filter.value.level) params.level = filter.value.level
     if (filter.value.isConfirm !== '') params.isConfirm = filter.value.isConfirm
 
-    const raw: any = await request.get('/deviceLog/list', { params })
+    const raw: any = await request.get('/api/operation-logs/alarmList', { params })
     let list: DeviceLogItem[] = [];
     let tot = 0;
     

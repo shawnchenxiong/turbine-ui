@@ -376,7 +376,7 @@ export async function getAlarmCountStats(item: number): Promise<{
 /**
  * 获取设备告警TOP10（横条图数据）
  * @param item 时间范围（1=24h, 3=3天, 7=7天, 15=15天, 30=30天）
- * 调用 /deviceLog/list 拉取告警日志，按 source 分组统计后取TOP10
+  * 调用 /api/operation-logs/alarmList 拉取告警日志，按 source 分组统计后取TOP10
  */
 export async function getDeviceAlarmTop10(item: number): Promise<Array<{
   deviceName: string
@@ -391,7 +391,7 @@ export async function getDeviceAlarmTop10(item: number): Promise<Array<{
   interface LogItem { source?: string; sn?: string; [key: string]: any }
 
   // 类型不用精确，直接 any 拦截各种格式的响应
-  const raw: any = await request.get('/deviceLog/list', {
+  const raw: any = await request.get('/api/operation-logs/alarmList', {
     params: { page: 1, pageSize: 500, type: '0', startTime: fmt(startDate), endTime: fmt(now) }
   })
 

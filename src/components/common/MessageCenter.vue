@@ -171,6 +171,7 @@
           :total="pagination.total"
           :page-sizes="[10, 20, 50, 100]"
           layout="total, sizes, prev, pager, next, jumper"
+          popper-class="message-center-pagination-popper"
           @size-change="handleSizeChange"
           @current-change="handleCurrentChange"
         />
@@ -515,6 +516,12 @@ onBeforeUnmount(() => {
   border-top: 1px solid var(--el-border-color-light);
   display: flex;
   justify-content: center;
+  position: relative;
+  z-index: 2;
+}
+
+:global(.message-center-pagination-popper) {
+  z-index: 4001 !important;
 }
 
 /* 移动端适配 */

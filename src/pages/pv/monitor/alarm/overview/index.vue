@@ -474,7 +474,7 @@ let rankChart: echarts.ECharts | null = null
 
 /**
  * 获取并渲染设备告警TOP10横条图
- * 数据接口：/deviceLog/list（真实后端，按 source 分组统计）
+ * 数据接口：/api/operation-logs/alarmList（真实后端，按 source 分组统计）
  */
 async function fetchTop10Data() {
   top10Loading.value = true

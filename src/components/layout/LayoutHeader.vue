@@ -129,14 +129,16 @@
                 v-for="menu in menuList" 
                 :key="menu.id"
                 class="new-menu cp"
+                @mouseenter="handleTopMenuEnter(menu.id)"
               >
                 <el-dropdown 
+                  :ref="el => setMenuDropdownRef(menu.id, el)"
                   trigger="hover"
                   @command="handleCommand"
                   class="menu-el-dropdown"
                   popper-class="new-dropdown-popper"
-                  :show-timeout="50"
-                  :hide-timeout="300"
+                  :show-timeout="0"
+                  :hide-timeout="80"
                   :hide-on-click="false"
                 >
                   <div 
@@ -460,6 +462,7 @@ const visibleThirdMenu = ref<string | null>(null) // 当前显示的三级菜单
 const thirdMenuPosition = ref({}) // 三级菜单位置
 let thirdMenuTimer: ReturnType<typeof setTimeout> | null = null
 const wrapperRefs = new Map<string, HTMLElement>()
+const menuDropdownRefs = new Map<string, any>()
 
 // 消息中心相关
 const messageCenterVisible = ref(false)
@@ -484,6 +487,16 @@ const checkIsMobile = () => {
 const setWrapperRef = (id: string, el: any) => {
   if (el) {
     wrapperRefs.set(id, el)
+  } else {
+    wrapperRefs.delete(id)
+  }
+}
+
+const setMenuDropdownRef = (id: string, el: any) => {
+  if (el) {
+    menuDropdownRefs.set(id, el)
+  } else {
+    menuDropdownRefs.delete(id)
   }
 }
 
@@ -743,12 +756,28 @@ const handleMenuClick = (menu: any) => {
   activeMenu.value = menu.id
   // 如果有直接路径且没有子菜单，直接跳转
   if (menu.path && !menu.children) {
+    closeOtherTopMenus(menu.id)
     router.push(menu.path)
   }
   // 如果有子菜单，不做路由跳转，仅高亮并由组件自身的 hover 触发下拉展示
 }
 
 // 第三级菜单点击
+const closeOtherTopMenus = (currentMenuId?: string) => {
+  menuDropdownRefs.forEach((dropdown, menuId) => {
+    if (menuId !== currentMenuId) {
+      dropdown?.handleClose?.()
+    }
+  })
+  if (!currentMenuId || visibleThirdMenu.value) {
+    visibleThirdMenu.value = null
+  }
+}
+
+const handleTopMenuEnter = (menuId: string) => {
+  closeOtherTopMenus(menuId)
+}
+
 const handleThirdMenuClick = (menuId: string) => {
   const targetItem = thirdMenuItems.value.find((item: any) => item.id === menuId)
   if (targetItem && targetItem.path) {
@@ -769,6 +798,7 @@ const handleSecondMenuWithChildrenClick = (menu: any) => {
 // 下拉菜单命令处理
 const handleCommand = (command: string | undefined) => {
   if (!command) return
+  closeOtherTopMenus()
   if (command === 'logout') {
     logout()
   } else {

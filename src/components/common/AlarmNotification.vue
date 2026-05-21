@@ -334,7 +334,7 @@ const loadMore = async () => {
  */
 const loadAlarmData = async () => {
   try {
-    const raw: any = await request.get('/deviceLog/list', {
+    const raw: any = await request.get('/api/operation-logs/alarmList', {
       params: {
         page: currentPage.value,
         pageSize: pageSize.value,
@@ -342,7 +342,7 @@ const loadAlarmData = async () => {
       }
     })
 
-    const unconfirmRaw: any = await request.get('/deviceLog/list', {
+    const unconfirmRaw: any = await request.get('/api/operation-logs/alarmList', {
       params: {
         page: 1,
         pageSize: 1,
