@@ -6,7 +6,7 @@ import { esRouter } from './es-router'
 const routes: RouteRecordRaw[] = [
   {
     path: '/',
-    redirect: '/pv/dashboard',
+    redirect: '/es/dashboard',
   },
   {
     path: '/login',
@@ -107,6 +107,16 @@ const router = createRouter({
 
 // 路由守卫
 router.beforeEach((to, _from, next) => {
+  if (to.path.startsWith('/pv')) {
+    next({
+      path: to.path.replace(/^\/pv/, '/es'),
+      query: to.query,
+      hash: to.hash,
+      replace: true,
+    })
+    return
+  }
+
   // 设置页面标题（区分一期/二期）
   const phaseLabel = to.path.startsWith('/es') ? '（二期）' : to.path.startsWith('/pv') ? '（一期）' : ''
   document.title = `${to.meta.title || '鹤问湖水质净化厂'}${phaseLabel} - 鹤问湖水质净化厂`
@@ -123,7 +133,7 @@ router.beforeEach((to, _from, next) => {
     // 白名单页面，直接通过
     if (to.path === '/login' && isLoggedIn) {
       // 已登录用户访问登录页，跳转到首页
-      const redirect = (_from.query?.redirect as string) || '/pv/dashboard'
+      const redirect = (_from.query?.redirect as string) || '/es/dashboard'
       next(redirect)
     } else {
       next()

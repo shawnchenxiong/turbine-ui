@@ -41,6 +41,10 @@ export async function getMessageList(params: MessageQueryParams): Promise<Messag
   }
   
   // 调用真实API
+  if (params.keyword && params.keyword.trim()) {
+    requestParams.keyword = params.keyword.trim()
+  }
+
   const response = await request.get<any>('/api/operation-logs/messageCenter', {
     params: requestParams
   })

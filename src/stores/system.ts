@@ -117,7 +117,11 @@ export const useSystemStore = defineStore('system', () => {
    */
   const restoreFromStorage = () => {
     const stored = localStorage.getItem('voltwise-current-system')
-    if (stored && (stored === 'pv' || stored === 'es')) {
+    if (stored === 'pv') {
+      currentSystemType.value = 'es'
+      localStorage.setItem('voltwise-current-system', 'es')
+      isInitialized.value = true
+    } else if (stored === 'es') {
       currentSystemType.value = stored as SystemType
       isInitialized.value = true
     }

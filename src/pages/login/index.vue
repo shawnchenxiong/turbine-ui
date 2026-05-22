@@ -304,7 +304,7 @@ const handleTenantSelectSuccess = async (tenantId: number, tenantName: string) =
     duration: 3000
   })
   
-  const redirectPath = (route.query.redirect as string) || '/pv/dashboard'
+  const redirectPath = (route.query.redirect as string) || '/es/dashboard'
   setTimeout(() => {
     router.push(redirectPath)
   }, 300)
