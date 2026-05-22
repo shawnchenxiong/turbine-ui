@@ -412,6 +412,31 @@ App.prototype.initPointsData = function () {
         this.doDeviceDatas(pointsValAll);
         this.runHttpInterfaces();
     }
+
+    // Google 编程规范：本地最近数据缓存极速恢复逻辑
+    // 优先加载 30 分钟内缓存在本地的实时变量状态，实现 0 延迟首屏渲染，稍后将由最新的 API 历史值和实时推送流覆盖
+    try {
+        var deviceId = this.GLOBAL_CONFIG.deviceId;
+        if (deviceId) {
+            var cachedDataStr = localStorage.getItem('rc_last_device_data_' + deviceId);
+            var cachedTimeStr = localStorage.getItem('rc_last_device_data_time_' + deviceId);
+            if (cachedDataStr && cachedTimeStr) {
+                var cachedData = JSON.parse(cachedDataStr);
+                var cachedTime = parseInt(cachedTimeStr);
+                var ageMinutes = (Date.now() - cachedTime) / (60 * 1000);
+                
+                // 30分钟内的缓存可以认为在同一个运行/编辑调试周期内有效，直接进行首屏闪电渲染
+                if (ageMinutes < 30) {
+                    console.log(`[initLatest] 检测到有效的本地缓存数据 (age: ${ageMinutes.toFixed(1)}m)，开始极速渲染`, cachedData);
+                    this.doDeviceDatas(cachedData);
+                } else {
+                    console.log(`[initLatest] 本地缓存数据已超过30分钟 (age: ${ageMinutes.toFixed(1)}m)，跳过`);
+                }
+            }
+        }
+    } catch (e) {
+        console.warn('[initLatest] 读取本地缓存初始化失败:', e);
+    }
 };
 
 // 从历史数据API获取每个点位的最新值，用于初始化文本框等组件
@@ -440,10 +465,10 @@ App.prototype.loadLatestValuesFromHistory = function () {
     var snList = Object.keys(snSet);
     if (snList.length === 0) return Promise.resolve();
 
-    // 取最近1分钟的数据
+    // Google 编程规范：取最近 5 分钟的数据（平衡查询命中率与接口包体负载）
     var now = Date.now();
     var params = {
-        startTime: now - 60000,
+        startTime: now - 300000,
         endTime: now,
         sn: snList
     };
@@ -999,7 +1024,10 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
 
     // --- 脉冲控制组件 (Pulse Control) Logic ---
     const shapeName = mxUtils.getValue(cellStyle, 'shape');
-    if (shapeName === 'mxgraph.rc.mxRc_pulseControl' && type === 'click') {
+    // 如果组件配置了事件绑定（如打开控制面板 clickType=4），优先走事件系统，
+    // 跳过脉冲/按钮的自有处理器，避免因无 virvarId 而误报"请先配置目标点位"
+    var hasSingleClickEvent = !!mxUtils.getValue(cellStyle, 'singleClickEvent', '');
+    if (shapeName === 'mxgraph.rc.mxRc_pulseControl' && type === 'click' && !hasSingleClickEvent) {
         console.log('[脉冲控制-调试] 进入脉冲点击处理, graph来源:', contextGraph ? '弹窗graph' : '主graph', 'cellId:', oneCell.id);
         console.log('[脉冲控制-调试] regexField值:', mxUtils.getValue(cellStyle, 'regexField', '(无)'));
         console.log('[脉冲控制-调试] pulseControlValues值:', mxUtils.getValue(cellStyle, 'pulseControlValues', '(无)'));
@@ -1009,7 +1037,7 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
     }
 
     // --- 按钮控制组件 (Button Control) Logic ---
-    if (shapeName === 'mxgraph.rc.mxRc_buttonControl' && type === 'click') {
+    if (shapeName === 'mxgraph.rc.mxRc_buttonControl' && type === 'click' && !hasSingleClickEvent) {
         this.handleButtonControlClick(oneCell, cellStyle);
         return;
     }
@@ -2363,6 +2391,19 @@ App.prototype.doDeviceDatas = function (message) {
     }
 
     this.changeVirvarValueMap(message);
+
+    // Google 编程规范：保存合并后的最新状态及当前时间戳到本地缓存，降低下一次启动时的延时
+    // 缓存在 localStorage 中，仅用于下一次重新运行时极速载入
+    try {
+        var deviceId = this.GLOBAL_CONFIG.deviceId;
+        if (deviceId) {
+            localStorage.setItem('rc_last_device_data_' + deviceId, JSON.stringify(this.lastPointData));
+            localStorage.setItem('rc_last_device_data_time_' + deviceId, Date.now().toString());
+        }
+    } catch (e) {
+        console.error('[initLatest] 保存本地最新数据缓存失败:', e);
+    }
+
     const graph = this.editor.graph;
     // console.log("graph",graph);
     const allCells = graph.model.cells;
@@ -2420,6 +2461,24 @@ App.prototype.doDeviceDatas = function (message) {
                                 }
                             } catch (tdErr) { /* ignore */ }
                         }
+                        // 解析 threeDataValues / threeAnimValues 动画条件绑定（每行独立 virvarId）
+                        var animKeys = ['threeDataValues', 'threeAnimValues'];
+                        for (var aki = 0; aki < animKeys.length; aki++) {
+                            var animStr = mxUtils.getValue(cellState3d.shape.style, animKeys[aki], null);
+                            if (animStr) {
+                                try {
+                                    var aConf = JSON.parse(decodeURIComponent(animStr));
+                                    if (aConf && Array.isArray(aConf.cons) && typeof cellState3d.shape.applyAnimControl === 'function') {
+                                        for (var aci = 0; aci < aConf.cons.length; aci++) {
+                                            var acon = aConf.cons[aci];
+                                            if (acon.virvarId && this.virvarValueMap[acon.virvarId] !== undefined) {
+                                                cellState3d.shape.applyAnimControl(this.virvarValueMap[acon.virvarId], { cons: [acon] });
+                                            }
+                                        }
+                                    }
+                                } catch (animErr) { /* ignore */ }
+                            }
+                        }
                     }
                 } catch (threeDErr) {
                     // 3D 模型更新失败不影响其他组件
@@ -2442,7 +2501,7 @@ App.prototype.mappingCellDprop = function (graph, oneCell) {
     // console.log('mappingCellDprop---cellStyle', cellStyle, oneCell);
     let rcCommonDprops = [
         'commonVisible', 'commonRotateAnim', 'commonTwinkleAnim',
-        'commonStrokeColor', 'commonFontColor', 'commonTextValues', 'commonScript'
+        'commonStrokeColor', 'commonFontColor', 'commonValueFontColor', 'commonTextValues', 'commonScript'
     ];
     if (mxUtils.isNotNullOrUndefined(oneCell.edge) && oneCell.edge === 1) {
         rcCommonDprops.push('flowStateValues');
@@ -2556,6 +2615,9 @@ App.prototype.mappingCellDprop = function (graph, oneCell) {
                         } else {
                             // 原有单变量逻辑
                             let mappedVal = mxUtils.getConditionValue(rcDpropValue.cons, outputValue);
+                            if (rcDpropValue.dpropKey === 'commonFontColor') {
+                                console.log('[mappingCellDprop] commonFontColor cellId:', oneCell.id, 'virvarId:', rcDpropValue.virvarId, 'outputValue:', outputValue, 'mappedVal:', mappedVal, 'cons:', JSON.stringify(rcDpropValue.cons));
+                            }
                             if (mappedVal !== null) {
                                 this.setDpropValueKeyData(graph, oneCell, cellStyle, rcDpropValue, mappedVal);
                             } else if (outputValue !== undefined && rcDpropValue.dpropKey === 'openCloseValues') {
@@ -2866,20 +2928,44 @@ App.prototype.setDpropValueKeyData = function (graph, oneCell, cellStyle, rcDpro
                 let targetColor = null;
 
                 const valStr = (outputValue != null) ? String(outputValue).trim() : '';
+                const valLower = valStr.toLowerCase();
                 const numVal = parseFloat(valStr);
 
-                if (valStr === '0' || valStr === 'false' || numVal === 0) {
-                    targetText = 'STOP';
-                    targetColor = '#ff4d4f';
-                } else if (valStr === '2') {
-                    targetText = 'SUSPEND';
-                    targetColor = '#ffffff';
-                } else if (!isNaN(numVal) && numVal !== 0) {
-                    targetText = 'RUN';
-                    targetColor = '#00ff00';
-                } else if (valStr === '1' || valStr === 'true') {
-                    targetText = 'RUN';
-                    targetColor = '#00ff00';
+                // Check custom conditions first
+                const customStopStr = mxUtils.getValue(cellStyle, 'statusStopValues', '');
+                const customRunStr = mxUtils.getValue(cellStyle, 'statusRunValues', '');
+
+                if (customStopStr || customRunStr) {
+                    const stopVals = customStopStr ? customStopStr.split(',').map(function(s) { return s.trim().toLowerCase(); }) : [];
+                    const runVals = customRunStr ? customRunStr.split(',').map(function(s) { return s.trim().toLowerCase(); }) : [];
+
+                    if (stopVals.indexOf(valLower) > -1 || stopVals.indexOf(valStr) > -1) {
+                        targetText = 'STOP';
+                        targetColor = '#ff4d4f';
+                    } else if (runVals.indexOf(valLower) > -1 || runVals.indexOf(valStr) > -1) {
+                        targetText = 'RUN';
+                        targetColor = '#00ff00';
+                    } else if (valStr === '2') {
+                        targetText = 'SUSPEND';
+                        targetColor = '#ffffff';
+                    }
+                } else {
+                    // Default: robust type handling
+                    // STOP: 0, "0", "0.0", false, FALSE, "" (empty), null
+                    if (valStr === '' || valLower === 'false' || (valStr === '0') || (!isNaN(numVal) && numVal === 0)) {
+                        targetText = 'STOP';
+                        targetColor = '#ff4d4f';
+                    }
+                    // RUN: 1, true, TRUE, any non-zero number
+                    else if (valLower === 'true' || valStr === '1' || (!isNaN(numVal) && numVal !== 0)) {
+                        targetText = 'RUN';
+                        targetColor = '#00ff00';
+                    }
+                    // SUSPEND: 2
+                    else if (valStr === '2') {
+                        targetText = 'SUSPEND';
+                        targetColor = '#ffffff';
+                    }
                 }
 
                 if (targetText !== null) {
@@ -3031,6 +3117,19 @@ App.prototype.setDpropValueKeyData = function (graph, oneCell, cellStyle, rcDpro
             try {
                 let cells = [oneCell];
                 graph.setCellStyles(key, outputValue, cells);
+                // fontColor 动态变更时，同步更新 dataDisplay 组件的标题和单位颜色
+                if (key === 'fontColor') {
+                    var erchenchiType = mxUtils.getValue(cellStyle, 'erchenchiType', null);
+                    if (erchenchiType === 'dataDisplay' || erchenchiType === 'dataDetailDisplay') {
+                        graph.setCellStyles('dataTitleFontColor', outputValue, cells);
+                        graph.setCellStyles('dataUnitFontColor', outputValue, cells);
+                    } else {
+                        graph.updateLabelElements(cells, function (elt) {
+                            elt.removeAttribute('color');
+                            elt.style.color = null;
+                        });
+                    }
+                }
                 this.fireEvent(new mxEventObject('styleChanged', 'keys', [key], 'values', [outputValue], 'cells', cells));
             } finally {
                 graph.getModel().endUpdate();
@@ -3153,6 +3252,10 @@ App.prototype.previewLoad = function () {
             graph.setViewState(this.currentPage.viewState);
             this.editor.fireEvent(new mxEventObject('setViewState', 'change', this));
             graph.gridEnabled = graph.gridEnabled && !this.editor.isChromelessView();
+
+            this.editor.updateGraphComponents();
+            graph.view.validate();
+            graph.sizeDidChange();
             this.editor.fireEvent(new mxEventObject('pageSelected', 'change', this));
         } else {
             this.createFirstPage();
@@ -3318,7 +3421,7 @@ EditorUi.prototype.getHasUsedPointJson = function () {
                 let cellStyle = graph.getCellStyle(oneCell);
                 let rcCommonDprops = [
                     'commonVisible', 'commonRotateAnim', 'commonTwinkleAnim',
-                    'commonStrokeColor', 'commonFontColor', 'commonTextValues', 'commonScript'
+                    'commonStrokeColor', 'commonFontColor', 'commonValueFontColor', 'commonTextValues', 'commonScript'
                 ];
                 if (mxUtils.isNotNullOrUndefined(oneCell.edge) && oneCell.edge === 1) {
                     rcCommonDprops.push('flowStateValues');
@@ -3928,6 +4031,136 @@ App.prototype.handleButtonControlClick = function (cell, cellStyle) {
 };
 
 /**
+ * 获取所有可用的虚拟变量列表（合并系统变量 + 已保存变量）
+ * 新逻辑：直接从 rcVariableList（后端全量点位）生成系统变量，
+ * 与 virvarJson（已保存变量）合并去重后返回完整列表。
+ * 组件绑定面板直接使用此方法获取数据源，无需先在"配置虚拟变量"中预选。
+ *
+ * @returns {Array} 合并后的虚拟变量列表
+ */
+EditorUi.prototype.getAllAvailableVirvarList = function () {
+    // 1. 从 rcVariableList 生成系统虚拟变量（与 PointSetDialog 的 genDefaultVirvarList 逻辑一致）
+    const pointList = this.GLOBAL_CONFIG.templete && this.GLOBAL_CONFIG.templete.rcVariableList
+        ? this.GLOBAL_CONFIG.templete.rcVariableList : [];
+    const sysVirvarList = pointList.map((item, i) => {
+        return {
+            id: i + '',
+            name: `${item.name}`,
+            templeteId: item.templeteId,
+            valueType: item.valueType,
+            defaultValue: item.defaultValue,
+            pointId: item.id,
+            sxDeviceId: item.deviceId,
+            points: [item.dwkey],
+            sys: true,
+            customFunc: `const params = arguments[0];\nconst defaultValue = arguments[1];\nif(!params || params.length <= 0) return defaultValue;\nreturn params[0];`,
+        };
+    });
+
+    // 2. 获取已保存的 virvarJson 变量
+    const json = this.GLOBAL_CONFIG.device && this.GLOBAL_CONFIG.device.virvarJson
+        ? this.GLOBAL_CONFIG.device.virvarJson : null;
+    const savedList = json && json.length > 0 ? JSON.parse(json) : [];
+
+    // 3. 合并：以系统变量为基础，追加非系统的自定义变量
+    //    使用 ID 去重，已保存的变量优先（保留用户修改的配置）
+    const idMap = {};
+    // 先加入已保存的变量
+    savedList.forEach(item => {
+        if (item && item.id != null) {
+            idMap[item.id + ''] = item;
+        }
+    });
+    // 再补充系统变量（如果 ID 不冲突则添加）
+    sysVirvarList.forEach(item => {
+        if (!idMap[item.id + '']) {
+            idMap[item.id + ''] = item;
+        }
+    });
+
+    // 4. 转为数组并排序：系统变量在前，自定义变量在后
+    const result = Object.values(idMap);
+    result.sort((a, b) => {
+        // 系统变量排在前面
+        if (a.sys && !b.sys) return -1;
+        if (!a.sys && b.sys) return 1;
+        // 同类型按 ID 排序
+        const aId = parseInt(a.id) || 0;
+        const bId = parseInt(b.id) || 0;
+        return aId - bId;
+    });
+
+    return result;
+};
+
+/**
+ * 组件绑定虚拟变量时自动保存到 virvarJson
+ * 当用户在组件绑定面板中选择了一个变量，如果该变量尚未存在于 virvarJson 中，
+ * 则自动追加并保存到后端，同时同步更新 hasUsedPointJson。
+ * 使用防抖机制避免频繁保存。
+ *
+ * @param {Object} virvar - 选中的虚拟变量对象
+ * @param {Function} [callback] - 保存完成后的回调
+ */
+EditorUi.prototype.autoSaveVirvarIfNeeded = function (virvar, callback) {
+    if (!virvar || virvar.id == null) {
+        if (callback) callback();
+        return;
+    }
+
+    // 获取当前已保存的 virvarJson
+    const json = this.GLOBAL_CONFIG.device && this.GLOBAL_CONFIG.device.virvarJson
+        ? this.GLOBAL_CONFIG.device.virvarJson : null;
+    let savedList = json && json.length > 0 ? JSON.parse(json) : [];
+
+    // 【核心修复】改为 upsert 策略：
+    // 如果已存在相同 ID 的条目，比较其 points 是否已经是最新的。
+    // - 若 points 完全一致，跳过（避免无谓的写入）。
+    // - 若 points 不同（如旧条目保存了错误的 t_xxx_... 合成键），则用新数据替换旧条目，
+    //   确保运行时 changeVirvarValueMap 能以正确的 key 匹配 MQTT 推送数据。
+    const existingIndex = savedList.findIndex(item => item.id + '' === virvar.id + '');
+    if (existingIndex !== -1) {
+        const existingItem = savedList[existingIndex];
+        // 比较 points 键是否与新 virvar 一致
+        const existingPoints = JSON.stringify(existingItem.points || []);
+        const newPoints = JSON.stringify(virvar.points || []);
+        if (existingPoints === newPoints) {
+            // 完全一致，无需保存
+            console.log('[自动保存] 虚拟变量已存在且 points 一致，跳过:', virvar.name, virvar.id);
+            if (callback) callback();
+            return;
+        }
+        // points 不一致（可能是旧条目存了错误的合成键），替换为新数据
+        console.log('[自动保存] 虚拟变量已存在但 points 不一致，更新旧条目:', virvar.name,
+            '旧 points=', existingItem.points, '新 points=', virvar.points);
+        savedList[existingIndex] = virvar;
+    } else {
+        // 不存在，追加新条目
+        savedList.push(virvar);
+    }
+
+    const newJson = JSON.stringify(savedList);
+
+    // 使用防抖：如果上次保存在 2 秒内，则延迟保存
+    if (this._autoSaveVirvarTimer) {
+        clearTimeout(this._autoSaveVirvarTimer);
+    }
+    this._autoSaveVirvarTimer = setTimeout(mxUtils.bind(this, function () {
+        this.saveVirvarJson(newJson, mxUtils.bind(this, function (res) {
+            console.log('[自动保存] 虚拟变量已自动追加/更新保存:', virvar.name);
+            if (callback) callback();
+        }), mxUtils.bind(this, function (e) {
+            console.error('[自动保存] 虚拟变量保存失败:', e);
+            if (callback) callback();
+        }));
+    }), 500);
+
+    // 立即更新内存中的数据（不等后端返回），确保当次运行时即可使用新 points
+    this.GLOBAL_CONFIG.device.virvarJson = newJson;
+    this.GLOBAL_CONFIG.device.hasUsedPointJson = newJson;
+};
+
+/**
  * 根据虚拟变量ID获取完整的点位信息
  *
  * @param {string|number} virvarId - 虚拟变量ID
@@ -3959,7 +4192,14 @@ App.prototype.getPointInfoByVirvarId = function (virvarId) {
 
     // 根据虚拟变量ID查找匹配项
     const virvarIdStr = String(virvarId);
-    const match = virvarArray.find(v => String(v.id) === virvarIdStr);
+    let match = virvarArray.find(v => String(v.id) === virvarIdStr);
+
+    // [重构] 如果在已保存列表中未找到，回退到全量变量列表中查找
+    //        （支持自动保存尚未完成时的运行时查询）
+    if (!match && this.getAllAvailableVirvarList) {
+        const allList = this.getAllAvailableVirvarList();
+        match = allList.find(v => String(v.id) === virvarIdStr);
+    }
 
     if (!match) {
         return null;

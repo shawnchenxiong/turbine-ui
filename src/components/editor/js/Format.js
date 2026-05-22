@@ -70,32 +70,25 @@ Format.prototype.init = function () {
       }
     }
     
-    // 检查是否是选择变化事件，如果是且选择没有真正改变，跳过刷新
+    // 如果正在通过 Tab 键切换，强制跳过刷新
+    if (this.isTabbing) {
+      return;
+    }
+    
+    // 判断当前焦点是否在配置面板内
+    const activeElement = document.activeElement;
+    let isEditingInput = false;
+    if (activeElement && this.container && this.container.contains(activeElement)) {
+      if (activeElement.tagName === 'INPUT' || activeElement.tagName === 'TEXTAREA') {
+        isEditingInput = true;
+      }
+    }
+
     const senderName = sender ? (sender.constructor ? sender.constructor.name : 'unknown') : 'no-sender';
+    
     if (senderName === 'mxGraphSelectionModel') {
       const graph = this.editorUi.editor.graph;
       const currentSelection = graph.getSelectionCells();
-      
-      // 检查是否正在编辑输入框，如果是则跳过刷新以避免输入框闪烁
-      const activeElement = document.activeElement;
-      // 检查 activeElement 本身是否是输入框
-      const isDirectInput = activeElement && (activeElement.tagName === 'INPUT' || activeElement.tagName === 'TEXTAREA');
-      // 检查 activeElement 是否在 Format 面板容器内，以及容器内是否有输入框包含焦点
-      let isEditingInput = isDirectInput;
-      if (!isEditingInput && activeElement && this.container) {
-        // 检查 activeElement 是否在容器内
-        const isInContainer = this.container.contains(activeElement);
-        if (isInContainer) {
-          // 检查容器内是否有输入框包含焦点
-          const inputsInContainer = this.container.querySelectorAll('input, textarea');
-          for (let i = 0; i < inputsInContainer.length; i++) {
-            if (inputsInContainer[i] === document.activeElement || inputsInContainer[i].contains(document.activeElement)) {
-              isEditingInput = true;
-              break;
-            }
-          }
-        }
-      }
       
       // 如果正在编辑输入框，跳过刷新
       if (isEditingInput) {
@@ -123,6 +116,11 @@ Format.prototype.init = function () {
     } else {
       // 非选择变化事件，清除保存的选择状态
       this.lastSelectionCells = null;
+      
+      // 如果焦点在面板内（比如正在按 Tab 切换焦点引发了模型变化），跳过整盘刷新，防止焦点丢失
+      if (isEditingInput) {
+        return;
+      }
     }
     
     this.refresh();
@@ -345,6 +343,17 @@ Format.prototype.immediateRefresh = function () {
   if (this.container.style.width === '0px') {
     return;
   }
+  
+  // 记录刷新前的焦点位置，以便刷新后恢复焦点 (针对自动调整、翻转等按钮刷新面板导致丢焦点的问题)
+  let focusedIndex = -1;
+  const selector = 'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  if (this.container && this.container.contains(document.activeElement)) {
+    const focusables = Array.from(this.container.querySelectorAll(selector)).filter(el => {
+        return el.offsetParent !== null && el.style.display !== 'none' && el.style.visibility !== 'hidden';
+    });
+    focusedIndex = focusables.indexOf(document.activeElement);
+  }
+  
   this.clear();
   const ui = this.editorUi;
   const graph = ui.editor.graph;
@@ -358,6 +367,20 @@ Format.prototype.immediateRefresh = function () {
     this.panels.push(panel = new ElementFormatPanel(this, ui, div));
   }
   this.container.appendChild(panel.container);
+  
+  // 恢复焦点
+  if (focusedIndex !== -1) {
+    setTimeout(() => {
+        if (this.container) {
+            const newFocusables = Array.from(this.container.querySelectorAll(selector)).filter(el => {
+                return el.offsetParent !== null && el.style.display !== 'none' && el.style.visibility !== 'hidden';
+            });
+            if (newFocusables.length > focusedIndex) {
+                newFocusables[focusedIndex].focus();
+            }
+        }
+    }, 50);
+  }
 };
 
 Format.createDiv = function (className) {

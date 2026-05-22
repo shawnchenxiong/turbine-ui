@@ -82,7 +82,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   grid-gap: 8px;
-  height: 670px;
+  height: 100%;
 
   // overflow: hidden;
   &.scroll {

@@ -914,10 +914,12 @@ Sidebar.prototype.createTooltip = function (elt, cells, w, h, title, showLabel, 
         this.graph2.shapeBackgroundColor = style.backgroundColor;
         if (cells != null) {
             var temp = this.graph2.cloneCells(cells);
+            // Always use defaultVertexStyle for sidebar tooltip to prevent
+            // currentVertexStyle from overriding sidebar component styles
             this.editorUi.insertHandler(temp, null, this.graph2.model,
-                (!applyAllStyles) ? this.editorUi.editor.graph.defaultVertexStyle : null,
-                (!applyAllStyles) ? this.editorUi.editor.graph.defaultEdgeStyle : null,
-                applyAllStyles, true);
+                this.editorUi.editor.graph.defaultVertexStyle,
+                this.editorUi.editor.graph.defaultEdgeStyle,
+                true, true);
             this.graph2.addCells(temp);
         }
         mxClient.NO_FO = fo;
@@ -1346,7 +1348,23 @@ Sidebar.prototype.createItem = function (cells, title, showLabel, showTitle, wid
             }
         }));
     }
-    return elt;
+
+    // Wrap with name label below icon (consistent with custom components)
+    var wrapper = document.createElement('div');
+    wrapper.setAttribute('data-sidebar-labeled', '1');
+    wrapper.style.cssText = 'display:inline-block;vertical-align:top;text-align:center;width:calc(calc(100% - 10px) / 4);margin:0 0 2px 2px;';
+    elt.style.width = '100%';
+    elt.style.margin = '0';
+    wrapper.appendChild(elt);
+    if (title) {
+        var nameLabel = document.createElement('div');
+        nameLabel.style.cssText = 'font-size:10px;color:#666;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:2px 2px 0;line-height:1.3;';
+        nameLabel.textContent = title;
+        nameLabel.title = title;
+        wrapper.appendChild(nameLabel);
+    }
+
+    return wrapper;
 };
 
 Sidebar.prototype.updateShapes = function (source, targets) {
@@ -1461,9 +1479,8 @@ Sidebar.prototype.createDropHandler = function (cells, allowSplit, allowCellsIns
                             }
                         }
 
-                        if (allowCellsInserted && (evt == null || !mxEvent.isShiftDown(evt))) {
-                            graph.fireEvent(new mxEventObject('cellsInserted', 'cells', select));
-                        }
+                        // Do not fire cellsInserted for sidebar drops to prevent
+                        // currentVertexStyle from overriding sidebar component styles
                     } catch (e) {
                         this.editorUi.handleError(e);
                     } finally {
@@ -1585,9 +1602,8 @@ Sidebar.prototype.dropAndConnect = function (source, targets, direction, dropCel
                 targets.push(graph.insertEdge(null, null, '', source, targets[dropCellIndex], graph.createCurrentEdgeStyle()));
             }
 
-            if (evt == null || !mxEvent.isShiftDown(evt)) {
-                graph.fireEvent(new mxEventObject('cellsInserted', 'cells', targets));
-            }
+            // Do not fire cellsInserted for sidebar drop-and-connect to prevent
+            // currentVertexStyle from overriding sidebar component styles
         } catch (e) {
             this.editorUi.handleError(e);
         } finally {
@@ -2470,7 +2486,24 @@ Sidebar.prototype.createEdgeTemplateFromCells = function (cells, width, height, 
 Sidebar.prototype.addPaletteFunctions = function (id, title, expanded, fns) {
     this.addPalette(id, title, expanded, mxUtils.bind(this, function (content) {
         for (var i = 0; i < fns.length; i++) {
-            content.appendChild(fns[i](content));
+            var item = fns[i](content);
+            // Wrap items that don't already have a label (custom-rendered items bypassing createItem)
+            if (item && item.nodeType === 1 && !item.getAttribute('data-sidebar-labeled') && item.title) {
+                var wrapper = document.createElement('div');
+                wrapper.setAttribute('data-sidebar-labeled', '1');
+                wrapper.style.cssText = 'display:inline-block;vertical-align:top;text-align:center;width:calc(calc(100% - 10px) / 4);margin:0 0 2px 2px;';
+                item.style.width = '100%';
+                item.style.margin = '0';
+                wrapper.appendChild(item);
+                var nameLabel = document.createElement('div');
+                nameLabel.style.cssText = 'font-size:10px;color:#666;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:2px 2px 0;line-height:1.3;';
+                nameLabel.textContent = item.title;
+                nameLabel.title = item.title;
+                wrapper.appendChild(nameLabel);
+                content.appendChild(wrapper);
+            } else {
+                content.appendChild(item);
+            }
         }
     }));
 };
@@ -2482,7 +2515,23 @@ Sidebar.prototype.addPaletteFunctions = function (id, title, expanded, fns) {
 Sidebar.prototype.addGalleryPaletteFunctions = function (id, title, expanded, fns) {
     this.addGalleryPalette(id, title, expanded, mxUtils.bind(this, function (content) {
         for (var i = 0; i < fns.length; i++) {
-            content.appendChild(fns[i](content));
+            var item = fns[i](content);
+            if (item && item.nodeType === 1 && !item.getAttribute('data-sidebar-labeled') && item.title) {
+                var wrapper = document.createElement('div');
+                wrapper.setAttribute('data-sidebar-labeled', '1');
+                wrapper.style.cssText = 'display:inline-block;vertical-align:top;text-align:center;width:calc(calc(100% - 10px) / 4);margin:0 0 2px 2px;';
+                item.style.width = '100%';
+                item.style.margin = '0';
+                wrapper.appendChild(item);
+                var nameLabel = document.createElement('div');
+                nameLabel.style.cssText = 'font-size:10px;color:#666;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:2px 2px 0;line-height:1.3;';
+                nameLabel.textContent = item.title;
+                nameLabel.title = item.title;
+                wrapper.appendChild(nameLabel);
+                content.appendChild(wrapper);
+            } else {
+                content.appendChild(item);
+            }
         }
     }));
 };

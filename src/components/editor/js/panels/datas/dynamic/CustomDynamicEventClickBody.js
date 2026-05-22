@@ -603,8 +603,17 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
     // [重构] 直接使用触发组件的控件名称作为 activeRegexSn
     const activeRegexSn = triggerControlName;
 
-    // 如果面板内没有任何 regexField 组件（即普通面板），无需弹窗，直接默认绑定并输出原值
-    if (regexFields.length === 0) {
+    // ── 关键判断：根据面板自身类型决定是否弹出参数设置 ──
+    // 只有正则面板（ctrlPanelType=regex）才弹出绑定预览确认框，
+    // 普通面板无论内部组件是否带有 regexField 值都直接静默绑定。
+    // 正则面板即使内部组件尚未绑定任何变量（regexFields.length === 0），也必须弹出预览。
+    var panelContent = panel.content || '';
+    var isPanelRegexType = panelContent.indexOf('ctrlPanelType=regex') > -1 ||
+        panelContent.indexOf('ctrlPanelType="regex"') > -1 ||
+        panelContent.indexOf('ctrlPanelType=&quot;regex&quot;') > -1;
+
+    if (!isPanelRegexType) {
+        // 普通面板：直接绑定，不弹窗
         console.log('[自定义组件绑定] 选择了普通控制面板，已无感直接绑定');
         this.prop.controlPanelId = panel.id;
         this.prop.controlPanelName = panel.name;
@@ -614,6 +623,7 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
         }
         return;
     }
+    // 正则面板：无论 regexFields 是否为空，都继续走绑定预览流程
 
     // 获取所有设备的点位列表 (针对有正则匹配需求的面板)
     var loadingMask = document.createElement('div');

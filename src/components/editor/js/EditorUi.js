@@ -260,9 +260,11 @@ function EditorUi(editor, container, config, lightbox) {
     this.destroyFunctions = [];
     this.editor = editor || new Editor();
     this.container = container || document.body;
-    // window.ui = this;
-    // window.editor = this.editor;
-    // window.graph = this.editor.graph;
+    // 将编辑器 UI 实例、编辑器对象、图形对象及全局配置挂载到 window 对象上，以便于前端控制台调试与值查询
+    window.ui = this;
+    window.editor = this.editor;
+    window.graph = this.editor.graph;
+    window.GLOBAL_CONFIG = config;
     const graph = this.editor.graph;
     graph.lightbox = lightbox;
 
@@ -3728,6 +3730,13 @@ EditorUi.prototype.createUi = function () {
     this.sidebar = (this.editor.chromeless) ? null : this.createSidebar(this.sidebarContainer);
     if (this.sidebar != null) {
         this.container.appendChild(this.sidebarContainer);
+        // 静默预加载控制面板和自定义组件数据，打开项目时即开始请求
+        // _loadSharedPanelsRemote 内部有去重和缓存机制，不会重复请求
+        if (typeof this.sidebar._loadSharedPanelsRemote === 'function') {
+            setTimeout(mxUtils.bind(this, function () {
+                try { this.sidebar._loadSharedPanelsRemote(false); } catch (e) { /* silent */ }
+            }), 500);
+        }
     }
     this.format = this.editor.chromeless || !this.formatEnabled ? null : this.createFormat(this.formatContainer);
     if (this.format != null) {
@@ -6491,8 +6500,8 @@ EditorUi.prototype.layerConfirm = function (config) {
 }
 
 EditorUi.prototype.showChooseVirvarDialog = function (config) {
-    let w = config.width ? config.width : 640;
-    let h = config.height ? config.height : 680;
+    let w = config.width ? config.width : 960;
+    let h = config.height ? config.height : 720;
     config.width = w;
     config.height = h;
     let dlg = new ChooseVirvarDialog(this, config);

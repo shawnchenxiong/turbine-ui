@@ -170,7 +170,7 @@
 
         <!-- 右侧工具栏 -->
         <div class="top-opt-content">
-          <el-tooltip content="综合信息" placement="bottom" :show-after="500">
+          <el-tooltip content="数据总览" placement="bottom" :show-after="500">
             <div class="opt-item-div cp" @click="goHome">
               <el-icon class="toolbar-icon home-icon" :size="18">
                 <HomeFilled />
@@ -322,7 +322,7 @@ const breadcrumbText = computed(() => {
   if (breadcrumb && breadcrumb.length >= 2) {
     return breadcrumb.slice(0, 2).join('/')
   }
-  return '综合信息'
+  return '数据总览'
 })
 
 // 响应式检测
@@ -338,8 +338,14 @@ const updateMenuState = () => {
   const currentPath = route.path
 
   // 特殊处理综合信息
-  if (currentPath === '/turbine/monitor/process-overview' || currentPath === '/turbine-monitor') {
+  if (currentPath === '/turbine/monitor/process-overview') {
     activeMenu.value = 'turbine-dashboard'
+    return
+  }
+
+  // 风力发电机页面
+  if (currentPath === '/turbine-monitor') {
+    activeMenu.value = 'turbine-monitor'
     return
   }
 
@@ -673,7 +679,7 @@ onBeforeUnmount(() => {
 
 .new-menu-item {
   display: block;
-  width: clamp(80px, 6.2vw, 119px);
+  width: clamp(80px, 7.5vw, 140px);
   height: 42px;
   color: rgba(255, 255, 255, 0.95);
   font-size: clamp(13px, 0.83vw, 16px);

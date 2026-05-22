@@ -2,8 +2,22 @@ import { mxCell, mxGeometry, mxUtils, mxEvent, mxCodec, mxRectangle, mxPoint, mx
 import { Sidebar } from "../Sidebar";
 import api from "../utils/api";
 import ControlPanelDisplayDialog from "../dialogs/ControlPanelDisplayDialog";
+import ControlPanelImportDialog from "../dialogs/ControlPanelImportDialog";
+import localforage from "../utils/localforage";
 
 (function () {
+    var cpStore = localforage.createInstance({ name: 'rc_cp_cache' });
+
+    // 暴露 cpStore 到原型，供 _loadSharedPanelsRemote 读写控制面板缓存
+    Sidebar.prototype._cpStore = cpStore;
+
+    Sidebar.prototype.controlPanelCache = null;
+
+    Sidebar.prototype.clearCPCacheStore = function () {
+        this.controlPanelCache = null;
+        cpStore.clear().catch(function () {});
+    };
+
     Sidebar.prototype.addControlPanelPalette = function (expand) {
         // 添加背景调色板
         this.addBackgroundPalette(expand);
@@ -480,230 +494,475 @@ import ControlPanelDisplayDialog from "../dialogs/ControlPanelDisplayDialog";
     Sidebar.prototype.addStoredControlPanelPalette = function (expand) {
         var sb = this;
         this.addPalette('storedControlPanel', '已存控制面板', expand, function (content) {
-            sb.refreshStoredControlPanels(content); // 刷新已存面板列表内容
+            sb.refreshStoredControlPanels(content);
         });
+    };
+
+    Sidebar.prototype._cpCreateSection = function (title, color, expanded) {
+        var container = document.createElement('div');
+        container.style.cssText = 'margin-bottom:1px;';
+
+        var header = document.createElement('div');
+        header.style.cssText = 'padding:6px 10px;background:#fff;border-bottom:1px solid #e8e8e8;cursor:pointer;display:flex;align-items:center;justify-content:space-between;user-select:none;';
+
+        var headerLeft = document.createElement('div');
+        headerLeft.style.cssText = 'display:flex;align-items:center;gap:6px;';
+
+        var arrow = document.createElement('span');
+        arrow.style.cssText = 'font-size:10px;color:#999;transition:transform 0.2s;display:inline-block;';
+        arrow.textContent = '▼';
+        if (!expanded) arrow.style.transform = 'rotate(-90deg)';
+        headerLeft.appendChild(arrow);
+
+        var titleSpan = document.createElement('span');
+        titleSpan.style.cssText = 'font-size:12px;font-weight:600;color:' + color + ';';
+        titleSpan.textContent = title;
+        headerLeft.appendChild(titleSpan);
+
+        var badge = document.createElement('span');
+        badge.style.cssText = 'background:#f0f0f0;padding:0 5px;border-radius:8px;font-size:10px;color:#999;';
+        badge.textContent = '0';
+        headerLeft.appendChild(badge);
+
+        header.appendChild(headerLeft);
+        container.appendChild(header);
+
+        var grid = document.createElement('div');
+        grid.style.cssText = 'background:#EFEFEF;' + (expanded ? '' : 'display:none;');
+        container.appendChild(grid);
+
+        header.addEventListener('click', function () {
+            var isVisible = grid.style.display !== 'none';
+            grid.style.display = isVisible ? 'none' : '';
+            arrow.style.transform = isVisible ? 'rotate(-90deg)' : '';
+        });
+
+        return { container: container, grid: grid, badge: badge };
+    };
+
+    Sidebar.prototype._cpRenderSectionGrid = function (section, items, emptyText) {
+        var grid = section.grid;
+        grid.innerHTML = '';
+        section.badge.textContent = String(items.length);
+
+        if (!items || items.length === 0) {
+            grid.innerHTML = '<div style="text-align:center;color:#999;padding:12px;font-size:11px;">' + emptyText + '</div>';
+            return;
+        }
+
+        for (var i = 0; i < items.length; i++) {
+            var item = this._cpCreateItem(items[i]);
+            if (item) grid.appendChild(item);
+        }
+    };
+
+    Sidebar.prototype._cpCreateItem = function (panel) {
+        var sb = this;
+        var title = panel.name || '';
+
+        // Parse cells for thumbnail + drag
+        var cells = [];
+        var bw = 280, bh = 400;
+        if (panel.content) {
+            try {
+                var doc = mxUtils.parseXml(panel.content);
+                var codec = new mxCodec(doc);
+                var tempModel = new mxGraphModel();
+                codec.decode(doc.documentElement, tempModel);
+
+                var root = tempModel.getRoot();
+                for (var li = 0; li < tempModel.getChildCount(root); li++) {
+                    var layer = tempModel.getChildAt(root, li);
+                    for (var ci = 0; ci < tempModel.getChildCount(layer); ci++) {
+                        var cell = tempModel.getChildAt(layer, ci);
+                        if (cell && cell.vertex) {
+                            cells.push(cell);
+                        }
+                    }
+                }
+
+                if (cells.length > 0) {
+                    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                    for (var bi = 0; bi < cells.length; bi++) {
+                        var c = cells[bi];
+                        if (c.geometry) {
+                            if (c.geometry.x < minX) minX = c.geometry.x;
+                            if (c.geometry.y < minY) minY = c.geometry.y;
+                            if (c.geometry.x + c.geometry.width > maxX) maxX = c.geometry.x + c.geometry.width;
+                            if (c.geometry.y + c.geometry.height > maxY) maxY = c.geometry.y + c.geometry.height;
+                        }
+                    }
+                    bw = Math.max(1, maxX - minX);
+                    bh = Math.max(1, maxY - minY);
+                }
+            } catch (e) {
+                // Fall through
+            }
+        }
+
+        var wrapper = document.createElement('div');
+        wrapper.style.cssText = 'display:inline-block;vertical-align:top;text-align:center;width:calc(calc(100% - 6px) / 2);margin:0 0 2px 2px;position:relative;';
+
+        // Use a large thumbnail size that fills the container
+        var tw = 100;
+        var th = Math.round(100 * bh / bw);
+        var maxTh = 130;
+        if (th > maxTh) th = maxTh;
+
+        // Thumbnail element (also serves as drag source)
+        var elt = document.createElement('div');
+        elt.style.cssText = 'cursor:move;background:#FFF;width:100%;height:' + th + 'px;overflow:hidden;position:relative;';
+        mxEvent.addListener(elt, 'click', function (evt) { mxEvent.consume(evt); });
+
+        var thumbClone = null;
+        var thumbRendered = false;
+        if (cells.length > 0) {
+            try {
+                thumbClone = this.graph.cloneCells(cells);
+                this.editorUi.insertHandler(thumbClone, null, this.graph.model,
+                    this.editorUi.editor.graph.defaultVertexStyle,
+                    this.editorUi.editor.graph.defaultEdgeStyle, true, true);
+                this.createThumb(thumbClone, tw, th, elt, title, false, false, bw, bh);
+                // Make the thumb node fill the container
+                var thumbNode = elt.firstChild;
+                if (thumbNode) {
+                    thumbNode.style.left = '0';
+                    thumbNode.style.top = '0';
+                    thumbNode.style.width = '100%';
+                    thumbNode.style.height = th + 'px';
+                }
+                thumbRendered = true;
+            } catch (e) {
+                // Fall through to placeholder
+            }
+        }
+
+        if (!thumbRendered) {
+            var placeholder = document.createElement('div');
+            placeholder.style.cssText = 'width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:#f5f5f5;';
+            placeholder.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 50" width="40" height="50">'
+                + '<rect x="2" y="2" width="36" height="46" rx="3" fill="#e0e0e0" stroke="#bbb" stroke-width="1"/>'
+                + '<line x1="8" y1="12" x2="32" y2="12" stroke="#bbb" stroke-width="1.5"/>'
+                + '<rect x="8" y="18" width="10" height="6" rx="1" fill="#ccc"/>'
+                + '<rect x="22" y="18" width="10" height="6" rx="1" fill="#ccc"/>'
+                + '<rect x="8" y="28" width="24" height="4" rx="1" fill="#ddd"/>'
+                + '<rect x="8" y="36" width="24" height="4" rx="1" fill="#eee"/>'
+                + '</svg>';
+            elt.appendChild(placeholder);
+        }
+
+        // Hover overlay with action buttons - centered at bottom of thumbnail
+        var overlay = document.createElement('div');
+        overlay.style.cssText = 'position:absolute;bottom:4px;left:50%;transform:translateX(-50%);display:flex;gap:3px;opacity:0;transition:opacity 0.2s;z-index:10;pointer-events:auto;';
+
+        var overlayBtnStyle = 'cursor:pointer;font-size:13px;color:#fff;background:rgba(0,0,0,0.55);border-radius:3px;width:22px;height:22px;display:flex;align-items:center;justify-content:center;line-height:1;';
+
+        // Preview button
+        var previewBtn = document.createElement('span');
+        previewBtn.innerHTML = '&#x1f50d;';
+        previewBtn.style.cssText = overlayBtnStyle;
+        previewBtn.title = '预览';
+        mxEvent.addListener(previewBtn, 'click', function (evt) {
+            mxEvent.consume(evt);
+            new ControlPanelDisplayDialog(sb.editorUi, panel).show();
+        });
+        overlay.appendChild(previewBtn);
+
+        // Delete button
+        var deleteBtn = document.createElement('span');
+        deleteBtn.innerHTML = '&#x2716;';
+        deleteBtn.style.cssText = overlayBtnStyle;
+        deleteBtn.title = '删除';
+        mxEvent.addListener(deleteBtn, 'click', function (evt) {
+            mxEvent.consume(evt);
+            if (confirm('确定删除该控制面板吗？')) {
+                api.deleteControlPanelRemote({ id: panel.id }).then(function (res) {
+                    if (res && (res.code === 200 || (res.data && res.data.code === 200))) {
+                        sb.controlPanelCache = null;
+                        sb.customComponentList = null;
+                        sb._sharedPanelsPromise = null;
+                        cpStore.clear().catch(function () {});
+                        if (typeof sb.clearCCStore === 'function') sb.clearCCStore();
+                        var palette = sb.palettes['storedControlPanel'];
+                        if (palette && palette[1] && palette[1].firstChild) {
+                            sb.refreshStoredControlPanels(palette[1].firstChild);
+                        }
+                    } else {
+                        mxUtils.alert((res && res.message) || (res && res.data && res.data.message) || '删除失败');
+                    }
+                }).catch(function () {
+                    mxUtils.alert('删除请求失败');
+                });
+            }
+        });
+        overlay.appendChild(deleteBtn);
+
+        // 导出按钮 —— 将面板数据以 .txt 文件下载到本地
+        var exportBtn = document.createElement('span');
+        exportBtn.innerHTML = '&#x2B07;';  // ⬇ 下载图标
+        exportBtn.style.cssText = overlayBtnStyle;
+        exportBtn.title = '导出';
+        mxEvent.addListener(exportBtn, 'click', function (evt) {
+            mxEvent.consume(evt);
+            try {
+                // 构建导出数据结构（JSON 格式，包含名称和内容）
+                var exportData = {
+                    _format: 'rc-scada-control-panel',  // 格式标识，用于导入时校验
+                    _version: 1,                        // 版本号，便于后续兼容
+                    name: panel.name || '未命名面板',
+                    content: panel.content || ''
+                };
+                var jsonStr = JSON.stringify(exportData, null, 2);
+                // 创建 Blob 并触发下载
+                var blob = new Blob([jsonStr], { type: 'text/plain;charset=utf-8' });
+                var url = URL.createObjectURL(blob);
+                var a = document.createElement('a');
+                a.href = url;
+                // 文件名：面板名称（过滤非法字符）+ .txt
+                var safeName = (panel.name || 'panel').replace(/[\\/:*?"<>|]/g, '_');
+                a.download = safeName + '.txt';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            } catch (e) {
+                console.error('导出控制面板失败:', e);
+                mxUtils.alert('导出失败: ' + (e.message || '未知错误'));
+            }
+        });
+        overlay.appendChild(exportBtn);
+
+        elt.appendChild(overlay);
+
+        // Show/hide overlay on hover
+        mxEvent.addListener(wrapper, 'mouseenter', function () {
+            overlay.style.opacity = '1';
+        });
+        mxEvent.addListener(wrapper, 'mouseleave', function () {
+            overlay.style.opacity = '0';
+        });
+
+        wrapper.appendChild(elt);
+
+        // Label: name on line 1, regex badge on line 2
+        var label = document.createElement('div');
+        label.style.cssText = 'padding:2px 2px 0;line-height:1.3;';
+
+        var nameSpan = document.createElement('div');
+        nameSpan.style.cssText = 'font-size:10px;color:#666;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+        nameSpan.textContent = title;
+        nameSpan.title = title;
+        label.appendChild(nameSpan);
+
+        var isRegex = panel.content && panel.content.indexOf('ctrlPanelType=regex') > -1;
+        if (isRegex) {
+            var regexSpan = document.createElement('span');
+            regexSpan.textContent = '正则';
+            regexSpan.style.cssText = 'font-size:9px;color:#52c41a;border:1px solid #b7eb8f;background:#f6ffed;border-radius:2px;padding:0 2px;line-height:12px;white-space:nowrap;';
+            label.appendChild(regexSpan);
+        }
+
+        wrapper.appendChild(label);
+
+        // Setup drag-and-drop
+        if (cells.length > 0) {
+            // Normalize cells to (0,0) so drop lands at mouse position
+            var minNX = Infinity, minNY = Infinity;
+            for (var ni = 0; ni < cells.length; ni++) {
+                var g = cells[ni].geometry;
+                if (g) {
+                    if (g.x < minNX) minNX = g.x;
+                    if (g.y < minNY) minNY = g.y;
+                }
+            }
+            if (minNX !== 0 || minNY !== 0) {
+                for (var nj = 0; nj < cells.length; nj++) {
+                    if (cells[nj].geometry) {
+                        cells[nj].geometry.x -= minNX;
+                        cells[nj].geometry.y -= minNY;
+                    }
+                }
+            }
+
+            var dragCells = this.graph.cloneCells(cells);
+
+            // 将面板来源信息嵌入拖拽单元格样式，确保放置到画布后保存时能正确识别来源
+            // 始终用当前面板数据覆盖，不依赖 XML 中可能残留的旧值
+            var panelSourceValue = (panel.source === 'project') ? 'local' : 'remote';
+            for (var dci = 0; dci < dragCells.length; dci++) {
+                if (dragCells[dci] && dragCells[dci].setStyle) {
+                    var cs = dragCells[dci].getStyle() || '';
+                    // 先清除可能残留的旧值，再写入当前值
+                    cs = cs.replace(/;panelId=[^;]*/g, '').replace(/;panelSource=[^;]*/g, '').replace(/;originalPanelName=[^;]*/g, '');
+                    if (panel.id) cs += ';panelId=' + panel.id;
+                    cs += ';panelSource=' + panelSourceValue;
+                    if (panel.name) cs += ';originalPanelName=' + panel.name;
+                    dragCells[dci].setStyle(cs);
+                }
+            }
+
+            for (var di = 0; di < cells.length; di++) {
+                if (cells[di] != null && dragCells[di] != null) {
+                    cells[di].sidebarDragCell = dragCells[di];
+                    this.syncSidebarCellSize(cells[di], cells[di].geometry.width, cells[di].geometry.height);
+                }
+            }
+            this.editorUi.insertHandler(dragCells, null, this.graph.model,
+                this.editorUi.editor.graph.defaultVertexStyle,
+                this.editorUi.editor.graph.defaultEdgeStyle, true, true);
+
+            var bounds = new mxRectangle(0, 0, bw, bh);
+            var ds = this.createDragSource(elt, this.createDropHandler(dragCells, true, true, bounds),
+                this.createDragPreview(bw, bh), dragCells, bounds);
+            this.addClickHandler(elt, ds, dragCells);
+            ds.isGuidesEnabled = mxUtils.bind(this, function () {
+                return this.editorUi.editor.graph.graphHandler.guidesEnabled;
+            });
+
+            // Tooltip on hover (same as other sidebar items)
+            if (thumbClone && !mxClient.IS_IOS) {
+                mxEvent.addGestureListeners(elt, null, mxUtils.bind(this, function (evt) {
+                    if (mxEvent.isMouseEvent(evt)) {
+                        this.showTooltip(elt, thumbClone, bounds.width, bounds.height, title, true);
+                    }
+                }));
+            }
+        }
+
+        return wrapper;
     };
 
     Sidebar.prototype.refreshStoredControlPanels = function (content) {
         content.innerHTML = '';
         var sb = this;
 
-        // Search Input
-        var searchContainer = document.createElement('div');
-        searchContainer.style.cssText = 'padding: 8px 10px; border-bottom: 1px solid #eee; background: #f5f5f5;';
+        // Toolbar: search input + refresh button
+        var toolbar = document.createElement('div');
+        toolbar.style.cssText = 'padding:6px 8px;background:#fff;border-bottom:1px solid #e8e8e8;display:flex;gap:6px;align-items:center;';
+
+        var badge = document.createElement('span');
+        badge.style.cssText = 'background:#f0f0f0;padding:1px 6px;border-radius:10px;font-size:11px;color:#999;';
+        badge.textContent = '0';
+        toolbar.appendChild(badge);
 
         var searchInput = document.createElement('input');
         searchInput.setAttribute('type', 'text');
-        searchInput.setAttribute('placeholder', '搜索面板名称...');
-        searchInput.style.cssText = 'width: 100%; padding: 4px 8px; box-sizing: border-box; border: 1px solid #d9d9d9; border-radius: 4px; font-size: 12px; outline: none;';
+        searchInput.setAttribute('placeholder', '搜索面板...');
+        searchInput.style.cssText = 'flex:1;min-width:0;padding:3px 8px;box-sizing:border-box;border:1px solid #d9d9d9;border-radius:4px;font-size:11px;outline:none;';
+        toolbar.appendChild(searchInput);
 
-        searchContainer.appendChild(searchInput);
-        content.appendChild(searchContainer);
+        var cpRefreshBtn = document.createElement('span');
+        cpRefreshBtn.innerHTML = '&#x21bb;';
+        cpRefreshBtn.style.cssText = 'cursor:pointer;font-size:14px;color:#999;padding:0 2px;user-select:none;transition:color 0.2s;line-height:1;flex-shrink:0;';
+        cpRefreshBtn.title = '刷新列表';
+        cpRefreshBtn.addEventListener('click', function () {
+            cpRefreshBtn.style.color = '#1890ff';
+            sb._loadSharedPanelsRemote(true);
+            setTimeout(function () { cpRefreshBtn.style.color = '#999'; }, 500);
+        });
+        cpRefreshBtn.addEventListener('mouseenter', function () { cpRefreshBtn.style.color = '#1890ff'; });
+        cpRefreshBtn.addEventListener('mouseleave', function () { cpRefreshBtn.style.color = '#999'; });
+        toolbar.appendChild(cpRefreshBtn);
 
-        // List Container
-        var listContainer = document.createElement('div');
-        listContainer.style.cssText = 'overflow-y: auto; max-height: 400px;';
-        content.appendChild(listContainer);
+        // ── 导入按钮 —— 打开导入对话框（支持粘贴文本 + 上传文件）──
+        var cpImportBtn = document.createElement('span');
+        cpImportBtn.innerHTML = '&#x2B06;';  // ⬆ 上传图标
+        cpImportBtn.style.cssText = 'cursor:pointer;font-size:14px;color:#999;padding:0 2px;user-select:none;transition:color 0.2s;line-height:1;flex-shrink:0;';
+        cpImportBtn.title = '导入控制面板';
+        cpImportBtn.addEventListener('click', function () {
+            var dlg = new ControlPanelImportDialog(sb.editorUi, function (name, panelContent, storageType) {
+                sb._cpDoImport(name, panelContent, storageType, content);
+            });
+            sb.editorUi.showDialog(dlg.container, 420, 420, true, true);
+        });
+        cpImportBtn.addEventListener('mouseenter', function () { cpImportBtn.style.color = '#52c41a'; });
+        cpImportBtn.addEventListener('mouseleave', function () { cpImportBtn.style.color = '#999'; });
+        toolbar.appendChild(cpImportBtn);
+
+        content.appendChild(toolbar);
+
+        // Content area with sections
+        var contentArea = document.createElement('div');
+        contentArea.style.cssText = 'border-bottom:1px solid #EEE;box-sizing:border-box;background:#EFEFEF;overflow-y:auto;flex:1;';
+        content.appendChild(contentArea);
+
+        var projectSection = sb._cpCreateSection('本项目控制面板', '#1890ff', true);
+        contentArea.appendChild(projectSection.container);
+
+        var globalSection = sb._cpCreateSection('全局共享控制面板', '#fa8c16', true);
+        contentArea.appendChild(globalSection.container);
 
         var allPanels = [];
 
-        var renderList = function (panels) {
-            listContainer.innerHTML = '';
+        var renderSections = function (panels) {
+            var projectList = panels.filter(function (p) { return p.source === 'project'; });
+            var globalList = panels.filter(function (p) { return p.source !== 'project'; });
+            sb._cpRenderSectionGrid(projectSection, projectList, '本项目暂无控制面板');
+            sb._cpRenderSectionGrid(globalSection, globalList, '暂无全局共享控制面板');
+            badge.textContent = String(panels.length);
+        };
+        sb._cpRenderSectionsObj = renderSections;
 
-            panels.forEach(panel => {
-                var row = document.createElement('div');
-                row.style.cssText = 'padding: 5px 10px; border-bottom: 1px solid #eee; display: flex; align-items: center; justify-content: space-between; height: 30px; transition: background 0.2s;';
-
-                mxEvent.addListener(row, 'mouseenter', function () {
-                    row.style.backgroundColor = '#e6f7ff';
-                });
-                mxEvent.addListener(row, 'mouseleave', function () {
-                    row.style.backgroundColor = '';
-                });
-
-                var label = document.createElement('div');
-                label.style.flex = '1';
-                label.style.overflow = 'hidden';
-                label.style.textOverflow = 'ellipsis';
-                label.style.whiteSpace = 'nowrap';
-                label.style.display = 'flex';
-                label.style.alignItems = 'center';
-
-                var nameSpan = document.createElement('span');
-                var sourceText = panel.source === 'project' ? ' [项]' : ' [全]';
-                nameSpan.innerText = panel.name + sourceText;
-                nameSpan.style.fontSize = '12px';
-                nameSpan.style.overflow = 'hidden';
-                nameSpan.style.textOverflow = 'ellipsis';
-                nameSpan.title = panel.name + (panel.source === 'project' ? ' (本项目)' : ' (全局共享)');
-                if (panel.source === 'project') nameSpan.style.color = '#1890ff';
-                else nameSpan.style.color = '#fa8c16';
-                label.appendChild(nameSpan);
-
-                var isRegex = panel.content && panel.content.indexOf('ctrlPanelType=regex') > -1;
-                if (isRegex) {
-                    var regexSpan = document.createElement('span');
-                    regexSpan.innerText = '正则';
-                    regexSpan.style.fontSize = '10px';
-                    regexSpan.style.color = '#52c41a';
-                    regexSpan.style.border = '1px solid #b7eb8f';
-                    regexSpan.style.backgroundColor = '#f6ffed';
-                    regexSpan.style.borderRadius = '2px';
-                    regexSpan.style.padding = '0 3px';
-                    regexSpan.style.marginLeft = '4px';
-                    regexSpan.style.lineHeight = '14px';
-                    regexSpan.style.whiteSpace = 'nowrap';
-                    regexSpan.style.flexShrink = '0';
-                    label.appendChild(regexSpan);
-                    nameSpan.title += ' (正则面板)';
-                }
-
-                row.appendChild(label);
-
-                var btnGroup = document.createElement('div');
-                btnGroup.style.display = 'flex';
-                btnGroup.style.alignItems = 'center';
-
-                // Preview
-                var previewBtn = document.createElement('i');
-                previewBtn.className = 'rcui-icon rcui-icon-search';
-                previewBtn.style.cursor = 'pointer';
-                previewBtn.style.marginRight = '8px';
-                previewBtn.style.fontSize = '14px';
-                previewBtn.title = '预览';
-                mxEvent.addListener(previewBtn, 'click', function (evt) {
-                    mxEvent.consume(evt);
-                    new ControlPanelDisplayDialog(sb.editorUi, panel).show();
-                });
-                btnGroup.appendChild(previewBtn);
-
-                // Edit
-                var editBtn = document.createElement('i');
-                editBtn.className = 'rcui-icon rcui-icon-edit';
-                editBtn.style.cursor = 'pointer';
-                editBtn.style.marginRight = '8px';
-                editBtn.style.fontSize = '14px';
-                editBtn.title = '编辑 (放回画布)';
-                mxEvent.addListener(editBtn, 'click', function (evt) {
-                    mxEvent.consume(evt);
-                    if (panel.content) {
-                        var graph = sb.editorUi.editor.graph;
-                        var doc = mxUtils.parseXml(panel.content);
-                        var codec = new mxCodec(doc);
-                        var tempModel = new mxGraphModel();
-                        codec.decode(doc.documentElement, tempModel);
-
-                        var cells = [];
-                        var layer = tempModel.getChildAt(tempModel.getRoot(), 0);
-                        if (layer) {
-                            var childCount = tempModel.getChildCount(layer);
-                            for (var i = 0; i < childCount; i++) {
-                                cells.push(tempModel.getChildAt(layer, i));
-                            }
-                        }
-
-                        if (cells.length > 0) {
-                            graph.getModel().beginUpdate();
-                            try {
-                                var importedCells = [];
-                                // 根据现有的控制面板计算偏移量以防止重叠
-                                var parent = graph.getDefaultParent();
-                                var childCells = graph.getChildCells(parent);
-                                var panelCount = 0;
-                                if (childCells) {
-                                    for (var k = 0; k < childCells.length; k++) {
-                                        var style = graph.getCellStyle(childCells[k]);
-                                        if (mxUtils.getValue(style, 'ctrlPanel', '0') == '1') {
-                                            panelCount++;
-                                        }
-                                    }
-                                }
-                                var dx = panelCount * 20;
-                                var dy = panelCount * 20;
-
-                                importedCells = graph.importCells(cells, dx, dy);
-                                if (importedCells && importedCells.length > 0) {
-                                    for (var i = 0; i < importedCells.length; i++) {
-                                        var cell = importedCells[i];
-                                        var style = graph.getCellStyle(cell);
-                                        if (mxUtils.getValue(style, 'ctrlPanel', '0') == '1') {
-                                            graph.setCellStyles('panelId', panel.id, [cell]);
-                                            graph.setCellStyles('panelSource', panel.source, [cell]);
-                                            graph.setCellStyles('originalPanelName', panel.name, [cell]);
-                                            if (panel.panelId) {
-                                                graph.setCellStyles('remotePanelId', panel.panelId, [cell]);
-                                            }
-                                            // 延迟重设脏数据状态，以忽略导入时的多次模型修改事件
-                                            setTimeout(function(c) {
-                                                return function() {
-                                                    c.isControlPanelDirty = false;
-                                                }
-                                            }(cell), 0);
-                                            break;
-                                        }
-                                    }
-                                }
-                                graph.setSelectionCells(importedCells);
-                            } finally {
-                                graph.getModel().endUpdate();
-                            }
-                        }
-                    }
-                });
-                btnGroup.appendChild(editBtn);
-
-                // Delete
-                var deleteBtn = document.createElement('i');
-                deleteBtn.className = 'rcui-icon rcui-icon-delete';
-                deleteBtn.style.cursor = 'pointer';
-                deleteBtn.style.fontSize = '14px';
-                deleteBtn.title = '删除';
-                mxEvent.addListener(deleteBtn, 'click', function (evt) {
-                    mxEvent.consume(evt);
-                    if (confirm('确定删除该控制面板吗？')) {
-                        // 统一走远程 API 删除接口
-                        api.deleteControlPanelRemote({ id: panel.id }).then(res => {
-                            if (res && res.code === 200) {
-                                sb.refreshStoredControlPanels(content);
-                            } else if (res && res.data && res.data.code === 200) {
-                                sb.refreshStoredControlPanels(content);
-                            } else {
-                                mxUtils.alert((res && res.message) || (res && res.data && res.data.message) || '删除失败');
-                            }
-                        }).catch(() => {
-                            mxUtils.alert('删除请求失败');
-                        });
-                    }
-                });
-                btnGroup.appendChild(deleteBtn);
-
-                row.appendChild(btnGroup);
-                listContainer.appendChild(row);
-            });
-
-            if (panels.length === 0) {
-                var empty = document.createElement('div');
-                empty.innerText = '暂无相关面板';
-                empty.style.padding = '10px';
-                empty.style.color = '#999';
-                empty.style.textAlign = 'center';
-                empty.style.fontSize = '12px';
-                listContainer.appendChild(empty);
+        sb._cpShowLoading = function() {
+            var loadingHtml = '<div style="display:flex;align-items:center;justify-content:center;padding:20px;color:#999;font-size:12px;">'
+                + '<div style="width:16px;height:16px;border:2px solid #e0e0e0;border-top:2px solid #1890ff;border-radius:50%;margin-right:8px;animation:cc-spin 0.8s linear infinite;"></div>'
+                + '加载中...</div>';
+            projectSection.grid.innerHTML = loadingHtml;
+            globalSection.grid.innerHTML = loadingHtml;
+            if (!document.getElementById('cc-spin-style')) {
+                var style = document.createElement('style');
+                style.id = 'cc-spin-style';
+                style.textContent = '@keyframes cc-spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }';
+                document.head.appendChild(style);
             }
         };
 
         mxEvent.addListener(searchInput, 'input', function () {
             var keyword = searchInput.value.toLowerCase().trim();
-            var filtered = allPanels.filter(p => p.name.toLowerCase().indexOf(keyword) > -1);
-            renderList(filtered);
+            var filtered = (sb.controlPanelCache || []).filter(function (p) {
+                return (p.name || '').toLowerCase().indexOf(keyword) > -1;
+            });
+            renderSections(filtered);
         });
 
-        // Robustly get query param from search or hash
+        // 绑定刷新事件给全局调用
+        sb._cpRefresh = function() {
+            sb._loadSharedPanelsRemote(true);
+        };
+
+        sb._loadSharedPanelsRemote(false);
+    };
+
+    /**
+     * 统一的面板加载逻辑
+     * 项目级数据按 scadaId 缓存，全局数据只加载一次跨组态复用
+     * forceRefresh 时清除缓存重新请求 API
+     */
+    Sidebar.prototype._loadSharedPanelsRemote = function(forceRefresh) {
+        var sb = this;
+        if (forceRefresh) {
+            sb.controlPanelCache = null;
+            sb.customComponentList = null;
+            sb._sharedPanelsPromise = null;
+            sb._sharedPanelsFetchId = 0;
+        }
+
+        if (sb.controlPanelCache && sb.customComponentList) {
+            if (sb._cpRenderSectionsObj) sb._cpRenderSectionsObj(sb.controlPanelCache);
+            if (sb._ccRenderGrid) sb._ccRenderGrid(sb.customComponentList);
+            return Promise.resolve();
+        }
+
+        if (sb._sharedPanelsPromise) {
+            if (sb._cpShowLoading) sb._cpShowLoading();
+            if (sb._ccShowLoading) sb._ccShowLoading();
+            return sb._sharedPanelsPromise;
+        }
+
         var getQueryParam = function (name) {
             var reg = new RegExp('(^|&|\\?)' + name + '=([^&]*)(&|$)');
             var r = window.location.search.substr(1).match(reg);
             if (r != null) return unescape(r[2]);
-            // Try hash if not found in search
             var hash = window.location.hash;
             var qIndex = hash.indexOf('?');
             if (qIndex > -1) {
@@ -714,10 +973,11 @@ import ControlPanelDisplayDialog from "../dialogs/ControlPanelDisplayDialog";
         };
 
         var scadaId = getQueryParam('scadaId') || getQueryParam('id') || getQueryParam('deviceId');
-        console.log('Sidebar: Extracted scadaId for ControlPanels:', scadaId);
+        var projectCacheKey = '__project_' + (scadaId || '_none');
+        var globalCacheKey = '__global';
 
-        var fetchRemoteList = function(targetScadaId, typeSource) {
-            return api.getControlPanelListRemote({ pageNo: 1, pageSize: 1000, scadaId: targetScadaId }).then(res => {
+        var fetchRemoteList = function (targetScadaId, typeSource) {
+            return api.getControlPanelListRemote({ pageNo: 1, pageSize: 1000, scadaId: targetScadaId }).then(function (res) {
                 var list = [];
                 if (res && (res.code === 200 || res.success)) {
                     if (res.result && Array.isArray(res.result.records)) {
@@ -729,25 +989,198 @@ import ControlPanelDisplayDialog from "../dialogs/ControlPanelDisplayDialog";
                     }
                 }
                 if (typeSource === 'global') {
-                    list = list.filter(function(p) { return !p.scadaId; });
+                    list = list.filter(function (p) { return !p.scadaId; });
                 }
                 return list.map(function (p) {
                     p.source = typeSource;
                     p.id = String(p.id);
                     return p;
                 });
-            }).catch(function (err) {
-                console.error('Remote Control Panel List Error:', err);
+            }).catch(function () {
                 return [];
             });
         };
 
-        var loadProject = scadaId ? fetchRemoteList(scadaId, 'project') : Promise.resolve([]);
-        var loadGlobal = fetchRemoteList('', 'global');
+        // 合并项目+全局数据，拆分控制面板/自定义组件，缓存并渲染
+        var mergeCacheAndRender = function(projectData, globalData) {
+            var merged = (projectData || []).concat(globalData || []);
+            var cps = [];
+            var ccs = [];
+            merged.forEach(function(p) {
+                if (p.content && p.content.indexOf('type="customComponent"') > -1) {
+                    ccs.push(p);
+                } else {
+                    cps.push(p);
+                }
+            });
+            sb.controlPanelCache = cps;
+            sb.customComponentList = ccs;
+            if (sb._cpRenderSectionsObj) sb._cpRenderSectionsObj(cps);
+            if (sb._ccRenderGrid) sb._ccRenderGrid(ccs);
+        };
 
-        Promise.all([loadProject, loadGlobal]).then(results => {
-            allPanels = (results[0] || []).concat((results[1] || []));
-            renderList(allPanels);
+        var store = sb._cpStore;
+
+        // 主流程
+        sb._sharedPanelsPromise = new Promise(function(resolve) {
+            // Step 1: 读本地缓存（项目级 + 全局级分开读）
+            var readCache = !forceRefresh && store
+                ? Promise.all([store.getItem(projectCacheKey), store.getItem(globalCacheKey)])
+                : Promise.resolve([null, null]);
+
+            readCache.then(function(cached) {
+                var cachedProject = cached[0];
+                var cachedGlobal = cached[1];
+                var needProject = !cachedProject || !Array.isArray(cachedProject.cps);
+                var needGlobal = !cachedGlobal || !Array.isArray(cachedGlobal.cps);
+
+                // 两者都有缓存 → 直接用
+                if (!needProject && !needGlobal) {
+                    mergeCacheAndRender(
+                        cachedProject.cps.concat(cachedProject.ccs),
+                        cachedGlobal.cps.concat(cachedGlobal.ccs)
+                    );
+                    sb._sharedPanelsPromise = null;
+                    resolve();
+                    return;
+                }
+
+                // 有缺失，显示加载
+                if (sb._cpShowLoading) sb._cpShowLoading();
+                if (sb._ccShowLoading) sb._ccShowLoading();
+
+                var fetchId = (sb._sharedPanelsFetchId || 0) + 1;
+                sb._sharedPanelsFetchId = fetchId;
+
+                // 只请求缺失的部分
+                var fetchProject = (needProject && scadaId)
+                    ? fetchRemoteList(scadaId, 'project') : Promise.resolve(null);
+                var fetchGlobal = needGlobal
+                    ? fetchRemoteList('', 'global') : Promise.resolve(null);
+
+                Promise.all([fetchProject, fetchGlobal]).then(function(results) {
+                    if (sb._sharedPanelsFetchId !== fetchId) { resolve(); return; }
+
+                    var projectData = needProject ? results[0] : cachedProject.cps.concat(cachedProject.ccs);
+                    var globalData = needGlobal ? results[1] : cachedGlobal.cps.concat(cachedGlobal.ccs);
+
+                    // 写缓存（只写新拉取的部分）
+                    if (store) {
+                        if (needProject && results[0]) {
+                            var pCps = [], pCcs = [];
+                            results[0].forEach(function(p) {
+                                if (p.content && p.content.indexOf('type="customComponent"') > -1) pCcs.push(p);
+                                else pCps.push(p);
+                            });
+                            store.setItem(projectCacheKey, { cps: pCps, ccs: pCcs, ts: Date.now() }).catch(function(){});
+                        }
+                        if (needGlobal && results[1]) {
+                            var gCps = [], gCcs = [];
+                            results[1].forEach(function(p) {
+                                if (p.content && p.content.indexOf('type="customComponent"') > -1) gCcs.push(p);
+                                else gCps.push(p);
+                            });
+                            store.setItem(globalCacheKey, { cps: gCps, ccs: gCcs, ts: Date.now() }).catch(function(){});
+                        }
+                    }
+
+                    mergeCacheAndRender(projectData, globalData);
+                    sb._sharedPanelsPromise = null;
+                    resolve();
+                }).catch(function() {
+                    if (sb._sharedPanelsFetchId === fetchId) {
+                        sb._sharedPanelsPromise = null;
+                    }
+                    resolve();
+                });
+            }).catch(function() {
+                // 缓存读取失败，全量拉取
+                if (sb._cpShowLoading) sb._cpShowLoading();
+                if (sb._ccShowLoading) sb._ccShowLoading();
+                var fetchId = (sb._sharedPanelsFetchId || 0) + 1;
+                sb._sharedPanelsFetchId = fetchId;
+                Promise.all([
+                    scadaId ? fetchRemoteList(scadaId, 'project') : Promise.resolve([]),
+                    fetchRemoteList('', 'global')
+                ]).then(function(results) {
+                    if (sb._sharedPanelsFetchId !== fetchId) return;
+                    mergeCacheAndRender(results[0], results[1]);
+                    sb._sharedPanelsPromise = null;
+                    resolve();
+                }).catch(function() {
+                    if (sb._sharedPanelsFetchId === fetchId) sb._sharedPanelsPromise = null;
+                    resolve();
+                });
+            });
+        });
+
+        return sb._sharedPanelsPromise;
+    };
+
+    /**
+     * 导入面板的核心逻辑 —— 调用后端 API 保存面板并刷新侧边栏
+
+     * @param {string} name - 面板名称
+     * @param {string} content - 面板 XML 内容
+     * @param {string} type - 存储类型 ('project' 或 'global')
+     * @param {HTMLElement} contentEl - 侧边栏内容容器（用于刷新渲染）
+     */
+    Sidebar.prototype._cpDoImport = function (name, content, type, contentEl) {
+        var sb = this;
+
+        // 根据存储位置确定 scadaId
+        var getQueryParam = function (pname) {
+            var reg = new RegExp('(^|&|\\\\?)' + pname + '=([^&]*)(&|$)');
+            var r = window.location.search.substr(1).match(reg);
+            if (r != null) return unescape(r[2]);
+            var hash = window.location.hash;
+            var qIdx = hash.indexOf('?');
+            if (qIdx > -1) {
+                r = hash.substring(qIdx + 1).match(reg);
+                if (r != null) return unescape(r[2]);
+            }
+            return null;
+        };
+
+        var scadaId = '';
+        if (type === 'project') {
+            scadaId = getQueryParam('scadaId') || getQueryParam('id') || getQueryParam('deviceId') || '';
+            if (!scadaId) {
+                mxUtils.alert('无法获取项目 ID，将保存为全局共享。');
+            }
+        }
+
+        var params = {
+            name: name,
+            content: content,
+            scadaId: scadaId
+        };
+
+        // 调用后端保存 API
+        api.saveControlPanelRemote(params).then(function (res) {
+            if (res && (res.code === 200 || res.code === 0 || res.success)) {
+                // 清除缓存并刷新列表
+                sb.controlPanelCache = null;
+                sb.customComponentList = null;
+                sb._sharedPanelsPromise = null;
+                cpStore.clear().catch(function () {});
+                if (typeof sb.clearCCStore === 'function') sb.clearCCStore();
+                if (contentEl) {
+                    sb.refreshStoredControlPanels(contentEl);
+                } else {
+                    // 尝试从 palettes 引用获取内容容器
+                    var palette = sb.palettes['storedControlPanel'];
+                    if (palette && palette[1] && palette[1].firstChild) {
+                        sb.refreshStoredControlPanels(palette[1].firstChild);
+                    }
+                }
+                sb.editorUi.editor.setStatus('控制面板导入成功' + (type === 'project' ? '（本项目）' : '（全局共享）'));
+            } else {
+                mxUtils.alert('导入失败: ' + ((res && res.message) || (res && res.msg) || '未知错误'));
+            }
+        }).catch(function (e) {
+            console.error('导入控制面板 API 失败:', e);
+            mxUtils.alert('导入失败: ' + (e.message || '网络错误'));
         });
     };
 })();

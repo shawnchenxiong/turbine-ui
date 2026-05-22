@@ -6,17 +6,15 @@
     <!-- 主内容区域 -->
     <div class="content">
       <!-- 上方：水坝（视频播放器叠加在上面） -->
-      <div class="scene-card large" @click="navigateTo('/turbine/monitor/water-dam')">
+      <div class="scene-card large">
         <img src="/images/dam.png" class="scene-image" alt="水坝" />
         <div class="data-labels">
-          <!-- 液位 -->
           <div class="data-item" style="left: 5%; top: 10%">
             <div class="data-content">
               <div class="label">液位</div>
               <div class="value">85.16 <span class="unit">m</span></div>
             </div>
           </div>
-          <!-- 流量 -->
           <div class="data-item" style="left: 5%; bottom: 25%">
             <div class="data-content">
               <div class="label">流量</div>
@@ -28,10 +26,10 @@
         <!-- 视频播放器叠加在右上角 -->
         <div class="video-overlay">
           <VideoPlayer
-            url="https://push.r40mod.top:447/hkhkhk/haikang02.flv"
+            url="https://localhost:8889/live/whep"
             :autoplay="true"
             :muted="true"
-            :controls="true"
+            :controls="false"
           />
         </div>
       </div>
@@ -39,17 +37,15 @@
       <!-- 下方：光伏电站和风力发电机 -->
       <div class="bottom-row">
         <!-- 左下：光伏电站 -->
-        <div class="scene-card small" @click="navigateTo('/turbine/monitor/solar-farm')">
+        <div class="scene-card small">
           <img src="/images/ev.png" class="scene-image" alt="光伏电站" />
           <div class="data-labels">
-            <!-- 辐照度 -->
             <div class="data-item" style="left: 5%; top: 10%">
               <div class="data-content">
                 <div class="label">辐照度</div>
                 <div class="value">1361 <span class="unit">W/m²</span></div>
               </div>
             </div>
-            <!-- 组件温度 -->
             <div class="data-item" style="left: 5%; bottom: 25%">
               <div class="data-content">
                 <div class="label">组件温度</div>
@@ -63,7 +59,6 @@
         <div class="scene-card small" @click="navigateTo('/turbine-monitor')">
           <canvas ref="turbineCanvas" class="scene-canvas"></canvas>
           <div class="data-labels">
-            <!-- 左上区域 -->
             <div class="data-item" style="left: 5%; top: 8%">
               <div class="data-content">
                 <div class="label">风速</div>
@@ -76,8 +71,6 @@
                 <div class="value">22.5 <span class="unit">N</span></div>
               </div>
             </div>
-
-            <!-- 左下区域 -->
             <div class="data-item" style="left: 5%; bottom: 30%">
               <div class="data-content">
                 <div class="label">主轴前轴承</div>
@@ -90,8 +83,6 @@
                 <div class="value">0.02 <span class="unit">g</span></div>
               </div>
             </div>
-
-            <!-- 右下区域 -->
             <div class="data-item" style="right: 5%; bottom: 30%">
               <div class="data-content">
                 <div class="label">发电机前轴承</div>
@@ -129,6 +120,8 @@ let camera: THREE.PerspectiveCamera | null = null
 let renderer: THREE.WebGLRenderer | null = null
 let turbineModel: THREE.Group | null = null
 let animationId: number | null = null
+let mixer: THREE.AnimationMixer | null = null
+let clock: THREE.Clock | null = null
 
 const navigateTo = (path: string) => {
   router.push(path)
@@ -157,10 +150,10 @@ const initTurbineThumbnail = () => {
   scene = new THREE.Scene()
   scene.background = new THREE.Color(0x0a1929)
 
-  // 创建相机 - 调整视角使模型更大更居中
+  // 创建相机 - 调整视角使模型更大更居中，提高视角以显示扇叶
   camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 2000)
-  camera.position.set(0, 40, 90)
-  camera.lookAt(0, 30, 0)
+  camera.position.set(0, 110, 120)
+  camera.lookAt(0, 80, 0)
 
   // 创建渲染器
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
@@ -206,9 +199,9 @@ const initTurbineThumbnail = () => {
       console.log('[ProcessOverview] 模型尺寸:', size)
       console.log('[ProcessOverview] 模型中心:', center)
 
-      // 根据模型尺寸自动缩放 - 调整到 160 单位
+      // 根据模型尺寸自动缩放 - 调整到 300 单位（增大模型）
       const maxDim = Math.max(size.x, size.y, size.z)
-      const scale = 160 / maxDim
+      const scale = 400 / maxDim
 
       turbineModel.scale.set(scale, scale, scale)
 
@@ -219,8 +212,41 @@ const initTurbineThumbnail = () => {
         0
       )
 
+      // 将模型外壳材质改为白色
+      turbineModel.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          console.log('[ProcessOverview] 发现网格:', child.name, '材质类型:', child.material)
+
+          // 创建新的白色材质替换原材质
+          const whiteMaterial = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            metalness: 0.3,
+            roughness: 0.5
+          })
+
+          if (Array.isArray(child.material)) {
+            child.material = child.material.map(() => whiteMaterial.clone())
+          } else {
+            child.material = whiteMaterial
+          }
+        }
+      })
+
       console.log('[ProcessOverview] 应用缩放:', scale)
       console.log('[ProcessOverview] 模型位置:', turbineModel.position)
+      console.log('[ProcessOverview] 模型材质已替换为白色')
+
+      // 播放模型自带的扇叶旋转动画
+      if (gltf.animations && gltf.animations.length > 0) {
+        mixer = new THREE.AnimationMixer(turbineModel)
+        const clip = gltf.animations[0]
+        const action = mixer.clipAction(clip)
+        action.play()
+        clock = new THREE.Clock()
+        console.log('[ProcessOverview] 扇叶旋转动画已启动，动画名称:', clip.name)
+      } else {
+        console.log('[ProcessOverview] 模型无内置动画')
+      }
 
       scene?.add(turbineModel)
     },
@@ -232,9 +258,15 @@ const initTurbineThumbnail = () => {
     }
   )
 
-  // 动画循环 - 停止旋转，只渲染
+  // 动画循环
   const animate = () => {
     animationId = requestAnimationFrame(animate)
+
+    // 更新动画混合器
+    if (mixer && clock) {
+      mixer.update(clock.getDelta())
+    }
+
     renderer?.render(scene!, camera!)
   }
 
@@ -267,7 +299,6 @@ const cleanup = () => {
 }
 
 onMounted(() => {
-  // 延迟初始化，确保 DOM 完全渲染
   setTimeout(() => {
     initTurbineThumbnail()
   }, 100)
@@ -293,28 +324,24 @@ onBeforeUnmount(() => {
   width: 100%;
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
-  overflow-x: hidden;
-  /* 优化滚动性能 */
-  -webkit-overflow-scrolling: touch;
-  will-change: scroll-position;
+  overflow: hidden;
 }
 
 .content {
   flex: 1;
-  padding: 20px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  min-height: 800px;
+  gap: 8px;
+  min-height: 0;
 }
 
 .video-overlay {
   position: absolute;
-  top: 20px;
-  right: 20px;
-  width: 500px;
-  height: 300px;
+  top: 10px;
+  right: 10px;
+  width: 30%;
+  height: 70%;
   border: 2px solid rgba(0, 212, 255, 0.5);
   border-radius: 12px;
   overflow: hidden;
@@ -344,13 +371,13 @@ onBeforeUnmount(() => {
   }
 
   &.large {
-    flex: 0 0 400px;
-    min-height: 400px;
+    flex: 1;
+    min-height: 0;
   }
 
   &.small {
     flex: 1;
-    min-height: 350px;
+    min-height: 0;
   }
 }
 
@@ -475,8 +502,9 @@ onBeforeUnmount(() => {
 }
 
 .bottom-row {
-  flex: 0 0 48%;
+  flex: 0.85;
   display: flex;
-  gap: 20px;
+  gap: 8px;
+  min-height: 0;
 }
 </style>

@@ -33,85 +33,13 @@ import './styles/turbine-fonts.scss'
 import '../public/static/rcscada/xgplayer.css'
 
 window.addEventListener('error', (event) => {
-  // 忽略跨域脚本错误（通常为无关紧要的第三方脚本报错）和常见的 ResizeObserver 良性报错
-  if (event.message === 'Script error.' || (event.message && event.message.includes('ResizeObserver'))) {
-    return;
-  }
-
-  const errDiv = document.createElement('div');
-  errDiv.style.position = 'fixed';
-  errDiv.style.top = '0';
-  errDiv.style.left = '0';
-  errDiv.style.width = '100%';
-  errDiv.style.backgroundColor = 'red';
-  errDiv.style.color = 'white';
-  errDiv.style.zIndex = '999999';
-  errDiv.style.padding = '20px';
-  errDiv.style.display = 'flex';
-  errDiv.style.justifyContent = 'space-between';
-  errDiv.style.alignItems = 'center';
-  
-  const textSpan = document.createElement('span');
-  textSpan.innerText = `Error: ${event.message} at ${event.filename}:${event.lineno}:${event.colno}`;
-  errDiv.appendChild(textSpan);
-  
-  const closeBtn = document.createElement('button');
-  closeBtn.innerText = '关闭';
-  closeBtn.style.cursor = 'pointer';
-  closeBtn.style.padding = '4px 12px';
-  closeBtn.style.color = 'black';
-  closeBtn.style.backgroundColor = 'white';
-  closeBtn.style.border = 'none';
-  closeBtn.style.borderRadius = '4px';
-  closeBtn.onclick = () => {
-    if (document.body.contains(errDiv)) {
-      document.body.removeChild(errDiv);
-    }
-  };
-  errDiv.appendChild(closeBtn);
-  
-  document.body.appendChild(errDiv);
+  // 静默处理，不在界面显示错误
+  console.warn('[Error]', event.message, event.filename, event.lineno)
 });
 
 window.addEventListener('unhandledrejection', (event) => {
-  // 同样可以忽略某些不需要展示在界面的 Promise 报错
-  if (event.reason && event.reason.message === 'Script error.') {
-    return;
-  }
-
-  const errDiv = document.createElement('div');
-  errDiv.style.position = 'fixed';
-  errDiv.style.top = '50px';
-  errDiv.style.left = '0';
-  errDiv.style.width = '100%';
-  errDiv.style.backgroundColor = 'orange';
-  errDiv.style.color = 'black';
-  errDiv.style.zIndex = '999999';
-  errDiv.style.padding = '20px';
-  errDiv.style.display = 'flex';
-  errDiv.style.justifyContent = 'space-between';
-  errDiv.style.alignItems = 'center';
-  
-  const textSpan = document.createElement('span');
-  textSpan.innerText = `Unhandled Rejection: ${event.reason}`;
-  errDiv.appendChild(textSpan);
-  
-  const closeBtn = document.createElement('button');
-  closeBtn.innerText = '关闭';
-  closeBtn.style.cursor = 'pointer';
-  closeBtn.style.padding = '4px 12px';
-  closeBtn.style.color = 'black';
-  closeBtn.style.backgroundColor = 'white';
-  closeBtn.style.border = 'none';
-  closeBtn.style.borderRadius = '4px';
-  closeBtn.onclick = () => {
-    if (document.body.contains(errDiv)) {
-      document.body.removeChild(errDiv);
-    }
-  };
-  errDiv.appendChild(closeBtn);
-  
-  document.body.appendChild(errDiv);
+  // 静默处理，不在界面显示错误
+  console.warn('[UnhandledRejection]', event.reason)
 });
 
 const app = createApp(App)

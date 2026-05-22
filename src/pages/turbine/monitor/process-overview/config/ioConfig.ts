@@ -43,25 +43,25 @@ export const DEFAULT_IO_CONFIG: IOPointConfig = {
   // 格式：点位名称 => { key: 完整的监控点ID, pointId: 点位ID }
   // 监控点ID格式：t_{deviceId}_deviceId_{pointName}
   points: {
-    // DI 输入点（Digital Input）
-    DI0: { key: 't_b5928122fe01137e_deviceId_DI0', pointId: 12598 }, // address="0", name="开关0"
-    DI1: { key: 't_b5928122fe01137e_deviceId_DI1', pointId: 12604 }, // address="1", name="开关1"
-    DI2: { key: 't_b5928122fe01137e_deviceId_DI2', pointId: 12603 }, // address="2", name="开关2"
-    DI3: { key: 't_b5928122fe01137e_deviceId_DI3', pointId: 12601 }, // address="3", name="开关3"
-    DI4: { key: 't_b5928122fe01137e_deviceId_DI4', pointId: 18234 }, // address="4", name="开关4"
-    DI5: { key: 't_b5928122fe01137e_deviceId_DI5', pointId: 18235 }, // address="5", name="DI5"
-    DI6: { key: 't_b5928122fe01137e_deviceId_DI6', pointId: 18236 }, // address="6", name="DI6"
-    DI7: { key: 't_b5928122fe01137e_deviceId_DI7', pointId: 18237 }, // address="7", name="DI7"
+    // DI 回显点（WS推送数据）— 上方指示灯回显
+    DI0: { key: 't_b5928122fe01137e_deviceId_DI0', pointId: 12598 },
+    DI1: { key: 't_b5928122fe01137e_deviceId_DI1', pointId: 12604 },
+    DI2: { key: 't_b5928122fe01137e_deviceId_DI2', pointId: 12603 },
+    DI3: { key: 't_b5928122fe01137e_deviceId_DI3', pointId: 12601 },
+    DI4: { key: 't_b5928122fe01137e_deviceId_DI4', pointId: 18234 },
+    DI5: { key: 't_b5928122fe01137e_deviceId_DI5', pointId: 18235 },
+    DI6: { key: 't_b5928122fe01137e_deviceId_DI6', pointId: 18236 },
+    DI7: { key: 't_b5928122fe01137e_deviceId_DI7', pointId: 18237 },
 
-    // DO 输出点（Digital Output）
-    DO0: { key: 't_b5928122fe01137e_deviceId_DO0', pointId: 12610 }, // address="0", name="DO0"
-    DO1: { key: 't_b5928122fe01137e_deviceId_DO1', pointId: 12611 }, // address="1", name="DO1"
-    DO2: { key: 't_b5928122fe01137e_deviceId_DO2', pointId: 12617 }, // address="2", name="DO2"
-    DO3: { key: 't_b5928122fe01137e_deviceId_DO3', pointId: 18240 }, // address="3", name="DO3"
-    DO4: { key: 't_b5928122fe01137e_deviceId_DO4', pointId: 18238 }, // address="4", name="DO4"
-    DO5: { key: 't_b5928122fe01137e_deviceId_DO5', pointId: 18239 }, // address="5", name="DO5"
-    DO6: { key: 't_b5928122fe01137e_deviceId_DO6', pointId: 18241 }, // address="6", name="DO6"
-    DO7: { key: 't_b5928122fe01137e_deviceId_DO7', pointId: 12616 }, // address="7", name="DO7"
+    // DO 控制点（下发命令）— 下方按钮下发
+    DO0: { key: 't_b5928122fe01137e_deviceId_DO0', pointId: 12610 },
+    DO1: { key: 't_b5928122fe01137e_deviceId_DO1', pointId: 12611 },
+    DO2: { key: 't_b5928122fe01137e_deviceId_DO2', pointId: 12617 },
+    DO3: { key: 't_b5928122fe01137e_deviceId_DO3', pointId: 18240 },
+    DO4: { key: 't_b5928122fe01137e_deviceId_DO4', pointId: 18238 },
+    DO5: { key: 't_b5928122fe01137e_deviceId_DO5', pointId: 18239 },
+    DO6: { key: 't_b5928122fe01137e_deviceId_DO6', pointId: 18241 },
+    DO7: { key: 't_b5928122fe01137e_deviceId_DO7', pointId: 12616 },
   }
 }
 

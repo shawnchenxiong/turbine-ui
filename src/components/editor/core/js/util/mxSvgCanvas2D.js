@@ -238,7 +238,7 @@ mxSvgCanvas2D.prototype.strokeTolerance = 0;
  * 
  * Minimum stroke width for output.
  */
-mxSvgCanvas2D.prototype.minStrokeWidth = 1;
+mxSvgCanvas2D.prototype.minStrokeWidth = 0.01;
 
 /**
  * Variable: refCount
@@ -752,7 +752,15 @@ mxSvgCanvas2D.prototype.updateStroke = function()
 	
 	var sw = this.getCurrentStrokeWidth();
 	
-	if (sw != 1)
+	if (sw < 1)
+	{
+		// Simulate sub-pixel rendering by proportionally reducing opacity for lines thinner than 1px.
+		// This ensures 0.5px and 0.1px lines are visibly distinguishable from 1px lines at normal scale.
+		var currentOpacity = (s.alpha < 1 || s.strokeAlpha < 1) ? (s.alpha * s.strokeAlpha) : 1;
+		this.node.setAttribute('stroke-opacity', String(currentOpacity * sw));
+		this.node.setAttribute('stroke-width', 1);
+	}
+	else if (sw != 1)
 	{
 		this.node.setAttribute('stroke-width', sw);
 	}

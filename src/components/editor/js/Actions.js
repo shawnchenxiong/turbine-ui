@@ -407,11 +407,29 @@ Actions.prototype.init = function () {
         }
 
         var originalPanelName = mxUtils.getValue(style, 'originalPanelName', null);
-        var currentName = originalPanelName || cell.value || '已存控制面板';
+        
+        // 优先提取并清理文本内容 (去除可能的 HTML 标签)
+        var cellValue = cell.value;
+        if (typeof cellValue === 'object' && cellValue != null && cellValue.nodeType === 1) {
+            cellValue = cellValue.getAttribute('label');
+        }
+        if (typeof cellValue === 'string') {
+            cellValue = cellValue.replace(/<[^>]+>/g, '').trim();
+        } else {
+            cellValue = '';
+        }
+
+        // 优先级：当前文本内容 > 原有控制面板名称 > 默认名称
+        var currentName = cellValue || originalPanelName || '已存控制面板';
         if (typeof currentName !== 'string') currentName = '';
 
         var refreshSidebar = function () {
             if (ui.sidebar) {
+                ui.sidebar.clearCPCacheStore();
+                // Also invalidate custom component cache
+                if (typeof ui.sidebar.clearCCStore === 'function') ui.sidebar.clearCCStore();
+                // Clear in-flight promise to prevent stale data
+                ui.sidebar._sharedPanelsPromise = null;
                 var palette = ui.sidebar.palettes['storedControlPanel'];
                 if (palette && palette[1] && palette[1].firstChild) {
                     ui.sidebar.refreshStoredControlPanels(palette[1].firstChild);
@@ -426,6 +444,33 @@ Actions.prototype.init = function () {
             // 关键修复：如果用户框选了包含父级和子级的多个图元，防止在添加到 tempModel 时打平嵌套结构
             var topmostCells = graph.model.getTopmostCells(rawCells);
             var clones = graph.cloneCells(topmostCells);
+
+            // 检测子组件中是否有绑定 regexField，自动标记为正则面板
+            var hasRegexField = false;
+            var checkRegexInChildren = function (parent) {
+                var childCount = graph.getModel().getChildCount(parent);
+                for (var ci = 0; ci < childCount; ci++) {
+                    var child = graph.getModel().getChildAt(parent, ci);
+                    var childStyle = graph.getCellStyle(child);
+                    var rf = mxUtils.getValue(childStyle, 'regexField', '');
+                    if (rf && rf.length > 0) {
+                        hasRegexField = true;
+                        return;
+                    }
+                    checkRegexInChildren(child);
+                }
+            };
+            checkRegexInChildren(cell);
+
+            // 如果子组件有 regexField 绑定，给克隆的面板添加 ctrlPanelType=regex
+            if (hasRegexField && clones.length > 0) {
+                var panelClone = clones[0];
+                var panelStyle = panelClone.getStyle ? panelClone.getStyle() : '';
+                if (panelStyle.indexOf('ctrlPanelType=') === -1) {
+                    panelStyle += ';ctrlPanelType=regex;';
+                    if (panelClone.setStyle) panelClone.setStyle(panelStyle);
+                }
+            }
 
             // Wrap clones in a temporary graph model to ensure correct Structure (Root -> Layer -> Cells)
             var tempModel = new mxGraphModel();

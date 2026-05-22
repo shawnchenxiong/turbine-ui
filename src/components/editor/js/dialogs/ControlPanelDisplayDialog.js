@@ -33,6 +33,30 @@ function ControlPanelDisplayDialog(app, panelOrId, triggerContext) {
     }
 }
 
+/**
+ * 获取全屏状态下的挂载父容器和视口尺寸。
+ * 全屏模式下，mxWindow 必须追加到全屏容器内（top layer），否则会被全屏元素遮挡。
+ */
+ControlPanelDisplayDialog.prototype.getFullscreenContext = function() {
+    var fsElement = document.fullscreenElement ||
+        document.webkitFullscreenElement ||
+        document.msFullscreenElement ||
+        document.mozFullScreenElement ||
+        null;
+    if (fsElement) {
+        return {
+            mountParent: fsElement,
+            viewportWidth: fsElement.clientWidth,
+            viewportHeight: fsElement.clientHeight
+        };
+    }
+    return {
+        mountParent: document.body,
+        viewportWidth: document.body.clientWidth,
+        viewportHeight: document.body.clientHeight
+    };
+};
+
 function getStyleProp(cell, graph, propKey, defValue = '') {
     if (!cell) return defValue;
 
@@ -96,26 +120,42 @@ ControlPanelDisplayDialog.prototype.show = async function () {
     var triggerGeo = this.getTriggerGeometry();
 
     // ====================================================================
-    // 【优化】在显示 loading 壳体前，先尝试提取面板真实尺寸，解决闪烁问题
+    // 【优化】在创建 shell 前，尝试同步获取面板数据并解析真实尺寸
+    // 第二次打开时缓存命中，shell 直接用真实尺寸，展开动画即最终尺寸，
+    // 避免"先展开到默认大小，再过渡到真实大小"的两段动画问题
     // ====================================================================
     var targetW = 280;
     var targetH = 400;
-    
-    // 如果已经有面板内容，尝试解析实际尺寸
-    if (this.panel && this.panel.content) {
+
+    // 同步解析面板 XML 中的 swimlane 尺寸
+    var parsePanelSize = function (content) {
         try {
-            var doc = mxUtils.parseXml(this.panel.content);
+            var doc = mxUtils.parseXml(content);
             var root = doc.documentElement;
             var swimlane = root.querySelector('mxCell[style*="swimlane"]');
             if (swimlane) {
                 var geo = swimlane.querySelector('mxGeometry');
                 if (geo) {
-                    targetW = parseFloat(geo.getAttribute('width')) || targetW;
-                    targetH = parseFloat(geo.getAttribute('height')) || targetH;
+                    return {
+                        w: parseFloat(geo.getAttribute('width')) || 0,
+                        h: parseFloat(geo.getAttribute('height')) || 0
+                    };
                 }
             }
-        } catch(e) {
-            console.warn('[尺寸同步] 解析面板XML失败', e);
+        } catch (e) { /* ignore */ }
+        return null;
+    };
+
+    // 按优先级同步获取面板内容：构造函数传入 > 内存缓存
+    var earlyPanel = this.panel && this.panel.content ? this.panel : null;
+    if (!earlyPanel && _panelCache[this.panelId] && _panelCache[this.panelId].panel && _panelCache[this.panelId].panel.content) {
+        earlyPanel = _panelCache[this.panelId].panel;
+    }
+    if (earlyPanel) {
+        var size = parsePanelSize(earlyPanel.content);
+        if (size && size.w > 0 && size.h > 0) {
+            targetW = size.w;
+            targetH = size.h;
         }
     }
 
@@ -269,14 +309,15 @@ ControlPanelDisplayDialog.prototype.getTriggerGeometry = function() {
             };
         }
     }
-    // 降级：返回屏幕中心点
+    // 降级：返回视口中心点（兼容全屏模式）
+    var ctx = this.getFullscreenContext();
     return {
-        x: document.body.clientWidth / 2 - 40,
-        y: document.body.clientHeight / 2 - 40,
+        x: ctx.viewportWidth / 2 - 40,
+        y: ctx.viewportHeight / 2 - 40,
         width: 80,
         height: 80,
-        centerX: document.body.clientWidth / 2,
-        centerY: document.body.clientHeight / 2
+        centerX: ctx.viewportWidth / 2,
+        centerY: ctx.viewportHeight / 2
     };
 };
 
@@ -330,12 +371,19 @@ ControlPanelDisplayDialog.prototype.createLoadingShell = function(triggerGeo, ta
         '<div style="color:rgba(0,210,255,0.7);font-size:13px;font-family:Arial,sans-serif;animation:rcPanelLoadingPulse 1.5s ease-in-out infinite;">加载控制面板...</div>';
     container.appendChild(loadingEl);
 
-    // 窗口最终位置(屏幕中央)
-    var finalX = (document.body.clientWidth - shellW) / 2;
-    var finalY = (document.body.clientHeight - shellH) / 2;
+    // 窗口最终位置(屏幕中央)——兼容全屏模式
+    var fsCtx = this.getFullscreenContext();
+    var finalX = (fsCtx.viewportWidth - shellW) / 2;
+    var finalY = (fsCtx.viewportHeight - shellH) / 2;
 
     // 创建 mxWindow（放置在最终位置）
     var wnd = new mxWindow('控制面板', container, finalX, finalY, shellW, shellH, false, true);
+
+    // 【全屏兼容】将窗口追加到全屏容器内，避免被 top layer 遮挡
+    if (fsCtx.mountParent !== document.body && wnd.div) {
+        fsCtx.mountParent.appendChild(wnd.div);
+        // 全屏容器通常 position 非static，absolute定位的子元素相对它定位，无需额外调整
+    }
     wnd.minimizable = false;
     wnd.maximizable = false;
     wnd.setScrollable(false);
@@ -346,6 +394,9 @@ ControlPanelDisplayDialog.prototype.createLoadingShell = function(triggerGeo, ta
     if (wnd.table != null && wnd.table.rows.length > 0) {
         wnd.table.rows[0].style.display = 'none';
     }
+
+    // ── 先让窗口可见，再设置动画初始态 ──
+    wnd.setVisible(true);
 
     // ── 动画核心：从组件位置/尺寸 → 屏幕中央 ──
     if (wnd.div != null) {
@@ -358,7 +409,7 @@ ControlPanelDisplayDialog.prototype.createLoadingShell = function(triggerGeo, ta
         // 计算缩放比例：组件尺寸 / 窗口尺寸
         var scaleX = triggerGeo.width / shellW;
         var scaleY = triggerGeo.height / shellH;
-        var initScale = Math.max(0.05, Math.min(scaleX, scaleY)); // 取较小值保持比例，但不小于0.05
+        var initScale = Math.max(0.05, Math.min(scaleX, scaleY));
 
         // 计算位移：从窗口最终中心到组件中心的偏移
         var wndCenterX = finalX + shellW / 2;
@@ -366,22 +417,19 @@ ControlPanelDisplayDialog.prototype.createLoadingShell = function(triggerGeo, ta
         var offsetX = triggerGeo.centerX - wndCenterX;
         var offsetY = triggerGeo.centerY - wndCenterY;
 
-        // 初始状态：定位到组件位置 + 缩放到组件尺寸 + 半透明
+        // 第一步：显式禁用 transition，设置初始状态（组件位置 + 缩小 + 半透明）
+        wnd.div.style.transition = 'none';
         wnd.div.style.transformOrigin = '50% 50%';
         wnd.div.style.transform = 'translate(' + offsetX + 'px, ' + offsetY + 'px) scale(' + initScale + ')';
         wnd.div.style.opacity = '0.2';
-        // 不设 transition，让初始态立即生效
 
-        // 下一帧启动展开动画
-        requestAnimationFrame(function () {
-            // 设置动画过渡
-            wnd.div.style.transition = 'transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease-out';
-            requestAnimationFrame(function () {
-                // 展开到屏幕中央，恢复原始尺寸
-                wnd.div.style.transform = 'translate(0, 0) scale(1)';
-                wnd.div.style.opacity = '1';
-            });
-        });
+        // 第二步：强制浏览器同步计算布局，确保初始状态已提交到渲染引擎
+        void wnd.div.getBoundingClientRect();
+
+        // 第三步：启用 transition 并设置最终状态，浏览器检测到状态变化触发过渡动画
+        wnd.div.style.transition = 'transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease-out';
+        wnd.div.style.transform = 'translate(0, 0) scale(1)';
+        wnd.div.style.opacity = '1';
 
         // 保存触发几何信息和窗口位置，供关闭动画和后续内容填充时使用
         wnd._rcTriggerGeo = triggerGeo;
@@ -407,8 +455,6 @@ ControlPanelDisplayDialog.prototype.createLoadingShell = function(triggerGeo, ta
     container.appendChild(closeBtn);
 
     // 【注意】点击外部关闭在 createDialog 中注册，此处暂不注册，避免 loading 态被误关闭
-
-    wnd.setVisible(true);
 
     return { wnd: wnd, container: container, loadingEl: loadingEl };
 };
@@ -1791,8 +1837,9 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
 
     // 8. 【修复】将新 container 放入 mxWindow 的 td 中，替换 loading 壳体
     //    不再复用 shellContainer（因为离屏测量时 container 被移到了 body 再移除）
-    var finalX = (document.body.clientWidth - w) / 2;
-    var finalY = (document.body.clientHeight - h) / 2;
+    var fsCtx2 = this.getFullscreenContext();
+    var finalX = (fsCtx2.viewportWidth - w) / 2;
+    var finalY = (fsCtx2.viewportHeight - h) / 2;
 
     // 将新的 container 替换 shellContainer 放入 wnd.td
     if (wnd.td != null) {
@@ -1822,36 +1869,44 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
         wnd.div.style.border = '1px solid ' + wndBorderColor;
         wnd.div.style.background = container.style.background;
 
-        // 确保初始展开动画（从组件位置到 loading 壳体中央）已完成
-        // 清除 transform（loading 阶段的展开动画可能还在播放）
-        wnd.div.style.transition = 'none';
-        wnd.div.style.transform = 'translate(0, 0) scale(1)';
-        wnd.div.style.opacity = '1';
+        var shellW = wnd._rcFinalPos ? wnd._rcFinalPos.w : 0;
+        var shellH = wnd._rcFinalPos ? wnd._rcFinalPos.h : 0;
+        // 判断 shell 尺寸与面板真实尺寸是否一致（容差 2px）
+        var sizeMatch = Math.abs(shellW - w) < 2 && Math.abs(shellH - h) < 2;
 
-        // 强制 reflow，让 transition:none 和 transform 重置立即生效
-        void wnd.div.offsetHeight;
+        var applySizeTransition = function () {
+            if (!wnd.div) return;
 
-        // 设置 CSS transition 用于平滑过渡位置和尺寸
-        wnd.div.style.transition = 'left 0.35s cubic-bezier(0.22, 1, 0.36, 1), ' +
-                                   'top 0.35s cubic-bezier(0.22, 1, 0.36, 1), ' +
-                                   'width 0.35s cubic-bezier(0.22, 1, 0.36, 1), ' +
-                                   'height 0.35s cubic-bezier(0.22, 1, 0.36, 1)';
+            // 清除展开动画的 transform，回到自然定位
+            wnd.div.style.transition = 'none';
+            wnd.div.style.transform = 'translate(0, 0) scale(1)';
+            wnd.div.style.opacity = '1';
+            void wnd.div.offsetHeight;
 
-        // 更新窗口位置和尺寸（触发平滑过渡动画）
-        wnd.div.style.left = finalX + 'px';
-        wnd.div.style.top = finalY + 'px';
-        wnd.div.style.width = w + 'px';
-        wnd.div.style.height = h + 'px';
-
-        // 更新保存的最终位置信息（供关闭动画使用）
-        wnd._rcFinalPos = { x: finalX, y: finalY, w: w, h: h };
-
-        // 过渡完成后清除 transition，避免影响后续窗口操作
-        setTimeout(function () {
-            if (wnd.div) {
-                wnd.div.style.transition = 'none';
+            if (sizeMatch) {
+                // shell 尺寸已与面板一致（缓存命中时），直接定位，无需尺寸过渡
+                wnd.div.style.left = finalX + 'px';
+                wnd.div.style.top = finalY + 'px';
+                wnd._rcFinalPos = { x: finalX, y: finalY, w: w, h: h };
+            } else {
+                // 首次加载，shell 尺寸为默认值，需要平滑过渡到真实尺寸
+                wnd.div.style.transition = 'left 0.35s cubic-bezier(0.22, 1, 0.36, 1), ' +
+                                           'top 0.35s cubic-bezier(0.22, 1, 0.36, 1), ' +
+                                           'width 0.35s cubic-bezier(0.22, 1, 0.36, 1), ' +
+                                           'height 0.35s cubic-bezier(0.22, 1, 0.36, 1)';
+                wnd.div.style.left = finalX + 'px';
+                wnd.div.style.top = finalY + 'px';
+                wnd.div.style.width = w + 'px';
+                wnd.div.style.height = h + 'px';
+                wnd._rcFinalPos = { x: finalX, y: finalY, w: w, h: h };
+                setTimeout(function () {
+                    if (wnd.div) wnd.div.style.transition = 'none';
+                }, 400);
             }
-        }, 400);
+        };
+
+        // 等展开动画（420ms）播完再操作，避免打断
+        setTimeout(applySizeTransition, 450);
     }
 
     // 9. 点击外部关闭

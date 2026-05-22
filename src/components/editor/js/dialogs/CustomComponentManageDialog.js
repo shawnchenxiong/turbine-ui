@@ -1,6 +1,7 @@
 /* eslint-disable */
 import { mxUtils } from '../../core/mxgraph';
 import api from '../utils/api';
+import { exportCustomComponent } from "../utils/ccImportExport";
 
 export default CustomComponentManageDialog;
 
@@ -67,6 +68,15 @@ CustomComponentManageDialog.prototype._getQueryParam = function (name) {
  */
 CustomComponentManageDialog.prototype._loadList = function (callback) {
     var self = this;
+    var sidebar = this.editorUi.sidebar;
+
+    // 优先使用 Sidebar 中的内存缓存
+    if (sidebar && sidebar.customComponentList) {
+        self._renderTable(sidebar.customComponentList);
+        if (callback) callback();
+        return;
+    }
+
     var scadaId = this._getQueryParam('scadaId') || this._getQueryParam('id') || this._getQueryParam('deviceId') || '';
 
     // 统一解析函数
@@ -201,9 +211,18 @@ CustomComponentManageDialog.prototype._createRow = function (item) {
 
         api.deleteControlPanelRemote({ id: item.id }).then(function (res) {
             if (res && (res.code === 200 || res.code === 0 || res.success)) {
-                self._loadList(function () {
-                    if (self.onRefresh) self.onRefresh();
-                });
+                // 立即更新 UI，避免等待接口回包慢导致弹窗列表不更新
+                tr.parentNode.removeChild(tr);
+                
+                // 同步删除缓存中的数据
+                var sidebar = self.editorUi.sidebar;
+                if (sidebar && sidebar.customComponentList) {
+                    sidebar.customComponentList = sidebar.customComponentList.filter(function(c) {
+                        return c.id !== item.id;
+                    });
+                }
+                
+                if (self.onRefresh) self.onRefresh();
             } else {
                 alert('删除失败: ' + ((res && res.message) || '未知错误'));
                 delSpan.textContent = '删除';
@@ -217,6 +236,15 @@ CustomComponentManageDialog.prototype._createRow = function (item) {
             delSpan.style.cursor = 'pointer';
         });
     });
+
+    var exportSpan = document.createElement('span');
+    exportSpan.style.cssText = 'color:#1890ff;cursor:pointer;font-size:12px;margin-right:12px;';
+    exportSpan.textContent = '导出';
+    exportSpan.addEventListener('click', function () {
+        exportCustomComponent(item);
+    });
+
+    tdOp.appendChild(exportSpan);
     tdOp.appendChild(delSpan);
     tr.appendChild(tdOp);
 

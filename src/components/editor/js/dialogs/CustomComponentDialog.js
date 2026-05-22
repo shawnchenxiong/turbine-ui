@@ -318,14 +318,43 @@ CustomComponentDialog.prototype._handleUpload = function () {
     input.addEventListener('change', function (evt) {
         var file = evt.target.files[0];
         if (!file) return;
-        api.uploadFile(file).then(function (res) {
+
+        // Show uploading state with progress bar
+        self.uploadArea.innerHTML = '';
+        var progressBar = document.createElement('div');
+        progressBar.style.cssText = 'width:100%;height:6px;background:#e8e8e8;border-radius:3px;overflow:hidden;margin:8px 0;';
+        var progressFill = document.createElement('div');
+        progressFill.style.cssText = 'width:0%;height:100%;background:#1890ff;border-radius:3px;transition:width 0.2s;';
+        progressBar.appendChild(progressFill);
+
+        var statusText = document.createElement('div');
+        statusText.style.cssText = 'font-size:12px;color:#666;text-align:center;';
+        statusText.textContent = '上传中... 0%';
+
+        var fileName = document.createElement('div');
+        fileName.style.cssText = 'font-size:12px;color:#999;text-align:center;margin-bottom:4px;word-break:break-all;';
+        fileName.textContent = file.name;
+
+        self.uploadArea.appendChild(fileName);
+        self.uploadArea.appendChild(progressBar);
+        self.uploadArea.appendChild(statusText);
+
+        api.uploadFile(file, {
+            onUploadProgress: function (e) {
+                if (e.total > 0) {
+                    var pct = Math.round(e.loaded / e.total * 100);
+                    progressFill.style.width = pct + '%';
+                    statusText.textContent = '上传中... ' + pct + '%';
+                }
+            }
+        }).then(function (res) {
             if (res && res.code === 200) {
                 self.imageUrl = res.data;
                 self.uploadArea.innerHTML = '';
                 if (is3D) {
                     var info = document.createElement('div');
-                    info.style.cssText = 'font-size:13px;color:#1890ff;word-break:break-all;';
-                    info.textContent = file.name;
+                    info.style.cssText = 'font-size:13px;color:#52c41a;word-break:break-all;';
+                    info.textContent = '✓ ' + file.name;
                     self.uploadArea.appendChild(info);
                     var hint = document.createElement('div');
                     hint.style.cssText = 'font-size:11px;color:#999;margin-top:4px;';
@@ -342,10 +371,10 @@ CustomComponentDialog.prototype._handleUpload = function () {
                     self.uploadArea.appendChild(hint);
                 }
             } else {
-                alert('上传失败');
+                self.uploadArea.innerHTML = '<div style="font-size:13px;color:#ff4d4f;">上传失败</div>';
             }
         }).catch(function () {
-            alert('上传失败');
+            self.uploadArea.innerHTML = '<div style="font-size:13px;color:#ff4d4f;">上传失败</div>';
         });
     });
     input.click();

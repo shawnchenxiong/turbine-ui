@@ -111,6 +111,10 @@ import mxRc_formulaCalculator from "./expands/mxRc_formulaCalculator";
 import mxRc_panelKnob from "./expands/mxRc_panelKnob";
 import mxRc_stepAdjuster from "./expands/mxRc_stepAdjuster";
 import mxRc_miniGauge from "./expands/mxRc_miniGauge";
+// 七段数码管组件 - 工业风格数字显示器
+import mxRc_sevenSegmentDisplay from "./expands/mxRc_sevenSegmentDisplay";
+// 三维七段数码管组件
+import mxRc_3dSevenSegmentDisplay from "./expands/mxRc_3dSevenSegmentDisplay";
 
 export { ShapesExpands };
 
@@ -203,6 +207,10 @@ mxCellRenderer.registerShape(mxRc_panelKnob.prototype.cst.SHAPE_NAME, mxRc_panel
 mxCellRenderer.registerShape(mxRc_stepAdjuster.prototype.cst.SHAPE_NAME, mxRc_stepAdjuster);
 // 注册公式计算器组件
 mxCellRenderer.registerShape(mxRc_formulaCalculator.prototype.cst.SHAPE_NAME, mxRc_formulaCalculator);
+// 注册七段数码管组件
+mxCellRenderer.registerShape(mxRc_sevenSegmentDisplay.prototype.cst.SHAPE_NAME, mxRc_sevenSegmentDisplay);
+// 注册三维七段数码管组件
+mxCellRenderer.registerShape(mxRc_3dSevenSegmentDisplay.prototype.cst.SHAPE_NAME, mxRc_3dSevenSegmentDisplay);
 
 
 function mxCabinetsCabinet(bounds, fill, stroke, strokewidth) {

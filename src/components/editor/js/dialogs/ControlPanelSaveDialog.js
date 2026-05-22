@@ -46,8 +46,6 @@ export default function ControlPanelSaveDialog(ui, defaultName, title, fn, isUpd
     td.style.display = 'flex';           // Use flex for alignment
     td.style.alignItems = 'center';
 
-    var lastStorageType = localStorage.getItem('rc_cp_storage_type');
-
     var remoteRadio = document.createElement('input');
     remoteRadio.setAttribute('type', 'radio');
     remoteRadio.setAttribute('name', 'storageType');
@@ -64,9 +62,9 @@ export default function ControlPanelSaveDialog(ui, defaultName, title, fn, isUpd
     var currentSource = panelSource;
     if (currentSource === 'remote') currentSource = 'global';
     if (currentSource === 'local') currentSource = 'project';
-    
-    // 如果没有现有的 source，则回退到 localStorage 记忆
-    var targetSource = currentSource || lastStorageType;
+
+    // 默认存储位置只跟面板当前所属一致，不再使用 localStorage 记忆
+    var targetSource = currentSource || 'project';
 
     if (targetSource === 'global') {
         remoteRadio.checked = true;
@@ -106,7 +104,6 @@ export default function ControlPanelSaveDialog(ui, defaultName, title, fn, isUpd
             name = defaultName || '';
         }
         var type = localRadio.checked ? 'project' : 'global';
-        localStorage.setItem('rc_cp_storage_type', type);
 
         // Hide dialog first
         ui.hideDialog();
@@ -124,7 +121,6 @@ export default function ControlPanelSaveDialog(ui, defaultName, title, fn, isUpd
                 name = defaultName || '';
             }
             var type = localRadio.checked ? 'project' : 'global';
-            localStorage.setItem('rc_cp_storage_type', type);
             ui.hideDialog();
             fn(name, type, 'saveAs');
         });

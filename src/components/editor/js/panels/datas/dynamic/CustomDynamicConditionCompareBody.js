@@ -212,7 +212,7 @@ CustomDynamicConditionCompareBody.prototype.refreshTableView = function () {
             td_i_val.appendChild(valInputCell.root);
         }else if(this.prop.valType === 'select'){
             let valInputCell = this.createOnlySelect({
-                option:this.prop.valSelectOptions,
+                options:this.prop.valSelectOptions,
                 textAlign: 'center',
                 disable: disable,
                 required: false,

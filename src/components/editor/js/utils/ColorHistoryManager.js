@@ -7,7 +7,7 @@
 export default class ColorHistoryManager {
     constructor(storageKey = 'rc_scada_color_history') {
         this.storageKey = storageKey;
-        this.maxRecentColors = 3; // 最近使用的颜色数量
+        this.maxRecentColors = 5; // 最近使用的颜色数量
         this.maxFavoriteColors = 10; // 最多固定常用颜色数量
         this.load();
     }

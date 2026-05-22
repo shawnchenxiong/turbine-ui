@@ -96,24 +96,22 @@ $emphasize-color: #74f7fd;
   display: grid;
   grid-template-rows: repeat(3, 1fr);
   grid-template-columns: repeat(3, 1fr);
-  grid-gap: 8px;
+  grid-gap: 4px;
   height: 100%;
-  padding-top: 8px;
+  padding-top: 4px;
 
-  $icon-size: 34px;
+  $icon-size: 24px;
   .item {
     position: relative;
     box-sizing: border-box;
-    display: grid;
-    grid-template-rows: repeat(2, 1fr);
-    grid-template-columns: $icon-size auto;
-    grid-column-gap: 10px;
-    grid-row-gap: 4px;
+    display: flex;
+    flex-direction: column;
     align-items: center;
+    justify-content: center;
     width: 100%;
     height: 100%;
-    min-height: 60px;
-    padding: 8px 12px;
+    min-height: 0;
+    padding: 4px 6px;
     overflow: hidden;
     background-color: rgba(93, 101, 122, 20%);
     &.error {
@@ -123,7 +121,6 @@ $emphasize-color: #74f7fd;
         border-radius: 50%;
       }
       .alert {
-        // display: block;
         color: #74fab022;
       }
       .label,
@@ -133,43 +130,38 @@ $emphasize-color: #74f7fd;
     }
     .icon {
       display: flex;
-      grid-row: 1 /3;
       align-items: center;
       justify-content: center;
       width: $icon-size;
       height: $icon-size;
+      font-size: 12px;
       border: 1px solid #fff;
       border-radius: 50%;
     }
     .label {
-      align-self: end;
-      padding-bottom: 2px;
-      font-size: 12px;
+      font-size: 10px;
       color: #999;
-      text-align: right;
       line-height: 1.2;
+      margin-top: 2px;
     }
     .key {
-      align-self: start;
-      padding-top: 2px;
-      font-size: 13px;
+      font-size: 12px;
       color: #fff;
-      text-align: right;
       line-height: 1.2;
       .value {
-        margin-right: 4px;
-        font-size: 16px;
+        margin-right: 2px;
+        font-size: 13px;
         font-weight: bold;
       }
       .unit {
-        font-size: 12px;
+        font-size: 10px;
       }
     }
     .alert {
       position: absolute;
-      top: 10px;
-      right: 10px;
-      font-size: 70px;
+      top: 4px;
+      right: 4px;
+      font-size: 40px;
       color: #ffffff09;
     }
   }

@@ -1851,14 +1851,17 @@ Graph.prototype.getLabel = function (cell) {
 
         // 获取自定义样式属性
         const titleFontSize = style['dataTitleFontSize'] || '12';
-        const titleColor = style['dataTitleFontColor'] || '#ffffff';
         const titleSpacing = style['dataTitleSpacing'] || '0';
 
         const valueFontSize = style['dataValueFontSize'] || '13';
-        const valueColor = style['dataValueFontColor'] || '#00ddff';
         const valueSpacing = style['dataValueSpacing'] || '8';
 
         const unitFontSize = style['dataUnitFontSize'] || '10';
+
+        // 颜色优先级：动态条件（commonFontColor → dataTitleFontColor/dataUnitFontColor，
+        // commonValueFontColor → dataValueFontColor）> 面板手动配置 > 默认值
+        const titleColor = style['dataTitleFontColor'] || '#ffffff';
+        const valueColor = style['dataValueFontColor'] || '#00ddff';
         const unitFontColor = style['dataUnitFontColor'] || '#aaaaaa';
 
         const unitText = unit ? `<span style="color:${unitFontColor};font-size:${unitFontSize}px;margin-left:2px;vertical-align:middle;position:relative;top:-1px;">${unit}</span>` : '';
@@ -6523,6 +6526,98 @@ if (typeof mxVertexHandler != 'undefined') {
             }
 
             return cells;
+        };
+
+        /**
+         * Adjusts vertical gaps between selected vertex cells.
+         * When customGap is null: uses the gap between the topmost two cells.
+         * When customGap is a number: uses that pixel value as the gap.
+         */
+        Graph.prototype.adjustVerticalGap = function (customGap) {
+            var cells = this.getSelectionCells();
+            if (cells == null || cells.length < 2) return;
+
+            var vertices = [];
+            for (var i = 0; i < cells.length; i++) {
+                if (this.getModel().isVertex(cells[i])) {
+                    var geo = this.getCellGeometry(cells[i]);
+                    if (geo != null) {
+                        var parent = this.model.getParent(cells[i]);
+                        var pstate = this.view.getState(parent);
+                        var offsetY = pstate != null ? pstate.origin.y : 0;
+                        vertices.push({ cell: cells[i], geo: geo, offsetY: offsetY, absY: geo.y + offsetY });
+                    }
+                }
+            }
+
+            if (vertices.length < 2) return;
+
+            vertices.sort(function (a, b) { return a.absY - b.absY; });
+
+            var gap = customGap != null ? customGap :
+                (vertices[1].geo.y + vertices[1].offsetY) - (vertices[0].geo.y + vertices[0].offsetY + vertices[0].geo.height);
+
+            this.getModel().beginUpdate();
+            try {
+                var prevGeo = vertices[0].geo;
+                var prevOffsetY = vertices[0].offsetY;
+                for (var i = 1; i < vertices.length; i++) {
+                    var v = vertices[i];
+                    var newGeo = v.geo.clone();
+                    newGeo.y = (prevGeo.y + prevOffsetY + prevGeo.height + gap) - v.offsetY;
+                    this.getModel().setGeometry(v.cell, newGeo);
+                    prevGeo = newGeo;
+                    prevOffsetY = v.offsetY;
+                }
+            } finally {
+                this.getModel().endUpdate();
+            }
+        };
+
+        /**
+         * Adjusts horizontal gaps between selected vertex cells.
+         * When customGap is null: uses the gap between the leftmost two cells.
+         * When customGap is a number: uses that pixel value as the gap.
+         */
+        Graph.prototype.adjustHorizontalGap = function (customGap) {
+            var cells = this.getSelectionCells();
+            if (cells == null || cells.length < 2) return;
+
+            var vertices = [];
+            for (var i = 0; i < cells.length; i++) {
+                if (this.getModel().isVertex(cells[i])) {
+                    var geo = this.getCellGeometry(cells[i]);
+                    if (geo != null) {
+                        var parent = this.model.getParent(cells[i]);
+                        var pstate = this.view.getState(parent);
+                        var offsetX = pstate != null ? pstate.origin.x : 0;
+                        vertices.push({ cell: cells[i], geo: geo, offsetX: offsetX, absX: geo.x + offsetX });
+                    }
+                }
+            }
+
+            if (vertices.length < 2) return;
+
+            vertices.sort(function (a, b) { return a.absX - b.absX; });
+
+            var gap = customGap != null ? customGap :
+                (vertices[1].geo.x + vertices[1].offsetX) - (vertices[0].geo.x + vertices[0].offsetX + vertices[0].geo.width);
+
+            this.getModel().beginUpdate();
+            try {
+                var prevGeo = vertices[0].geo;
+                var prevOffsetX = vertices[0].offsetX;
+                for (var i = 1; i < vertices.length; i++) {
+                    var v = vertices[i];
+                    var newGeo = v.geo.clone();
+                    newGeo.x = (prevGeo.x + prevOffsetX + prevGeo.width + gap) - v.offsetX;
+                    this.getModel().setGeometry(v.cell, newGeo);
+                    prevGeo = newGeo;
+                    prevOffsetX = v.offsetX;
+                }
+            } finally {
+                this.getModel().endUpdate();
+            }
         };
 
         /**

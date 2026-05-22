@@ -162,6 +162,132 @@ ElementFormatPanel.prototype.init = function () {
         }
     }
     this.changeTab(0);
+    // 拦截 Enter 键，回车保存内容但不丢失焦点
+    this.container.addEventListener('keyup', (evt) => {
+        if (evt.keyCode === 13 || evt.key === 'Enter') {
+            const activeElement = document.activeElement;
+            if (activeElement && this.container.contains(activeElement) && activeElement.tagName === 'INPUT') {
+                if (!activeElement.hasAttribute('readonly')) {
+                    evt.stopPropagation();
+                }
+            }
+        }
+    });
+
+    // 添加 Tab 键切换面板及回车保存功能
+    this.container.addEventListener('keydown', (evt) => {
+        if (evt.keyCode === 13 || evt.key === 'Enter') {
+            const activeElement = document.activeElement;
+            if (activeElement && this.container.contains(activeElement) && activeElement.tagName === 'INPUT') {
+                if (activeElement.hasAttribute('readonly')) {
+                    return; // 放行只读输入框（如下拉菜单），让其内部处理回车展开
+                }
+                
+                evt.preventDefault();
+                evt.stopPropagation();
+                
+                this.format.isTabbing = true;
+                activeElement.blur(); // 触发保存，底层 stopEditing 会把焦点切到 Canvas
+                activeElement.focus(); // 立即抢回焦点
+                if (typeof activeElement.select === 'function') activeElement.select();
+                this.format.isTabbing = false;
+                return;
+            }
+        }
+        
+        if (evt.keyCode === 9 || evt.key === 'Tab') {
+            if (this.currentPanel && this.currentPanel.container) {
+                const selector = 'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])';
+                const focusables = Array.from(this.currentPanel.container.querySelectorAll(selector)).filter(el => {
+                    return el.offsetParent !== null && el.style.display !== 'none' && el.style.visibility !== 'hidden';
+                });
+                
+                if (focusables.length > 0) {
+                    const currentIndex = focusables.indexOf(document.activeElement);
+                    if (currentIndex !== -1) {
+                        evt.preventDefault();
+                        evt.stopPropagation();
+                        
+                        if (!evt.shiftKey) {
+                            // 正向 Tab
+                            if (currentIndex === focusables.length - 1) {
+                                // 到底部，切换到下一个面板（如果到底则循环回到第一个）
+                                this.format.isTabbing = true;
+                                if (document.activeElement && typeof document.activeElement.blur === 'function') {
+                                    document.activeElement.blur();
+                                }
+                                this.format.isTabbing = false;
+                                
+                                let nextTabIndex = this.currentIndex + 1;
+                                if (nextTabIndex >= this.tabs.length) {
+                                    nextTabIndex = 0;
+                                }
+                                
+                                this.changeTab(nextTabIndex);
+                                if (this.currentPanel && this.currentPanel.container) {
+                                    const nextFocusables = Array.from(this.currentPanel.container.querySelectorAll(selector)).filter(el => {
+                                        return el.offsetParent !== null && el.style.display !== 'none' && el.style.visibility !== 'hidden';
+                                    });
+                                    if (nextFocusables.length > 0) {
+                                        this.format.isTabbing = true;
+                                        nextFocusables[0].focus();
+                                        if (typeof nextFocusables[0].select === 'function') nextFocusables[0].select();
+                                        this.format.isTabbing = false;
+                                    }
+                                }
+                            } else {
+                                // 焦点移到下一个输入框
+                                this.format.isTabbing = true;
+                                if (document.activeElement && typeof document.activeElement.blur === 'function') {
+                                    document.activeElement.blur();
+                                }
+                                focusables[currentIndex + 1].focus();
+                                if (typeof focusables[currentIndex + 1].select === 'function') focusables[currentIndex + 1].select();
+                                this.format.isTabbing = false;
+                            }
+                        } else {
+                            // 逆向 Shift+Tab
+                            if (currentIndex === 0) {
+                                // 到顶部，切换到上一个面板（如果到顶则循环回到最后一个）
+                                this.format.isTabbing = true;
+                                if (document.activeElement && typeof document.activeElement.blur === 'function') {
+                                    document.activeElement.blur();
+                                }
+                                this.format.isTabbing = false;
+                                
+                                let prevTabIndex = this.currentIndex - 1;
+                                if (prevTabIndex < 0) {
+                                    prevTabIndex = this.tabs.length - 1;
+                                }
+                                
+                                this.changeTab(prevTabIndex);
+                                if (this.currentPanel && this.currentPanel.container) {
+                                    const prevFocusables = Array.from(this.currentPanel.container.querySelectorAll(selector)).filter(el => {
+                                        return el.offsetParent !== null && el.style.display !== 'none' && el.style.visibility !== 'hidden';
+                                    });
+                                    if (prevFocusables.length > 0) {
+                                        this.format.isTabbing = true;
+                                        prevFocusables[prevFocusables.length - 1].focus();
+                                        if (typeof prevFocusables[prevFocusables.length - 1].select === 'function') prevFocusables[prevFocusables.length - 1].select();
+                                        this.format.isTabbing = false;
+                                    }
+                                }
+                            } else {
+                                // 焦点移到上一个输入框
+                                this.format.isTabbing = true;
+                                if (document.activeElement && typeof document.activeElement.blur === 'function') {
+                                    document.activeElement.blur();
+                                }
+                                focusables[currentIndex - 1].focus();
+                                if (typeof focusables[currentIndex - 1].select === 'function') focusables[currentIndex - 1].select();
+                                this.format.isTabbing = false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
 }
 
 ElementFormatPanel.prototype.changeTab = function (index) {
@@ -180,5 +306,6 @@ ElementFormatPanel.prototype.changeTab = function (index) {
         }
     }
     this.container.appendChild(this.currentPanel.container);
+    this.currentIndex = index;
 }
 

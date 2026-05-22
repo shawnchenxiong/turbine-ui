@@ -275,7 +275,8 @@ Menus.prototype.init = function () {
                     function () {
                         graph.alignCells(mxConstants.ALIGN_LEFT);
                     },
-                    parent
+                    parent,
+                    'geSprite geSprite-leftAlign'
                 );
                 menu.addItem(
                     mxResources.get('center'),
@@ -283,7 +284,8 @@ Menus.prototype.init = function () {
                     function () {
                         graph.alignCells(mxConstants.ALIGN_CENTER);
                     },
-                    parent
+                    parent,
+                    'geSprite geSprite-hCenterAlign'
                 );
                 menu.addItem(
                     mxResources.get('rightAlign'),
@@ -291,7 +293,8 @@ Menus.prototype.init = function () {
                     function () {
                         graph.alignCells(mxConstants.ALIGN_RIGHT);
                     },
-                    parent
+                    parent,
+                    'geSprite geSprite-rightAlign'
                 );
                 menu.addSeparator(parent);
                 menu.addItem(
@@ -300,7 +303,8 @@ Menus.prototype.init = function () {
                     function () {
                         graph.alignCells(mxConstants.ALIGN_TOP);
                     },
-                    parent
+                    parent,
+                    'geSprite geSprite-topAlign'
                 );
                 menu.addItem(
                     mxResources.get('middle'),
@@ -308,7 +312,8 @@ Menus.prototype.init = function () {
                     function () {
                         graph.alignCells(mxConstants.ALIGN_MIDDLE);
                     },
-                    parent
+                    parent,
+                    'geSprite geSprite-vCenterAlign'
                 );
                 menu.addItem(
                     mxResources.get('bottomAlign'),
@@ -316,7 +321,8 @@ Menus.prototype.init = function () {
                     function () {
                         graph.alignCells(mxConstants.ALIGN_BOTTOM);
                     },
-                    parent
+                    parent,
+                    'geSprite geSprite-bottomAlign'
                 );
             })
         )
@@ -341,6 +347,78 @@ Menus.prototype.init = function () {
                     },
                     parent
                 );
+            })
+        )
+    );
+    this.customSpacingChecked = false;
+    this.customSpacingValue = 20;
+    this.put(
+        'adjustSpacing',
+        new Menu(
+            mxUtils.bind(this, function (menu, parent) {
+                var self = this;
+                var graph = this.editorUi.editor.graph;
+
+                menu.addItem(
+                    mxResources.get('adjustVerticalSpacing') || '调整垂直间距',
+                    null,
+                    function () {
+                        if (self.customSpacingChecked) {
+                            graph.adjustVerticalGap(self.customSpacingValue);
+                        } else {
+                            graph.adjustVerticalGap(null);
+                        }
+                    },
+                    parent,
+                    'geSprite geSprite-vSpacing'
+                );
+
+                menu.addItem(
+                    mxResources.get('adjustHorizontalSpacing') || '调整水平间距',
+                    null,
+                    function () {
+                        if (self.customSpacingChecked) {
+                            graph.adjustHorizontalGap(self.customSpacingValue);
+                        } else {
+                            graph.adjustHorizontalGap(null);
+                        }
+                    },
+                    parent,
+                    'geSprite geSprite-hSpacing'
+                );
+
+                menu.addSeparator(parent);
+
+                var checkboxItem = menu.addItem(
+                    mxResources.get('customSpacing') || '自定义间距',
+                    null,
+                    function () {
+                        self.customSpacingChecked = !self.customSpacingChecked;
+                        if (self.customSpacingChecked) {
+                            var dlg = new FilenameDialog(
+                                self.editorUi,
+                                self.customSpacingValue,
+                                mxResources.get('apply'),
+                                function (newValue) {
+                                    if (newValue != null && newValue.length > 0) {
+                                        var val = parseInt(newValue);
+                                        if (!isNaN(val) && val >= 0) {
+                                            self.customSpacingValue = val;
+                                        }
+                                    }
+                                },
+                                mxResources.get('spacing') || '间距 (px)'
+                            );
+                            self.editorUi.showDialog(dlg.container, 300, 80, true, true);
+                            dlg.init();
+                        }
+                    },
+                    parent
+                );
+
+                if (this.customSpacingChecked) {
+                    menu.addCheckmark(checkboxItem, Editor.checkmarkImage);
+                }
             })
         )
     );
@@ -1559,8 +1637,17 @@ Menus.prototype.addPopupMenuArrangeItems = function (menu, cell, evt) {
         }
     } else if (graph.getSelectionCount() == 1 && !graph.getModel().isEdge(cell) && graph.getModel().isVertex(cell)) {
         // 单个顶点组件：显示"保存为自定义组件"
-        this.addMenuItems(menu, ['-'], null, evt);
-        this.addMenuItem(menu, 'saveAsCustomComponent', null, evt, null, '保存为自定义组件');
+        // 控制面板（ctrlPanel=1）不允许保存为自定义组件，只能保存为控制面板
+        var selStyle = graph.getCellStyle(cell);
+        var isCtrlPanel = mxUtils.getValue(selStyle, 'ctrlPanel', '0') == '1';
+        var erchenchiType = mxUtils.getValue(selStyle, 'erchenchiType', '');
+        var isDataComponent = erchenchiType === 'dataDisplay' || erchenchiType === 'dataDetailDisplay';
+        
+        // 控制面板（ctrlPanel=1）一般不允许保存为自定义组件，但数据显示和数据详情除外
+        if (!isCtrlPanel || isDataComponent) {
+            this.addMenuItems(menu, ['-'], null, evt);
+            this.addMenuItem(menu, 'saveAsCustomComponent', null, evt, null, '保存为自定义组件');
+        }
         if (!graph.isSwimlane(cell) && graph.getModel().getChildCount(cell) > 0) {
             this.addMenuItems(menu, ['-', 'ungroup'], null, evt);
         }

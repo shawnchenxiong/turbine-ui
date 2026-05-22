@@ -46,12 +46,34 @@ Toolbar.prototype.init = function () {
 	// 添加历史记录按钮
 	this.addUndoHistoryButton();
 	this.addSeparator();
-	this.addItem('geSprite-leftAlign', 'leftAlign', null, false, true, 'leftAlignTip');
-	this.addItem('geSprite-hCenterAlign', 'hCenterAlign', null, false, true, 'hCenterAlignTip');
-	this.addItem('geSprite-rightAlign', 'rightAlign', null, false, true, 'rightAlignTip');
-	this.addItem('geSprite-topAlign', 'topAlign', null, false, true, 'topAlignTip');
-	this.addItem('geSprite-vCenterAlign', 'vCenterAlign', null, false, true, 'vCenterAlignTip');
-	this.addItem('geSprite-bottomAlign', 'bottomAlign', null, false, true, 'bottomAlignTip');
+	const alignElt = this.createButton('geSprite-leftAlign');
+	mxUtils.write(alignElt.firstChild, mxResources.get('align'));
+	alignElt.setAttribute('title', mxResources.get('align'));
+	alignElt.style.position = 'relative';
+	const ddImg = document.createElement('img');
+	ddImg.border = '0';
+	ddImg.src = this.dropdownImage;
+	ddImg.style.cssText = 'position:absolute;right:0px;top:8px;';
+	alignElt.appendChild(ddImg);
+	const alignMenuObj = this.editorUi.menus.get('align');
+	this.addMenuHandler(alignElt, true, function () {
+		alignMenuObj.funct.apply(alignMenuObj, arguments);
+	}, true);
+	this.container.appendChild(alignElt);
+	const spacingElt = this.createButton('geSprite-adjustSpacing');
+	mxUtils.write(spacingElt.firstChild, mxResources.get('adjustSpacing') || '调整间距');
+	spacingElt.setAttribute('title', mxResources.get('adjustSpacing') || '调整间距');
+	spacingElt.style.position = 'relative';
+	const spacingDdImg = document.createElement('img');
+	spacingDdImg.border = '0';
+	spacingDdImg.src = this.dropdownImage;
+	spacingDdImg.style.cssText = 'position:absolute;right:0px;top:8px;';
+	spacingElt.appendChild(spacingDdImg);
+	const spacingMenuObj = this.editorUi.menus.get('adjustSpacing');
+	this.addMenuHandler(spacingElt, true, function () {
+		spacingMenuObj.funct.apply(spacingMenuObj, arguments);
+	}, true);
+	this.container.appendChild(spacingElt);
 	this.addSeparator();
 	this.addItem('geSprite-toFront', 'toFront', null, false, true, 'toFrontTip');
 	this.addItem('geSprite-toBack', 'toBack', null, false, true, 'toBackTip');

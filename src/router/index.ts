@@ -52,7 +52,8 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/pages/map/index.vue'),
     meta: {
       title: '三维地图',
-      requiresAuth: false,
+      // 需要用户登录授权后才能访问，以获取真实的 Access Token 接入 SCADA 数据
+      requiresAuth: true,
     },
   },
   {
@@ -62,6 +63,7 @@ const routes: RouteRecordRaw[] = [
     meta: {
       title: '多能互补场景演示',
       requiresAuth: false,
+      breadcrumb: ['风机CMS数据', '风力发电机'],
     },
   },
   {
@@ -69,9 +71,9 @@ const routes: RouteRecordRaw[] = [
     name: 'TurbineProcessOverview',
     component: () => import('@/pages/turbine/monitor/process-overview/index.vue'),
     meta: {
-      title: '工艺流程主页',
+      title: '数据总览',
       requiresAuth: false,
-      breadcrumb: ['综合信息', '主窗口'],
+      breadcrumb: ['数据总览', '主窗口'],
     },
   },
   {
@@ -81,7 +83,7 @@ const routes: RouteRecordRaw[] = [
     meta: {
       title: '光伏电站',
       requiresAuth: false,
-      breadcrumb: ['工艺流程', '光伏电站'],
+      breadcrumb: ['风机CMS数据', '光伏电站'],
     },
   },
   {
@@ -91,7 +93,7 @@ const routes: RouteRecordRaw[] = [
     meta: {
       title: '水坝',
       requiresAuth: false,
-      breadcrumb: ['工艺流程', '水坝'],
+      breadcrumb: ['风机CMS数据', '水坝'],
     },
   },
   {
@@ -117,17 +119,22 @@ router.beforeEach((to, _from, next) => {
     return
   }
 
-  // 设置页面标题（区分一期/二期）
-  const phaseLabel = to.path.startsWith('/es') ? '（二期）' : to.path.startsWith('/pv') ? '（一期）' : ''
-  document.title = `${to.meta.title || '鹤问湖水质净化厂'}${phaseLabel} - 鹤问湖水质净化厂`
+  // 设置页面标题
+  const isTurbine = to.path.startsWith('/turbine')
+  if (isTurbine) {
+    document.title = '多能互补场景演示'
+  } else {
+    const phaseLabel = to.path.startsWith('/es') ? '（二期）' : ''
+    document.title = `${to.meta.title || '鹤问湖水质净化厂'}${phaseLabel} - 鹤问湖水质净化厂`
+  }
 
   // 权限验证（使用 localStorage 的登录标记或 token）
   const isLoggedIn = localStorage.getItem('isLoggedIn') === 'true' || !!localStorage.getItem('token')
   // requiresAuth 默认为 true，只有明确设置为 false 时才不需要登录
   const requiresAuth = to.meta.requiresAuth !== false
 
-  // 白名单：不需要登录的页面
-  const whiteList = ['/login', '/404', '/scada/editor', '/scada/preview', '/map']
+  // 白名单：不需要登录的页面，在此处移除 '/map' 以启用鉴权拦截
+  const whiteList = ['/login', '/404', '/scada/editor', '/scada/preview']
 
   if (whiteList.includes(to.path)) {
     // 白名单页面，直接通过

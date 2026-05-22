@@ -285,6 +285,27 @@ export const StaticPointPropMap = {
         props: null,
         category: 'style',
     },
+    'commonValueFontColor': {// 数值颜色
+        hasSaveClear: true,
+        hasVirvar: true,
+        dpropKey: 'commonValueFontColor',
+        virvarId: null,
+        name: '数值颜色',
+        remark: '条件列表',
+        valType: 'color',
+        key: 'style:dataValueFontColor',
+        fixed: false,
+        consType: 5,
+        hasLabelCol: true,
+        labelKeyword: '状态',
+        valDisable: false,
+        cons: [
+            { cot: 0, min: null, max: null, val: null },
+            { cot: 1, min: null, max: null, val: null },
+        ],
+        props: null,
+        category: 'style',
+    },
     'commonVisible': {//显示隐藏
         hasSaveClear: true,
         hasVirvar: true,
@@ -691,6 +712,20 @@ export const StaticPointPropMap = {
         props: ['stepperMin', 'stepperMax', 'stepperStep', 'stepperUnit', 'stepperLabel', 'stepperBgColor', 'stepperBorderColor', 'stepperButtonBgColor', 'stepperButtonTextColor', 'stepperValueBgColor', 'stepperValueTextColor'],
         category: 'data',
     },
+    'sevenSegmentValues': { // 七段数码管数据绑定
+        hasSaveClear: true,
+        hasVirvar: true,
+        dpropKey: 'sevenSegmentValues',
+        virvarId: null,
+        name: '数码管数值',
+        outputType: 0,
+        key: 'style:displayValue',
+        consType: 4,
+        prefix: null,
+        suffix: null,
+        props: ['digitCount', 'decimalPrecision'],
+        category: 'data',
+    },
     'trendChartValues': { // 趋势图配置
         hasSaveClear: true,
         hasVirvar: false, // 趋势图使用SN列表而非单个变量
@@ -806,20 +841,50 @@ export const StaticPointPropMap = {
         btnConfirmEnabled: false,
         category: 'data',
     },
-    'threeDataValues': { // 3D 模型数据绑定
+    'threeDataValues': { // 3D 模型数据绑定 — 动画条件控制（每行独立绑定变量）
         hasSaveClear: true,
-        hasVirvar: true,
+        hasVirvar: false,
         dpropKey: 'threeDataValues',
         virvarId: null,
-        name: '3D数据绑定',
+        virvarIds: [],
+        name: '3D数据配置',
         outputType: 0,
-        key: null, // 数据通过 updateFromData 直接推送，不写入 style
-        consType: 0,
+        key: null,
+        consType: 5,
         prefix: null,
         suffix: null,
-        props: [
-            'threeDataHeader',
+        valType: 'select',
+        fixed: false,
+        hasLabelCol: true,
+        labelKeyword: '动画',
+        valDisable: false,
+        valSelectOptions: [],
+        cons: [
+            { virvarId: null, cot: 0, min: null, max: null, val: null },
         ],
+        props: [],
+        category: 'data',
+    },
+    'threeAnimValues': { // 3D 动画/变形目标条件控制 — 每行独立绑定变量
+        hasSaveClear: true,
+        hasVirvar: false,
+        dpropKey: 'threeAnimValues',
+        virvarId: null,
+        virvarIds: [],
+        name: '动画条件控制',
+        remark: '每行绑定独立变量',
+        valType: 'select',
+        key: null,
+        fixed: false,
+        consType: 5,
+        hasLabelCol: true,
+        labelKeyword: '动画',
+        valDisable: false,
+        valSelectOptions: [],
+        cons: [
+            { virvarId: null, cot: 0, min: null, max: null, val: null },
+        ],
+        props: [],
         category: 'data',
     },
     'buttonControlStyleValues': { // 按钮控制组件样式配置（显示在样式栏）
@@ -3145,5 +3210,112 @@ export const StaticStylePropMap = {
                 { value: '1', label: '开启' },
             ],
         },
+    },
+    // ── 七段数码管 (sevenSegmentValues) 子属性 ──────────────────────
+    'digitCount': {
+        name: '数码管位数',
+        type: 'input',
+        key: 'digitCount',
+        defVal: '6',
+        config: { type: 'number', placeholder: '总位数（含小数位）', min: 1, max: 20 }
+    },
+    'decimalPrecision': {
+        name: '小数位数',
+        type: 'input',
+        key: 'decimalPrecision',
+        defVal: '2',
+        config: { type: 'number', placeholder: '小数点后位数', min: 0, max: 10 }
+    },
+    'showLeadingZeros': {
+        name: '显示前导零',
+        type: 'select',
+        key: 'showLeadingZeros',
+        defVal: '0',
+        config: {
+            options: [
+                { value: '0', label: '不显示(空白)' },
+                { value: '1', label: '显示零(0)' },
+            ],
+        },
+    },
+    'digitOnColor': {
+        name: '点亮颜色',
+        type: 'color',
+        key: 'digitOnColor',
+        defVal: '#ff2200',
+    },
+    'digitOffColor': {
+        name: '熄灭颜色',
+        type: 'color',
+        key: 'digitOffColor',
+        defVal: '#330500',
+    },
+    'dotOnColor': {
+        name: '小数点颜色',
+        type: 'color',
+        key: 'dotOnColor',
+        defVal: '#ff2200',
+    },
+    'digitBgColor': {
+        name: '数字背景色',
+        type: 'color',
+        key: 'digitBgColor',
+        defVal: '#1a1a1a',
+    },
+    'displayBgColor': {
+        name: '面板背景色',
+        type: 'color',
+        key: 'displayBgColor',
+        defVal: '#0c0c0c',
+    },
+    'borderColor': {
+        name: '边框颜色',
+        type: 'color',
+        key: 'borderColor',
+        defVal: '#333333',
+    },
+    'digitGap': {
+        name: '数字间距',
+        type: 'input',
+        key: 'digitGap',
+        defVal: '4',
+        config: { type: 'number', placeholder: '像素', min: 0, max: 20 }
+    },
+    'segmentWidth': {
+        name: '段线宽度',
+        type: 'input',
+        key: 'segmentWidth',
+        defVal: '0.15',
+        config: { type: 'number', placeholder: '比例 0.05~0.3', step: 0.01, min: 0.05, max: 0.3 }
+    },
+};
+
+StaticStylePropMap['mxgraph.rc.mxRc_3dSevenSegmentDisplay'] = {
+    'digitCount': {
+        name: '数码管位数',
+        type: 'input',
+        key: 'digitCount',
+        defVal: '3',
+        config: { type: 'number', placeholder: '1~20', min: 1, max: 20 }
+    },
+    'decimalPrecision': {
+        name: '小数位数',
+        type: 'input',
+        key: 'decimalPrecision',
+        defVal: '1',
+        config: { type: 'number', placeholder: '0~10', min: 0, max: 10 }
+    },
+    'dotOnColor': {
+        name: '小数点发光色',
+        type: 'color',
+        key: 'dotOnColor',
+        defVal: '#ff2200',
+    },
+    'digitGap': {
+        name: '数字间距',
+        type: 'input',
+        key: 'digitGap',
+        defVal: '0.2',
+        config: { type: 'number', placeholder: '3D间距 (如0.2)', step: 0.1, min: 0, max: 5 }
     },
 };

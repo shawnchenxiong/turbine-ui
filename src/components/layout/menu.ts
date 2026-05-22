@@ -146,63 +146,15 @@ export const esMenuList = [
 export const turbineMenuList = [
   {
     id: 'turbine-dashboard',
-    name: '综合信息',
+    name: '数据总览',
     path: '/turbine/monitor/process-overview'
   },
   {
     id: 'turbine-monitor',
-    name: '工艺流程',
+    name: '风机CMS数据',
     path: '/turbine/monitor/process-overview',
     children: [
       { id: 'turbine-wind-turbine', name: '风力发电机', path: '/turbine-monitor' },
-      { id: 'turbine-solar-farm', name: '光伏电站', path: '/turbine/monitor/solar-farm' },
-      { id: 'turbine-water-dam', name: '水坝', path: '/turbine/monitor/water-dam' },
-    ],
-  },
-  {
-    id: 'turbine-analysis',
-    name: '趋势分析',
-    children: [
-      { id: 'turbine-data-trend-query', name: '数据趋势查询', path: '/turbine/analysis/data-trend-query' },
-      { id: 'turbine-energy-consumption', name: '能耗数据分析（演示）', path: '/turbine/analysis/energy-consumption' },
-    ],
-  },
-  {
-    id: 'turbine-diagnosis',
-    name: '告警分析',
-    children: [
-      { id: 'turbine-alarm-overview', name: '告警概览', path: '/turbine/diagnosis/alarm-overview' },
-      { id: 'turbine-alarm-realtime', name: '实时告警', path: '/turbine/diagnosis/alarm-realtime' },
-      { id: 'turbine-alarm-history', name: '历史告警', path: '/turbine/diagnosis/alarm-history' },
-      { id: 'turbine-alarm-rules', name: '告警规则', path: '/turbine/diagnosis/alarm-rules' },
-      { id: 'turbine-alarm-statistics', name: '告警统计(演示)', path: '/turbine/diagnosis/alarm-statistics' },
-    ],
-  },
-  {
-    id: 'turbine-maintenance',
-    name: '报表查询',
-    children: [
-      { id: 'turbine-report-statistics', name: '统计报表', path: '/turbine/report/statistics' },
-      { id: 'turbine-report-custom', name: '自定义报表', path: '/turbine/report/custom' },
-    ],
-  },
-  {
-    id: 'turbine-user-management',
-    name: '用户管理',
-    children: [
-      { id: 'turbine-user-list', name: '用户列表', path: '/turbine/user-management' },
-      { id: 'turbine-role-management', name: '角色管理', path: '/turbine/role-management' }
-    ]
-  },
-  {
-    id: 'turbine-system-management',
-    name: '系统管理',
-    children: [
-      { id: 'turbine-sys-message-center', name: '消息中心', path: '/turbine/system/message-center' },
-      { id: 'turbine-sys-notifications', name: '通知管理', path: '/turbine/system/notifications' },
-      { id: 'turbine-sys-settings', name: '系统设置', path: '/turbine/system/settings' },
-      { id: 'turbine-sys-operation-log', name: '操作记录', path: '/turbine/system/operation-log' },
-      { id: 'turbine-sys-device-manage', name: '设备管理', path: '/turbine/device/manage' },
     ],
   },
 ];

@@ -4,9 +4,6 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
-import Player from 'xgplayer'
-import FlvPlugin from 'xgplayer-flv'
-import HlsPlugin from 'xgplayer-hls'
 
 interface Props {
   url: string
@@ -28,118 +25,120 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const playerContainer = ref<HTMLElement>()
-let player: Player | null = null
+let video: HTMLVideoElement | null = null
+let peerConnection: RTCPeerConnection | null = null
+let restartTimeout: ReturnType<typeof setTimeout> | null = null
+const retryPause = 2000
 
-// 检测视频格式
-const detectFormat = (url: string): string => {
-  const u = url.toLowerCase()
-  if (u.includes('.flv') || u.startsWith('ws://') || u.startsWith('wss://') || u.includes('flv=')) return 'flv'
-  if (u.includes('.m3u8') || u.includes('hls=')) return 'hls'
-  if (/\.(mp4|webm|ogg|ogv|mov|avi|mkv)(\?.*)?$/i.test(url)) return 'mp4'
-  return 'flv' // 默认使用 flv
-}
-
-// 初始化播放器
-const initPlayer = () => {
+const startWebRTC = () => {
   if (!playerContainer.value) return
+  playerContainer.value.innerHTML = ''
 
-  // 销毁旧播放器
-  destroyPlayer()
+  video = document.createElement('video')
+  video.autoplay = props.autoplay
+  video.playsInline = true
+  video.muted = props.muted
+  video.controls = props.controls
+  video.setAttribute('controlslist', 'nodownload nofullscreen noremoteplayback')
+  video.disablePictureInPicture = true
+  video.poster = props.poster
+  video.style.width = '100%'
+  video.style.height = '100%'
+  video.style.objectFit = 'fill'
+  video.style.background = '#000'
+  video.style.pointerEvents = 'none'
+  playerContainer.value.appendChild(video)
 
-  const format = detectFormat(props.url)
-  console.log('[VideoPlayer] 格式:', format, 'URL:', props.url)
+  const whepUrl = props.url
 
-  const plugins: any[] = []
-  let isLive = false
+  const pc = new RTCPeerConnection({
+    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+  })
+  peerConnection = pc
 
-  if (format === 'flv') {
-    plugins.push(FlvPlugin)
-    isLive = true
-  } else if (format === 'hls') {
-    plugins.push(HlsPlugin)
-  }
+  pc.addTransceiver('video', { direction: 'recvonly' })
+  pc.addTransceiver('audio', { direction: 'recvonly' })
 
-  const config: any = {
-    el: playerContainer.value,
-    url: props.url,
-    width: props.width,
-    height: props.height,
-    autoplay: props.autoplay,
-    muted: props.muted,
-    playsinline: true,
-    poster: props.poster,
-    plugins: plugins,
-    videoInit: true,
-    isLive: isLive,
-    closeVideoClick: true,
-    closeVideoDblclick: true,
-    controls: props.controls,
-    lang: 'zh-cn'
-  }
-
-  // FLV 特殊配置
-  if (format === 'flv') {
-    config.flv = {
-      targetLatency: 1,
-      maxLatency: 2,
-      disconnectTime: 0,
-      fetchOptions: { mode: 'cors' }
+  pc.ontrack = (event) => {
+    if (event.streams && event.streams[0] && video) {
+      video.srcObject = event.streams[0]
     }
-    config.mse = { liveBuffer: 0.2 }
   }
 
-  // HLS 特殊配置
-  if (format === 'hls') {
-    config.hls = { fetchOptions: { mode: 'cors' } }
-  }
+  pc.createOffer()
+    .then((offer) => pc.setLocalDescription(offer))
+    .then(() => waitForIceGathering(pc, 2000))
+    .then(() => {
+      return fetch(whepUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/sdp' },
+        body: pc.localDescription!.sdp,
+      })
+    })
+    .then((response) => {
+      if (!response.ok) {
+        throw new Error(`WHEP ${response.status}`)
+      }
+      return response.text()
+    })
+    .then((sdpAnswer) => {
+      return pc.setRemoteDescription(new RTCSessionDescription({
+        type: 'answer',
+        sdp: sdpAnswer,
+      }))
+    })
+    .then(() => {
+      console.log('[VideoPlayer] WebRTC 连接成功')
+    })
+    .catch((err) => {
+      console.error('[VideoPlayer] WebRTC 连接失败:', err.message || err)
+      restartTimeout = setTimeout(startWebRTC, retryPause)
+    })
+}
 
-  try {
-    player = new Player(config)
-    console.log('[VideoPlayer] 播放器初始化成功')
-  } catch (error: any) {
-    console.error('[VideoPlayer] 播放器初始化失败:', error)
-    if (playerContainer.value) {
-      playerContainer.value.innerHTML = `
-        <div style="color:white;padding:20px;text-align:center;height:100%;display:flex;align-items:center;justify-content:center;background:#000;flex-direction:column;">
-          <span>播放器初始化失败</span>
-          <span style="font-size:12px;color:#aaa;margin-top:5px;">${error.message || error}</span>
-        </div>
-      `
+function waitForIceGathering(pc: RTCPeerConnection, timeoutMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    if (pc.iceGatheringState === 'complete') return resolve()
+    let done = false
+    pc.onicegatheringstatechange = () => {
+      if (pc.iceGatheringState === 'complete' && !done) {
+        done = true
+        resolve()
+      }
     }
+    setTimeout(() => { if (!done) { done = true; resolve() } }, timeoutMs)
+  })
+}
+
+const destroy = () => {
+  if (restartTimeout) {
+    clearTimeout(restartTimeout)
+    restartTimeout = null
+  }
+  if (peerConnection) {
+    peerConnection.close()
+    peerConnection = null
+  }
+  if (video) {
+    video.pause()
+    video.srcObject = null
+    video = null
+  }
+  if (playerContainer.value) {
+    playerContainer.value.innerHTML = ''
   }
 }
 
-// 销毁播放器
-const destroyPlayer = () => {
-  if (player) {
-    try {
-      player.destroy()
-      console.log('[VideoPlayer] 播放器已销毁')
-    } catch (error) {
-      console.error('[VideoPlayer] 播放器销毁失败:', error)
-    }
-    player = null
-  }
-}
-
-// 监听 URL 变化
 watch(() => props.url, () => {
-  if (props.url) {
-    initPlayer()
-  }
+  if (props.url) startWebRTC()
 })
 
 onMounted(() => {
-  if (props.url) {
-    // 延迟初始化，确保 DOM 已渲染
-    setTimeout(() => {
-      initPlayer()
-    }, 100)
-  }
+  if (props.url) setTimeout(startWebRTC, 100)
 })
 
 onBeforeUnmount(() => {
-  destroyPlayer()
+  destroy()
 })
 </script>
 
@@ -150,11 +149,6 @@ onBeforeUnmount(() => {
   background: #000;
   position: relative;
   overflow: hidden;
-
-  :deep(.xgplayer) {
-    width: 100% !important;
-    height: 100% !important;
-  }
 
   :deep(video) {
     width: 100%;

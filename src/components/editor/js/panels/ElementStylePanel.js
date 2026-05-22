@@ -1223,12 +1223,13 @@ ElementStylePanel.prototype.addStrokeView = function (ss) {
         type: 'number',
         min: 0,
         max: 100,
-        step: 1,
+        step: 0.1,
         hideStep: false,
-        decimal: false,
+        decimal: true,
+        accuracy: 2,
         unit: 'px',
     }, mxUtils.bind(this, function () {
-        let tmp = parseInt(mxUtils.getValue(ss.style, mxConstants.STYLE_STROKEWIDTH, 1));
+        let tmp = parseFloat(mxUtils.getValue(ss.style, mxConstants.STYLE_STROKEWIDTH, 1));
         return tmp;
     }), mxUtils.bind(this, function (val) {
         graph.getModel().beginUpdate();

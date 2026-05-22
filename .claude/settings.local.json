@@ -71,7 +71,10 @@
       "Bash(ssh *)",
       "Read(//c/Users/chenx/.ssh/**)",
       "Bash(nslookup water-purification.eu.cc)",
-      "Bash(grep -oP '.{0,30}Cartographic.{0,30}' \"C:\\\\mywork\\\\hewenhu\\\\wastewater-vue-master\\\\dist/assets/index-D8n0sxsJ.js\")"
+      "Bash(grep -oP '.{0,30}Cartographic.{0,30}' \"C:\\\\mywork\\\\hewenhu\\\\wastewater-vue-master\\\\dist/assets/index-D8n0sxsJ.js\")",
+      "Bash(git fetch *)",
+      "Bash(git merge *)",
+      "Bash(git stash *)"
     ]
   }
 }

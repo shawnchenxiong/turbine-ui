@@ -8,26 +8,25 @@
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import LayoutPanel from './TurbinePanel.vue'
 import * as echarts from 'echarts'
-import mqtt from '@/components/editor/js/utils/mqtt.js'
+import CustomMqtt from '@/components/editor/js/utils/CustomMqtt.js'
+import { rcMqttConfig } from '@/components/editor/constant'
 
 const chartContainer = ref<HTMLDivElement>()
 let chartInstance: echarts.ECharts | null = null
 let realtimeBuffer: Record<string, Array<[number, number]>> = {}
 let updateTimer: number | null = null
 let mqttClient: any = null
+let hasInitialOption = false
+let hasNewData = false
+let seriesColorMap: Record<string, string> = {}
+let seriesOrder: string[] = []
+const colorList = ['#50fa7b', '#8be9fd', '#ff79c6', '#ffb86c', '#bd93f9']
 
 // 配置参数
 const CHART_TITLE = 'CMS振动及声发射'
 const MQTT_TOPIC = 'demo/scada/out'
 const TIME_WINDOW = 10000 // 10秒
 const UPDATE_INTERVAL = 1000 // 1秒更新一次图表
-
-// MQTT配置（从环境变量读取）
-const MQTT_CONFIG = {
-  url: import.meta.env.VITE_APP_RC_MQTT_URL || 'ws://192.168.10.180:8084/mqtt',
-  username: import.meta.env.VITE_APP_RC_MQTT_USERNAME || 'swkj',
-  password: import.meta.env.VITE_APP_RC_MQTT_PASSWORD || 'swkj123_@CT',
-}
 
 // 初始化图表
 const initChart = () => {
@@ -36,6 +35,7 @@ const initChart = () => {
   chartInstance = echarts.init(chartContainer.value)
 
   const option: echarts.EChartsOption = {
+    animation: false,
     title: {
       text: CHART_TITLE,
       left: 'center',
@@ -86,9 +86,10 @@ const initChart = () => {
       },
       axisLabel: {
         color: '#f8f8f2',
+        fontSize: 10,
+        interval: 3,
         formatter: (value: number) => {
-          const date = new Date(value)
-          return `${date.getHours().toString().padStart(2, '0')}:${date.getMinutes().toString().padStart(2, '0')}:${date.getSeconds().toString().padStart(2, '0')}`
+          return `${new Date(value).getSeconds().toString().padStart(2, '0')}s`
         },
       },
       splitLine: {
@@ -120,6 +121,7 @@ const initChart = () => {
   }
 
   chartInstance.setOption(option)
+  hasInitialOption = true
 
   // 初始化缓冲区
   realtimeBuffer = {}
@@ -131,22 +133,34 @@ const initChart = () => {
   startUpdate()
 }
 
-// 连接MQTT
+// 连接MQTT（与rceditor-vue3的checkStartRcMqtt保持一致）
 const connectMQTT = () => {
-  console.log('[TrendChart] 连接MQTT:', MQTT_CONFIG.url)
+  if (!rcMqttConfig.url) {
+    console.warn('[TrendChart] 未配置 VITE_APP_RC_MQTT_URL，跳过连接')
+    return
+  }
+
+  console.log('[TrendChart] 连接MQTT:', rcMqttConfig.url)
+
+  if (mqttClient) {
+    mqttClient.close()
+    mqttClient = null
+  }
+
+  const clientId = 'turbine_trend_' + Math.random().toString(16).substr(2, 8)
+  const mqttOption = {
+    mqttUrl: rcMqttConfig.url,
+    mqttClientId: clientId,
+    mqttUsername: rcMqttConfig.username,
+    mqttPassword: rcMqttConfig.password,
+  }
 
   try {
-    mqttClient = mqtt.connect(MQTT_CONFIG.url, {
-      username: MQTT_CONFIG.username,
-      password: MQTT_CONFIG.password,
-      clientId: `turbine_trend_${Math.random().toString(16).substr(2, 8)}`,
-      clean: true,
-      reconnectPeriod: 5000,
-    })
+    const client = new CustomMqtt(mqttOption)
 
-    mqttClient.on('connect', () => {
+    client.onOpen(() => {
       console.log('[TrendChart] MQTT连接成功')
-      mqttClient.subscribe(MQTT_TOPIC, (err: any) => {
+      client.subscribe(MQTT_TOPIC, (err: any) => {
         if (err) {
           console.error('[TrendChart] 订阅失败:', err)
         } else {
@@ -155,35 +169,34 @@ const connectMQTT = () => {
       })
     })
 
-    mqttClient.on('message', (topic: string, message: Buffer) => {
-      handleMQTTMessage(topic, message.toString())
+    client.onMessage((topic: string, message: string) => {
+      handleMQTTMessage(topic, message)
     })
 
-    mqttClient.on('error', (err: any) => {
+    client.onError((err: any) => {
       console.error('[TrendChart] MQTT错误:', err)
     })
 
-    mqttClient.on('close', () => {
+    client.onClose(() => {
       console.log('[TrendChart] MQTT连接关闭')
     })
+
+    client.connect()
+    mqttClient = client
   } catch (error) {
     console.error('[TrendChart] MQTT连接失败:', error)
   }
 }
 
-// 处理MQTT消息
+// 处理MQTT消息（CustomMqtt已将message转为string）
 const handleMQTTMessage = (topic: string, message: string) => {
-  console.log('[TrendChart] 收到消息:', topic, message)
-
   try {
     const data = JSON.parse(message)
     const timestamp = Date.now()
 
-    // 检查数据格式：{"AO0": [values], "AO1": [values], ...}
     if (typeof data === 'object' && data !== null) {
       for (const key in data) {
         if (Array.isArray(data[key])) {
-          // 数组格式：每个键对应一个数据数组
           const values = data[key]
           const fullTopic = `${topic}/${key}`
 
@@ -191,13 +204,12 @@ const handleMQTTMessage = (topic: string, message: string) => {
             realtimeBuffer[fullTopic] = []
           }
 
-          // 为数组中的每个值分配时间戳
           values.forEach((value: number, index: number) => {
-            const pointTimestamp = timestamp + index * 10 // 每个点间隔10ms
+            const pointTimestamp = timestamp + index * 10
             realtimeBuffer[fullTopic].push([pointTimestamp, parseFloat(value)])
+            hasNewData = true
           })
         } else if (typeof data[key] === 'number') {
-          // 单值格式：{"AO0": 123.45, "AO1": 67.89}
           const fullTopic = `${topic}/${key}`
 
           if (!realtimeBuffer[fullTopic]) {
@@ -205,6 +217,7 @@ const handleMQTTMessage = (topic: string, message: string) => {
           }
 
           realtimeBuffer[fullTopic].push([timestamp, parseFloat(data[key])])
+          hasNewData = true
         }
       }
     }
@@ -220,50 +233,87 @@ const startUpdate = () => {
   }, UPDATE_INTERVAL)
 }
 
+// 安全调用 setOption
+const safeSetOption = (option: any, opts?: any) => {
+  try {
+    if (chartInstance && !chartInstance.isDisposed()) {
+      chartInstance.setOption(option, opts)
+    }
+  } catch (e) {
+    // 忽略 ECharts 内部状态不一致导致的异常
+  }
+}
+
 // 更新图表
 const updateChart = () => {
-  if (!chartInstance) return
+  if (!chartInstance || !hasInitialOption || chartInstance.isDisposed()) return
 
   const now = Date.now()
   const windowStart = now - TIME_WINDOW
+  const windowEnd = now
 
-  // 清理超出时间窗口的数据
+  // 清理窗口外的旧数据
   Object.keys(realtimeBuffer).forEach((topic) => {
     realtimeBuffer[topic] = realtimeBuffer[topic].filter((point) => point[0] >= windowStart)
   })
 
-  // 构建系列数据
-  const series: any[] = []
-  const colors = ['#50fa7b', '#8be9fd', '#ff79c6', '#ffb86c', '#bd93f9']
-  let colorIndex = 0
+  // 只做时间轴平移，没有新数据时只更新xAxis
+  if (!hasNewData) {
+    safeSetOption({
+      xAxis: { min: windowStart, max: windowEnd }
+    }, { notMerge: false, silent: true })
+    return
+  }
 
+  hasNewData = false
+
+  // 分配颜色给新出现的topic
   Object.keys(realtimeBuffer).forEach((topic) => {
+    if (!seriesColorMap[topic]) {
+      const colorIndex = Object.keys(seriesColorMap).length % colorList.length
+      seriesColorMap[topic] = colorList[colorIndex]
+      seriesOrder.push(topic)
+    }
+  })
+
+  const seriesData: any[] = []
+  const legendData: string[] = []
+
+  seriesOrder.forEach((topic) => {
     const data = realtimeBuffer[topic]
-    if (data.length > 0) {
-      // 从topic中提取显示名称（如 demo/scada/out/AO0 -> AO0）
+    if (data && data.length > 0) {
       const parts = topic.split('/')
       const name = parts[parts.length - 1]
+      legendData.push(name)
 
-      series.push({
+      seriesData.push({
+        id: topic,
         name: name,
         type: 'line',
         smooth: true,
         symbol: 'none',
         sampling: 'lttb',
         lineStyle: {
-          color: colors[colorIndex % colors.length],
+          color: seriesColorMap[topic],
           width: 2,
         },
         data: data,
       })
-
-      colorIndex++
     }
   })
 
-  chartInstance.setOption({
-    series: series,
-  })
+  if (seriesData.length === 0) {
+    safeSetOption({
+      xAxis: { min: windowStart, max: windowEnd }
+    }, { notMerge: false, silent: true })
+    return
+  }
+
+  safeSetOption({
+    animation: false,
+    xAxis: { min: windowStart, max: windowEnd },
+    series: seriesData
+  }, { replaceMerge: ['series'], lazyUpdate: true, silent: true })
 }
 
 // 清理资源
@@ -274,7 +324,7 @@ const cleanup = () => {
   }
 
   if (mqttClient) {
-    mqttClient.end()
+    mqttClient.close()
     mqttClient = null
   }
 
@@ -282,6 +332,12 @@ const cleanup = () => {
     chartInstance.dispose()
     chartInstance = null
   }
+
+  hasInitialOption = false
+  hasNewData = false
+  seriesColorMap = {}
+  seriesOrder = []
+  realtimeBuffer = {}
 }
 
 onMounted(() => {

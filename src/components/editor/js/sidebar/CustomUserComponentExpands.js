@@ -4,10 +4,97 @@ import {Sidebar} from '../Sidebar';
 import api from '../utils/api';
 import CustomComponentDialog from '../dialogs/CustomComponentDialog';
 import CustomComponentManageDialog from '../dialogs/CustomComponentManageDialog';
+import ControlPanelSaveDialog from '../dialogs/ControlPanelSaveDialog';
+import { importCustomComponent } from '../utils/ccImportExport';
+import localforage from '../utils/localforage';
 
 (function () {
 
+    var ccStore = localforage.createInstance({ name: 'rc_cc_cache' });
+
+    // 暴露 ccStore 到原型，供 _loadSharedPanelsRemote 读写自定义组件缓存
+    Sidebar.prototype._ccStore = ccStore;
+
     Sidebar.prototype.customComponentList = null;
+
+    // Cache: modelUrl -> dataURL for 3D model thumbnails
+    Sidebar.prototype._3dThumbCache = {};
+
+    /**
+     * Dynamically import Three.js, load model offscreen, render one frame, capture PNG.
+     */
+    Sidebar.prototype._ccCapture3DThumbnail = function (modelUrl, modelScale) {
+        var cache = this._3dThumbCache;
+        if (cache[modelUrl]) return Promise.resolve(cache[modelUrl]);
+
+        return Promise.all([
+            import('three'),
+            import('three/examples/jsm/loaders/GLTFLoader')
+        ]).then(function (modules) {
+            var THREE = modules[0];
+            var GLTFLoader = modules[1].GLTFLoader;
+
+            return new Promise(function (resolve) {
+                var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+                renderer.setSize(256, 256);
+                renderer.setClearColor(0x000000, 0);
+                renderer.domElement.style.display = 'none';
+
+                var scene = new THREE.Scene();
+                scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+                var dir = new THREE.DirectionalLight(0xffffff, 0.9);
+                dir.position.set(5, 8, 5);
+                scene.add(dir);
+                scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 0.4));
+
+                var camera = new THREE.PerspectiveCamera(50, 1, 0.1, 2000);
+                camera.position.set(3, 2.5, 3);
+                camera.lookAt(0, 0, 0);
+
+                var loader = new GLTFLoader();
+                var url = mxUtils.fixImg ? mxUtils.fixImg(modelUrl) : modelUrl;
+
+                loader.load(url, function (gltf) {
+                    try {
+                        var model = gltf.scene;
+                        var s = parseFloat(modelScale) || 1;
+                        model.scale.set(s, s, s);
+                        scene.add(model);
+
+                        var box = new THREE.Box3().setFromObject(model);
+                        var center = box.getCenter(new THREE.Vector3());
+                        var size = box.getSize(new THREE.Vector3());
+                        var maxDim = Math.max(size.x, size.y, size.z);
+                        if (maxDim > 0) {
+                            model.position.sub(center);
+                            var d = maxDim / (2 * Math.tan(THREE.MathUtils.degToRad(25)));
+                            camera.position.set(d * 0.9, d * 0.6, d * 0.9);
+                            camera.lookAt(0, 0, 0);
+                        }
+
+                        renderer.render(scene, camera);
+                        var dataUrl = renderer.domElement.toDataURL('image/png');
+                        cache[modelUrl] = dataUrl;
+                        resolve(dataUrl);
+                    } catch (e) {
+                        resolve(null);
+                    } finally {
+                        renderer.dispose();
+                        scene.traverse(function (o) {
+                            if (o.geometry) o.geometry.dispose();
+                            if (o.material) {
+                                if (Array.isArray(o.material)) o.material.forEach(function (m) { m.dispose(); });
+                                else o.material.dispose();
+                            }
+                        });
+                    }
+                }, undefined, function () {
+                    renderer.dispose();
+                    resolve(null);
+                });
+            });
+        }).catch(function () { return null; });
+    };
 
     Sidebar.prototype.addCustomUserComponentPalette = function (expand) {
         var sidebar = this;
@@ -22,6 +109,19 @@ import CustomComponentManageDialog from '../dialogs/CustomComponentManageDialog'
         badge.style.cssText = 'background:#f0f0f0;padding:1px 6px;border-radius:10px;font-size:11px;color:#999;';
         badge.textContent = '0';
         leftDiv.appendChild(badge);
+
+        var refreshBtn = document.createElement('span');
+        refreshBtn.innerHTML = '&#x21bb;';
+        refreshBtn.style.cssText = 'cursor:pointer;font-size:14px;color:#999;padding:0 2px;user-select:none;transition:color 0.2s;line-height:1;';
+        refreshBtn.title = '刷新列表';
+        refreshBtn.addEventListener('click', function () {
+            refreshBtn.style.color = '#1890ff';
+            sidebar._ccRefresh();
+            setTimeout(function () { refreshBtn.style.color = '#999'; }, 500);
+        });
+        refreshBtn.addEventListener('mouseenter', function () { refreshBtn.style.color = '#1890ff'; });
+        refreshBtn.addEventListener('mouseleave', function () { refreshBtn.style.color = '#999'; });
+        leftDiv.appendChild(refreshBtn);
 
         var btnDiv = document.createElement('div');
         btnDiv.style.cssText = 'display:flex;gap:6px;';
@@ -39,6 +139,81 @@ import CustomComponentManageDialog from '../dialogs/CustomComponentManageDialog'
         });
         btnDiv.appendChild(manageBtn);
 
+        var importBtn = document.createElement('button');
+        importBtn.style.cssText = 'padding:2px 8px;border:1px solid #d9d9d9;border-radius:3px;background:#fff;font-size:11px;cursor:pointer;';
+        importBtn.innerHTML = '&#x2B06; 导入';
+        importBtn.addEventListener('click', function () {
+            var fileInput = document.createElement('input');
+            fileInput.type = 'file';
+            fileInput.accept = '.txt,.rar,.zip';
+            fileInput.style.display = 'none';
+            fileInput.addEventListener('change', function (evt) {
+                var file = evt.target.files[0];
+                if (!file) return;
+
+                // 显示全局加载遮罩
+                var uiMask = document.createElement('div');
+                uiMask.style.cssText = 'position:fixed;inset:0;background:rgba(255,255,255,0.7);z-index:9999;display:flex;align-items:center;justify-content:center;font-size:14px;color:#333;';
+                uiMask.innerHTML = '<div><div style="margin-bottom:8px;font-weight:bold;">正在解析并上传资源...</div><div id="cc-import-progress">准备中</div></div>';
+                document.body.appendChild(uiMask);
+
+                importCustomComponent(file, function(uploaded, total) {
+                    var pEl = document.getElementById('cc-import-progress');
+                    if (pEl) pEl.innerText = '已上传 ' + uploaded + ' / ' + total + ' 个资源文件';
+                }, function(err, compData) {
+                    document.body.removeChild(uiMask);
+                    if (err) {
+                        mxUtils.alert('导入失败: ' + err.message);
+                        return;
+                    }
+                    if (!compData || !compData.content) {
+                        mxUtils.alert('导入失败: 无效的组件内容');
+                        return;
+                    }
+
+                    var dlg = new ControlPanelSaveDialog(
+                        sidebar.editorUi, compData.name || '导入组件', '导入自定义组件',
+                        function (name, type) {
+                            if (!name || !name.trim()) return;
+                            var scadaId = (type === 'project') ? sidebar._ccGetScadaId() : '';
+                            if (type === 'project' && !scadaId) {
+                                mxUtils.alert('无法获取项目 ID，请检查 URL 参数。');
+                                return;
+                            }
+                            // 必须加上 type="customComponent" 标识
+                            var finalContent = compData.content;
+                            if (finalContent.indexOf('type="customComponent"') === -1) {
+                                finalContent = finalContent.replace('<mxGraphModel>', '<mxGraphModel type="customComponent">');
+                            }
+
+                            api.saveControlPanelRemote({
+                                name: name.trim(),
+                                content: finalContent,
+                                scadaId: scadaId
+                            }).then(function (res) {
+                                if (res && (res.code === 200 || res.code === 0 || res.success)) {
+                                    sidebar.customComponentList = null;
+                                    sidebar._ccRefresh();
+                                    mxUtils.alert('导入成功');
+                                } else {
+                                    mxUtils.alert('导入保存失败: ' + ((res && res.message) || ''));
+                                }
+                            }).catch(function () {
+                                mxUtils.alert('导入保存失败，网络错误');
+                            });
+                        },
+                        false
+                    );
+                    sidebar.editorUi.showDialog(dlg.container, 340, 160, true, true);
+                });
+                fileInput.value = '';
+            });
+            document.body.appendChild(fileInput);
+            fileInput.click();
+            document.body.removeChild(fileInput);
+        });
+        btnDiv.appendChild(importBtn);
+
         var addBtn = document.createElement('button');
         addBtn.style.cssText = 'padding:2px 8px;border:none;border-radius:3px;background:#1890ff;color:#fff;font-size:11px;cursor:pointer;';
         addBtn.textContent = '+ 新建';
@@ -47,7 +222,6 @@ import CustomComponentManageDialog from '../dialogs/CustomComponentManageDialog'
                 sidebar.customComponentList = null;
                 sidebar._ccRefresh();
             });
-            // 高度 560：模板选择 + 存储位置选择 + 组合提示（已移除小画布，但新增了存储位置选择器）
             sidebar.editorUi.showDialog(dlg.container, 460, 560, false, true);
         });
         btnDiv.appendChild(addBtn);
@@ -55,6 +229,26 @@ import CustomComponentManageDialog from '../dialogs/CustomComponentManageDialog'
         toolbar.appendChild(leftDiv);
         toolbar.appendChild(btnDiv);
         this.elementPanel.appendChild(toolbar);
+
+        // Search row
+        var searchRow = document.createElement('div');
+        searchRow.style.cssText = 'padding:4px 8px;background:#fff;border-bottom:1px solid #e8e8e8;display:flex;gap:6px;align-items:center;';
+        var searchInput = document.createElement('input');
+        searchInput.setAttribute('type', 'text');
+        searchInput.setAttribute('placeholder', '搜索组件名称...');
+        searchInput.style.cssText = 'flex:1;padding:3px 8px;box-sizing:border-box;border:1px solid #d9d9d9;border-radius:4px;font-size:11px;outline:none;';
+        searchRow.appendChild(searchInput);
+        this.elementPanel.appendChild(searchRow);
+        this._ccSearchInput = searchInput;
+
+        var ccSearchTimer = null;
+        mxEvent.addListener(searchInput, 'input', function () {
+            var val = searchInput.value.trim();
+            clearTimeout(ccSearchTimer);
+            ccSearchTimer = setTimeout(function () {
+                sidebar._ccFilterByKeyword(val);
+            }, 200);
+        });
 
         // 内容区域容器
         var contentArea = document.createElement('div');
@@ -150,67 +344,45 @@ import CustomComponentManageDialog from '../dialogs/CustomComponentManageDialog'
     };
 
     /**
-     * 加载自定义组件列表
-     * 同时请求本项目和全局共享的组件，合并后渲染
-     * 参照 ControlPanelExpands.js 的 refreshStoredControlPanels 逻辑
+     * 显示加载中提示
+     */
+    Sidebar.prototype._ccShowLoading = function () {
+        var loadingHtml = '<div style="display:flex;align-items:center;justify-content:center;padding:20px;color:#999;font-size:12px;">'
+            + '<div style="width:16px;height:16px;border:2px solid #e0e0e0;border-top:2px solid #1890ff;border-radius:50%;margin-right:8px;animation:cc-spin 0.8s linear infinite;"></div>'
+            + '加载中...</div>';
+        if (this._ccProjectSection) this._ccProjectSection.grid.innerHTML = loadingHtml;
+        if (this._ccGlobalSection) this._ccGlobalSection.grid.innerHTML = loadingHtml;
+        // Inject spin animation once
+        if (!document.getElementById('cc-spin-style')) {
+            var style = document.createElement('style');
+            style.id = 'cc-spin-style';
+            style.textContent = '@keyframes cc-spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }';
+            document.head.appendChild(style);
+        }
+    };
+
+    /**
+     * 加载自定义组件列表（调用通用的共享请求方法）
      */
     Sidebar.prototype._ccLoadList = function () {
-        var sidebar = this;
-        if (sidebar.customComponentList) {
-            sidebar._ccRenderGrid(sidebar.customComponentList);
-            return;
+        if (typeof this._loadSharedPanelsRemote === 'function') {
+            this._loadSharedPanelsRemote(false);
         }
+    };
 
-        var scadaId = sidebar._ccGetScadaId();
-
-        // 统一的列表解析函数
-        var parseList = function (res, sourceType) {
-            var list = [];
-            if (res && (res.code === 200 || res.success)) {
-                if (res.result && Array.isArray(res.result.records)) {
-                    list = res.result.records;
-                } else if (res.result && Array.isArray(res.result)) {
-                    list = res.result;
-                } else if (Array.isArray(res)) {
-                    list = res;
-                }
-            }
-            // 仅保留 customComponent 类型
-            list = list.filter(function (item) {
-                return item.content && item.content.indexOf('type="customComponent"') > -1;
-            });
-            // 全局列表需过滤掉有 scadaId 的（避免与项目列表重复）
-            if (sourceType === 'global') {
-                list = list.filter(function (item) { return !item.scadaId; });
-            }
-            // 标记来源
-            return list.map(function (item) {
-                item.source = sourceType;
-                return item;
-            });
-        };
-
-        // 并行请求本项目和全局共享列表
-        var loadProject = scadaId
-            ? api.getControlPanelListRemote({ pageNo: 1, pageSize: 200, scadaId: scadaId })
-                .then(function (res) { return parseList(res, 'project'); })
-                .catch(function () { return []; })
-            : Promise.resolve([]);
-
-        var loadGlobal = api.getControlPanelListRemote({ pageNo: 1, pageSize: 200, scadaId: '' })
-            .then(function (res) { return parseList(res, 'global'); })
-            .catch(function () { return []; });
-
-        Promise.all([loadProject, loadGlobal]).then(function (results) {
-            var merged = (results[0] || []).concat(results[1] || []);
-            sidebar.customComponentList = merged;
-            sidebar._ccRenderGrid(merged);
-        });
+    Sidebar.prototype.clearCCStore = function () {
+        this.customComponentList = null;
+        var cacheKey = this._ccGetScadaId() || '_global';
+        if (typeof ccStore !== 'undefined') ccStore.removeItem(cacheKey).catch(function () {});
     };
 
     Sidebar.prototype._ccRefresh = function () {
-        this.customComponentList = null;
-        this._ccLoadList();
+        if (typeof this._loadSharedPanelsRemote === 'function') {
+            this._loadSharedPanelsRemote(true);
+        } else {
+            this.clearCCStore();
+            this._ccLoadList();
+        }
     };
 
     /**
@@ -260,6 +432,22 @@ import CustomComponentManageDialog from '../dialogs/CustomComponentManageDialog'
             var item = this._ccCreateItem(items[i]);
             if (item) grid.appendChild(item);
         }
+    };
+
+    Sidebar.prototype._ccFilterByKeyword = function (keyword) {
+        var list = this.customComponentList;
+        if (!list) return;
+
+        if (!keyword) {
+            this._ccRenderGrid(list);
+            return;
+        }
+
+        var kw = keyword.toLowerCase();
+        var filtered = list.filter(function (item) {
+            return (item.name || '').toLowerCase().indexOf(kw) > -1;
+        });
+        this._ccRenderGrid(filtered);
     };
 
     /**
@@ -404,13 +592,29 @@ import CustomComponentManageDialog from '../dialogs/CustomComponentManageDialog'
 
             // Extract image URL for thumbnail (single-cell components)
             var thumbImg = null;
+            var is3DModel = false;
+            var styleObj = null;
             if (thumbCells.length === 1) {
                 var sc = thumbCells[0];
                 if (sc.style) {
-                    var styleObj = mxUtils.getCellStyleWithStr ? mxUtils.getCellStyleWithStr(sc.style) : {};
+                    styleObj = mxUtils.getCellStyleWithStr ? mxUtils.getCellStyleWithStr(sc.style) : {};
                     var imgUrl = styleObj['imgUrl'] || styleObj['defaultImg'] || styleObj['openStateImg'] || '';
                     if (imgUrl) {
                         thumbImg = mxUtils.fixImg ? mxUtils.fixImg(imgUrl) : imgUrl;
+                    }
+                    // Check for 3D model: WebGL can't render in hidden thumbnail graph
+                    if (styleObj['modelUrl'] && !thumbImg) {
+                        is3DModel = true;
+                        thumbImg = 'data:image/svg+xml,' + encodeURIComponent(
+                            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">' +
+                            '<rect width="120" height="120" fill="#e8e8e8" rx="6"/>' +
+                            '<polygon points="60,20 95,40 95,80 60,100 25,80 25,40" fill="#4fc3f7" stroke="#0288d1" stroke-width="2"/>' +
+                            '<polygon points="60,20 95,40 60,60 25,40" fill="#81d4fa"/>' +
+                            '<polygon points="60,60 95,40 95,80 60,100" fill="#29b6f6"/>' +
+                            '<polygon points="60,60 25,40 25,80 60,100" fill="#039be5"/>' +
+                            '<text x="60" y="68" text-anchor="middle" fill="#fff" font-size="18" font-weight="bold" font-family="sans-serif">3D</text>' +
+                            '</svg>'
+                        );
                     }
                 }
             }
@@ -425,23 +629,65 @@ import CustomComponentManageDialog from '../dialogs/CustomComponentManageDialog'
             var item;
             if (hasGroup) {
                 item = this._ccBuildItem(thumbCells, dragCells, title, w, h, thumbImg);
+                if (!item) return null;
+
+                // Wrap grouped items with name label (createItem already includes label for non-grouped)
+                var wrapper = document.createElement('div');
+                wrapper.style.cssText = 'display:inline-block;vertical-align:top;text-align:center;width:calc(calc(100% - 10px) / 4);margin:0 0 2px 2px;position:relative;';
+                item.style.width = '100%';
+                item.style.margin = '0';
+                wrapper.appendChild(item);
+                var label = document.createElement('div');
+                label.style.cssText = 'font-size:10px;color:#666;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:2px 2px 0;line-height:1.3;position:relative;';
+                if (is3DModel) {
+                    var badge3d = document.createElement('span');
+                    badge3d.style.cssText = 'display:inline-block;background:linear-gradient(135deg,#4fc3f7,#0288d1);color:#fff;font-size:8px;padding:0 3px;border-radius:2px;margin-right:2px;vertical-align:middle;line-height:1.5;font-weight:600;letter-spacing:0.5px;';
+                    badge3d.textContent = '3D';
+                    label.appendChild(badge3d);
+                }
+                var titleSpan = document.createElement('span');
+                titleSpan.textContent = title;
+                label.appendChild(titleSpan);
+                label.title = title;
+                wrapper.appendChild(label);
+
+                // For 3D models: asynchronously capture real thumbnail and replace placeholder
+                var self = this;
+                if (is3DModel) {
+                    (function (mUrl, mScale) {
+                        if (mUrl) {
+                            self._ccCapture3DThumbnail(mUrl, mScale).then(function (dataUrl) {
+                                if (dataUrl && wrapper.parentNode) {
+                                    var img = wrapper.querySelector('.single-img img') || wrapper.querySelector('img');
+                                    if (img) img.src = dataUrl;
+                                }
+                            });
+                        }
+                    })(styleObj['modelUrl'] || '', styleObj['modelScale'] || '1');
+                }
+
+                return wrapper;
             } else {
                 item = this.createItem(thumbCells, title, true, true, w, h, true, true, null, null, null, null, null, null, thumbImg);
-            }
-            if (!item) return null;
+                if (!item) return null;
 
-            // Wrap: icon same size as standard sidebar items, name on separate line below
-            var wrapper = document.createElement('div');
-            wrapper.style.cssText = 'display:inline-block;vertical-align:top;text-align:center;width:calc(calc(100% - 10px) / 4);margin:0 0 2px 2px;';
-            item.style.width = '100%';
-            item.style.margin = '0';
-            wrapper.appendChild(item);
-            var label = document.createElement('div');
-            label.style.cssText = 'font-size:10px;color:#666;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:2px 2px 0;line-height:1.3;';
-            label.textContent = title;
-            label.title = title;
-            wrapper.appendChild(label);
-            return wrapper;
+                // For 3D models: asynchronously capture real thumbnail and replace placeholder
+                if (is3DModel) {
+                    var self = this;
+                    (function (mUrl, mScale, wrapperItem) {
+                        if (mUrl) {
+                            self._ccCapture3DThumbnail(mUrl, mScale).then(function (dataUrl) {
+                                if (dataUrl && wrapperItem.parentNode) {
+                                    var img = wrapperItem.querySelector('.single-img img') || wrapperItem.querySelector('img');
+                                    if (img) img.src = dataUrl;
+                                }
+                            });
+                        }
+                    })(styleObj['modelUrl'] || '', styleObj['modelScale'] || '1', item);
+                }
+
+                return item;
+            }
         } catch (e) {
             return null;
         }

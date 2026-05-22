@@ -96,6 +96,12 @@ CustomDynamicDataPanel.prototype.init = function () {
         return;
     }
 
+    // 3D 动画条件控制面板（threeDataValues 或 threeAnimValues 都走这个面板）
+    if (prop.dpropKey === 'threeAnimValues' || prop.dpropKey === 'threeDataValues') {
+        this.initThreeAnimPanel();
+        return;
+    }
+
     this.container.innerHTML = `
 ${prop.hasSaveClear ? `
 <div class="rcui-dynamic-data-panel-row">
@@ -383,6 +389,11 @@ ${(prop.hasVirvar || prop.dpropKey === 'singleDataBindValues') ? `<div class="rc
         } else if (prop.consType === 7) {
             this.bodyView = new CustomDynamicScriptBody(this.format, prop);
         }
+    }
+
+    // 状态指示灯自定义条件配置
+    if (prop.dpropKey === 'erchenchiStatusValues') {
+        this.initStatusIndicatorConditionPanel();
     }
 
     if (this.bodyView) {
@@ -1087,6 +1098,519 @@ function buildValTypeRow(con, self) {
 
     return wrapper;
 }
+
+CustomDynamicDataPanel.prototype.initStatusIndicatorConditionPanel = function () {
+    const self = this;
+    const ui = this.editorUi;
+    const graph = ui.editor.graph;
+    const prop = this.prop;
+    const container = this.container;
+    const ss = ui.getSelectionState();
+
+    // Section header
+    var headerDiv = document.createElement('div');
+    headerDiv.className = 'rcui-dynamic-data-panel-row';
+    headerDiv.innerHTML = '<div class="rcui-dynamic-data-panel-row-title">自定义显示条件</div>';
+    container.appendChild(headerDiv);
+
+    // Info tip
+    var tipDiv = document.createElement('div');
+    tipDiv.style.cssText = 'font-size:11px;color:#888;padding:4px 10px;background:#fafafa;border-bottom:1px solid #eee;margin-bottom:6px;';
+    tipDiv.textContent = '默认规则：0/false/空→STOP(红)，1/true/非零数字→RUN(绿)，2→SUSPEND(白)。留空则使用默认规则。';
+    container.appendChild(tipDiv);
+
+    // Read current custom values from style
+    var currentStopValues = '';
+    var currentRunValues = '';
+    if (ss && ss.cells && ss.cells.length > 0) {
+        var cellStyle = graph.getCellStyle(ss.cells[0]);
+        currentStopValues = mxUtils.getValue(cellStyle, 'statusStopValues', '');
+        currentRunValues = mxUtils.getValue(cellStyle, 'statusRunValues', '');
+    }
+
+    // STOP values input
+    var stopLabel = document.createElement('div');
+    stopLabel.style.cssText = 'font-size:11px;color:#888;padding:0 10px 2px;';
+    stopLabel.textContent = 'STOP(红色) 的值（逗号分隔，如: 0,false,OFF）';
+    container.appendChild(stopLabel);
+
+    var stopInput = document.createElement('input');
+    stopInput.type = 'text';
+    stopInput.placeholder = '留空使用默认: 0, false, 空值';
+    stopInput.value = currentStopValues;
+    stopInput.style.cssText = 'display:block;width:calc(100% - 20px);margin:0 10px 8px;padding:4px 8px;border:1px solid #d9d9d9;border-radius:3px;font-size:12px;box-sizing:border-box;outline:none;';
+    container.appendChild(stopInput);
+
+    // RUN values input
+    var runLabel = document.createElement('div');
+    runLabel.style.cssText = 'font-size:11px;color:#888;padding:0 10px 2px;';
+    runLabel.textContent = 'RUN(绿色) 的值（逗号分隔，如: 1,true,ON）';
+    container.appendChild(runLabel);
+
+    var runInput = document.createElement('input');
+    runInput.type = 'text';
+    runInput.placeholder = '留空使用默认: 1, true, 非零数字';
+    runInput.value = currentRunValues;
+    runInput.style.cssText = 'display:block;width:calc(100% - 20px);margin:0 10px 8px;padding:4px 8px;border:1px solid #d9d9d9;border-radius:3px;font-size:12px;box-sizing:border-box;outline:none;';
+    container.appendChild(runInput);
+
+    // Save function
+    var saveCustomConditions = function () {
+        if (ss && ss.cells && ss.cells.length > 0) {
+            graph.getModel().beginUpdate();
+            try {
+                graph.setCellStyles('statusStopValues', stopInput.value.trim(), ss.cells);
+                graph.setCellStyles('statusRunValues', runInput.value.trim(), ss.cells);
+            } finally {
+                graph.getModel().endUpdate();
+            }
+        }
+    };
+
+    var saveTimer = null;
+    var debouncedSave = function () {
+        clearTimeout(saveTimer);
+        saveTimer = setTimeout(saveCustomConditions, 300);
+    };
+
+    mxEvent.addListener(stopInput, 'input', debouncedSave);
+    mxEvent.addListener(runInput, 'input', debouncedSave);
+
+    // Reset button
+    var resetBtn = document.createElement('div');
+    resetBtn.className = 'rcui-btn rcui-btn-sm';
+    resetBtn.style.cssText = 'width:calc(100% - 20px);margin:4px 10px 8px;box-sizing:border-box;justify-content:center;text-align:center;';
+    resetBtn.textContent = '恢复默认规则';
+    mxEvent.addListener(resetBtn, 'click', function () {
+        stopInput.value = '';
+        runInput.value = '';
+        saveCustomConditions();
+    });
+    container.appendChild(resetBtn);
+};
+
+CustomDynamicDataPanel.prototype.initThreeAnimPanel = function () {
+    const self = this;
+    const ui = this.editorUi;
+    const graph = ui.editor.graph;
+    const prop = this.prop;
+    const container = this.container;
+    const ss = ui.getSelectionState();
+
+    this.format.autoSaveDynamicData = mxUtils.bind(this, this.autoSave);
+
+    if (!Array.isArray(prop.cons)) {
+        prop.cons = [{ virvarId: null, cot: 0, min: null, max: null, val: null }];
+    }
+    if (!Array.isArray(prop.virvarIds)) prop.virvarIds = [];
+
+    // Read animation names from the 3D shape instance
+    var animOptions = [{ key: '', title: '(无动画)' }];
+    if (ss && ss.cells && ss.cells.length > 0) {
+        var cellState3d = graph.getView().getState(ss.cells[0]);
+        if (cellState3d && cellState3d.shape && typeof cellState3d.shape.getAnimationNames === 'function') {
+            var names = cellState3d.shape.getAnimationNames();
+            for (var ni = 0; ni < names.length; ni++) {
+                animOptions.push({ key: names[ni], title: names[ni] });
+            }
+        }
+    }
+    // Add custom effect options (rotation and glow)
+    animOptions.push({ key: '__custom_rotate__', title: '★ 自定义旋转' });
+    animOptions.push({ key: '__custom_glow__', title: '★ 自定义发光' });
+
+    var cotOptions = [
+        { key: 0, title: '等于' },
+        { key: 1, title: '不等于' },
+        { key: 2, title: '小于等于' },
+        { key: 3, title: '介于之间' },
+        { key: 4, title: '大于等于' },
+    ];
+
+    var syncVirvarIds = function () {
+        prop.virvarIds = (prop.cons || [])
+            .map(function (c) { return c.virvarId; })
+            .filter(function (id) { return id && id !== '' && id !== 'null'; });
+    };
+    syncVirvarIds();
+
+    // ── Header ──
+    var headerDiv = document.createElement('div');
+    headerDiv.className = 'rcui-dynamic-data-panel-row';
+    headerDiv.innerHTML = '<div class="rcui-dynamic-data-panel-row-title">动画条件控制</div>'
+        + '<div class="rcui-dynamic-data-panel-row-after"><div class="rcui-btn-group">'
+        + '<div class="rcui-btn rcui-btn-primary rcui-btn-sm btnThreeAnimClear" title="清除">清空</div>'
+        + '</div></div>';
+    container.appendChild(headerDiv);
+
+    // ── Model info ──
+    var infoDiv = document.createElement('div');
+    infoDiv.style.cssText = 'font-size:11px;color:#888;padding:4px 10px;background:#fafafa;border-bottom:1px solid #eee;';
+    var glbAnimCount = animOptions.length - 3; // minus "(无动画)" + 2 custom options
+    if (glbAnimCount <= 0) {
+        infoDiv.textContent = '未检测到GLB动画（仍可使用自定义旋转/发光效果）';
+    } else {
+        infoDiv.textContent = '检测到 ' + glbAnimCount + ' 个GLB动画 + 自定义旋转/发光效果';
+    }
+    container.appendChild(infoDiv);
+
+    // ── Card container ──
+    var cardContainer = document.createElement('div');
+    cardContainer.style.cssText = 'padding: 0 0 8px 0;';
+    container.appendChild(cardContainer);
+
+    var refreshTable = function () {
+        cardContainer.innerHTML = '';
+        syncVirvarIds();
+
+        for (var i = 0; i < prop.cons.length; i++) {
+            (function (idx) {
+                var card = document.createElement('div');
+                card.style.cssText = 'background:#fff;border:1px solid #e8e8e8;border-radius:6px;padding:8px 10px;margin:6px 0;';
+
+                // ── Row 1: label + delete ──
+                var row1 = document.createElement('div');
+                row1.style.cssText = 'display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;';
+
+                var labelCell = self.createOnlyInput({
+                    type: 'text', textAlign: 'left', required: false, placeholder: '动画' + (idx + 1),
+                }, function () { return prop.cons[idx].label || ''; }, function (val) {
+                    prop.cons[idx].label = val;
+                    self.autoSave();
+                });
+                labelCell.root.style.cssText = 'flex:1;margin-right:6px;';
+                row1.appendChild(labelCell.root);
+
+                var delBtn = document.createElement('div');
+                delBtn.className = 'rcui-btn rcui-btn-sm rcui-btn-primary';
+                delBtn.style.cssText = 'width:24px;height:24px;padding:0;display:flex;align-items:center;justify-content:center;flex-shrink:0;';
+                delBtn.innerHTML = '<i class="rcui-icon rcui-icon-delete"></i>';
+                mxEvent.addListener(delBtn, 'click', function () {
+                    ui.confirm('确定删除此条件？', function () {
+                        prop.cons.splice(idx, 1);
+                        syncVirvarIds();
+                        self.autoSave();
+                        refreshTable();
+                    });
+                });
+                row1.appendChild(delBtn);
+                card.appendChild(row1);
+
+                // ── Row 2: variable selector ──
+                var row2Label = document.createElement('div');
+                row2Label.style.cssText = 'font-size:11px;color:#888;margin-bottom:2px;';
+                row2Label.textContent = '绑定变量';
+                card.appendChild(row2Label);
+
+                var virvarCell = self.createOnlyChooseVirvarCell({
+                    placeholder: '选择变量',
+                    getPropRegexFunction: function () { return prop.cons[idx].regexFunction || ''; },
+                }, function () {
+                    return prop.cons[idx].virvarId;
+                }, function (virvarId, virvar, regexFunction) {
+                    if (virvarId !== undefined && virvarId !== null) {
+                        prop.cons[idx].virvarId = virvarId;
+                    }
+                    syncVirvarIds();
+                    self.autoSave();
+                });
+                virvarCell.root.style.cssText = 'width:100%;margin-bottom:6px;';
+                card.appendChild(virvarCell.root);
+
+                // ── Row 3: comparison + value ──
+                var row3 = document.createElement('div');
+                row3.style.cssText = 'display:flex;align-items:flex-start;gap:6px;margin-bottom:6px;';
+
+                var cotWrap = document.createElement('div');
+                cotWrap.style.cssText = 'display:flex;flex-direction:column;flex:1;min-width:0;';
+                var cotLabel = document.createElement('div');
+                cotLabel.style.cssText = 'font-size:11px;color:#888;margin-bottom:2px;';
+                cotLabel.textContent = '比较方式';
+                cotWrap.appendChild(cotLabel);
+                var cotCell = self.createOnlySelect({ options: cotOptions }, function () {
+                    return prop.cons[idx].cot;
+                }, function (val) {
+                    prop.cons[idx].cot = val.key;
+                    self.autoSave();
+                    if (val.key === 3) refreshTable();
+                });
+                cotCell.root.style.cssText = 'width:100%;';
+                cotWrap.appendChild(cotCell.root);
+                row3.appendChild(cotWrap);
+
+                var showMax = prop.cons[idx].cot === 3;
+                var minWrap = document.createElement('div');
+                minWrap.style.cssText = 'display:flex;flex-direction:column;flex:1;min-width:0;';
+                var minLabel = document.createElement('div');
+                minLabel.style.cssText = 'font-size:11px;color:#888;margin-bottom:2px;';
+                minLabel.textContent = showMax ? '最小值' : '比较值';
+                minWrap.appendChild(minLabel);
+                var minCell = self.createOnlyInput({
+                    type: 'text', textAlign: 'center', required: false,
+                }, function () { return prop.cons[idx].min; }, function (val) {
+                    prop.cons[idx].min = val;
+                    self.autoSave();
+                });
+                minCell.root.style.cssText = 'width:100%;';
+                minWrap.appendChild(minCell.root);
+
+                if (showMax) {
+                    var maxCell = self.createOnlyInput({
+                        type: 'text', textAlign: 'center', required: false, placeholder: '最大值',
+                    }, function () { return prop.cons[idx].max; }, function (val) {
+                        prop.cons[idx].max = val;
+                        self.autoSave();
+                    });
+                    maxCell.root.style.cssText = 'width:100%;margin-top:4px;';
+                    minWrap.appendChild(maxCell.root);
+                }
+                row3.appendChild(minWrap);
+                card.appendChild(row3);
+
+                // ── Row 4: animation select ──
+                var row4Label = document.createElement('div');
+                row4Label.style.cssText = 'font-size:11px;color:#888;margin-bottom:2px;';
+                row4Label.textContent = '满足条件时播放动画';
+                card.appendChild(row4Label);
+
+                var currentAnimVal = prop.cons[idx].val;
+                var animCell = self.createOnlySelect({ options: animOptions }, function () {
+                    return currentAnimVal;
+                }, function (val) {
+                    prop.cons[idx].val = val.key;
+                    currentAnimVal = val.key;
+                    self.autoSave();
+                    refreshTable();
+                });
+                animCell.root.style.cssText = 'width:100%;margin-bottom:6px;';
+                card.appendChild(animCell.root);
+
+                // ── Conditional parameter rows based on animation type ──
+                var animVal = prop.cons[idx].val;
+
+                if (animVal === '__custom_rotate__') {
+                    // ── Custom Rotation Parameters ──
+                    var rotRow1 = document.createElement('div');
+                    rotRow1.style.cssText = 'display:flex;align-items:flex-start;gap:6px;margin-bottom:6px;';
+
+                    var rotAxisWrap = document.createElement('div');
+                    rotAxisWrap.style.cssText = 'display:flex;flex-direction:column;flex:1;min-width:0;';
+                    var rotAxisLabel = document.createElement('div');
+                    rotAxisLabel.style.cssText = 'font-size:11px;color:#888;margin-bottom:2px;';
+                    rotAxisLabel.textContent = '旋转轴';
+                    rotAxisWrap.appendChild(rotAxisLabel);
+                    var rotAxisOptions = [
+                        { key: 'y', title: 'Y轴（水平旋转）' },
+                        { key: 'x', title: 'X轴（垂直旋转）' },
+                        { key: 'z', title: 'Z轴（翻转）' },
+                    ];
+                    var rotAxisCell = self.createOnlySelect({ options: rotAxisOptions }, function () {
+                        return prop.cons[idx].customRotateAxis || 'y';
+                    }, function (val) {
+                        prop.cons[idx].customRotateAxis = val.key;
+                        self.autoSave();
+                    });
+                    rotAxisCell.root.style.cssText = 'width:100%;';
+                    rotAxisWrap.appendChild(rotAxisCell.root);
+                    rotRow1.appendChild(rotAxisWrap);
+
+                    var rotSpeedWrap = document.createElement('div');
+                    rotSpeedWrap.style.cssText = 'display:flex;flex-direction:column;flex:1;min-width:0;';
+                    var rotSpeedLabel = document.createElement('div');
+                    rotSpeedLabel.style.cssText = 'font-size:11px;color:#888;margin-bottom:2px;';
+                    rotSpeedLabel.textContent = '旋转速度';
+                    rotSpeedWrap.appendChild(rotSpeedLabel);
+                    var rotSpeedCell = self.createOnlyInput({
+                        type: 'number', textAlign: 'center', required: false, placeholder: '2.0',
+                    }, function () { return prop.cons[idx].customRotateSpeed || ''; }, function (val) {
+                        prop.cons[idx].customRotateSpeed = val;
+                        self.autoSave();
+                    });
+                    rotSpeedCell.root.style.cssText = 'width:100%;';
+                    rotSpeedWrap.appendChild(rotSpeedCell.root);
+                    rotRow1.appendChild(rotSpeedWrap);
+                    card.appendChild(rotRow1);
+
+                } else if (animVal === '__custom_glow__') {
+                    // ── Custom Glow Parameters ──
+                    var glowRow1 = document.createElement('div');
+                    glowRow1.style.cssText = 'display:flex;align-items:flex-start;gap:6px;margin-bottom:6px;';
+
+                    var glowColorWrap = document.createElement('div');
+                    glowColorWrap.style.cssText = 'display:flex;flex-direction:column;flex:1;min-width:0;';
+                    var glowColorLabel = document.createElement('div');
+                    glowColorLabel.style.cssText = 'font-size:11px;color:#888;margin-bottom:2px;';
+                    glowColorLabel.textContent = '发光颜色';
+                    glowColorWrap.appendChild(glowColorLabel);
+                    var glowColorInput = document.createElement('input');
+                    glowColorInput.type = 'color';
+                    glowColorInput.value = prop.cons[idx].customGlowColor || '#00aaff';
+                    glowColorInput.style.cssText = 'width:100%;height:28px;border:1px solid #d9d9d9;border-radius:3px;padding:1px 2px;cursor:pointer;';
+                    glowColorInput.addEventListener('input', function () {
+                        prop.cons[idx].customGlowColor = glowColorInput.value;
+                        self.autoSave();
+                    });
+                    glowColorWrap.appendChild(glowColorInput);
+                    glowRow1.appendChild(glowColorWrap);
+
+                    var glowIntWrap = document.createElement('div');
+                    glowIntWrap.style.cssText = 'display:flex;flex-direction:column;flex:1;min-width:0;';
+                    var glowIntLabel = document.createElement('div');
+                    glowIntLabel.style.cssText = 'font-size:11px;color:#888;margin-bottom:2px;';
+                    glowIntLabel.textContent = '发光强度';
+                    glowIntWrap.appendChild(glowIntLabel);
+                    var glowIntCell = self.createOnlyInput({
+                        type: 'number', textAlign: 'center', required: false, placeholder: '1.0',
+                    }, function () { return prop.cons[idx].customGlowIntensity || ''; }, function (val) {
+                        prop.cons[idx].customGlowIntensity = val;
+                        self.autoSave();
+                    });
+                    glowIntCell.root.style.cssText = 'width:100%;';
+                    glowIntWrap.appendChild(glowIntCell.root);
+                    glowRow1.appendChild(glowIntWrap);
+                    card.appendChild(glowRow1);
+
+                    var glowRow2 = document.createElement('div');
+                    glowRow2.style.cssText = 'display:flex;align-items:flex-start;gap:6px;margin-bottom:6px;';
+
+                    var glowModeWrap = document.createElement('div');
+                    glowModeWrap.style.cssText = 'display:flex;flex-direction:column;flex:1;min-width:0;';
+                    var glowModeLabel = document.createElement('div');
+                    glowModeLabel.style.cssText = 'font-size:11px;color:#888;margin-bottom:2px;';
+                    glowModeLabel.textContent = '发光模式';
+                    glowModeWrap.appendChild(glowModeLabel);
+                    var glowModeOptions = [
+                        { key: 'constant', title: '常亮' },
+                        { key: 'pulse', title: '脉冲' },
+                        { key: 'breathing', title: '呼吸' },
+                    ];
+                    var glowModeCell = self.createOnlySelect({ options: glowModeOptions }, function () {
+                        return prop.cons[idx].customGlowMode || 'constant';
+                    }, function (val) {
+                        prop.cons[idx].customGlowMode = val.key;
+                        self.autoSave();
+                    });
+                    glowModeCell.root.style.cssText = 'width:100%;';
+                    glowModeWrap.appendChild(glowModeCell.root);
+                    glowRow2.appendChild(glowModeWrap);
+
+                    var glowFreqWrap = document.createElement('div');
+                    glowFreqWrap.style.cssText = 'display:flex;flex-direction:column;flex:1;min-width:0;';
+                    var glowFreqLabel = document.createElement('div');
+                    glowFreqLabel.style.cssText = 'font-size:11px;color:#888;margin-bottom:2px;';
+                    glowFreqLabel.textContent = '频率(脉冲/呼吸)';
+                    glowFreqWrap.appendChild(glowFreqLabel);
+                    var glowFreqCell = self.createOnlyInput({
+                        type: 'number', textAlign: 'center', required: false, placeholder: '2.0',
+                    }, function () { return prop.cons[idx].customGlowFrequency || ''; }, function (val) {
+                        prop.cons[idx].customGlowFrequency = val;
+                        self.autoSave();
+                    });
+                    glowFreqCell.root.style.cssText = 'width:100%;';
+                    glowFreqWrap.appendChild(glowFreqCell.root);
+                    glowRow2.appendChild(glowFreqWrap);
+                    card.appendChild(glowRow2);
+
+                } else if (animVal && animVal !== '') {
+                    // ── GLB built-in animation: show speed + effect type + intensity ──
+                    var row5 = document.createElement('div');
+                    row5.style.cssText = 'display:flex;align-items:flex-start;gap:6px;margin-bottom:6px;';
+
+                    var speedWrap = document.createElement('div');
+                    speedWrap.style.cssText = 'display:flex;flex-direction:column;flex:1;min-width:0;';
+                    var speedLabel = document.createElement('div');
+                    speedLabel.style.cssText = 'font-size:11px;color:#888;margin-bottom:2px;';
+                    speedLabel.textContent = '动画速度';
+                    speedWrap.appendChild(speedLabel);
+                    var speedCell = self.createOnlyInput({
+                        type: 'number', textAlign: 'center', required: false, placeholder: '1.0',
+                    }, function () { return prop.cons[idx].animSpeed || ''; }, function (val) {
+                        prop.cons[idx].animSpeed = val;
+                        self.autoSave();
+                    });
+                    speedCell.root.style.cssText = 'width:100%;';
+                    speedWrap.appendChild(speedCell.root);
+                    row5.appendChild(speedWrap);
+
+                    var effectWrap = document.createElement('div');
+                    effectWrap.style.cssText = 'display:flex;flex-direction:column;flex:1;min-width:0;';
+                    var effectLabel = document.createElement('div');
+                    effectLabel.style.cssText = 'font-size:11px;color:#888;margin-bottom:2px;';
+                    effectLabel.textContent = '附加效果';
+                    effectWrap.appendChild(effectLabel);
+                    var effectOptions = [
+                        { key: 'none', title: '无' },
+                        { key: 'rotate', title: '旋转' },
+                        { key: 'swing', title: '摇摆' },
+                        { key: 'shake', title: '震动' },
+                    ];
+                    var effectCell = self.createOnlySelect({ options: effectOptions }, function () {
+                        return prop.cons[idx].animEffect || 'none';
+                    }, function (val) {
+                        prop.cons[idx].animEffect = val.key;
+                        self.autoSave();
+                    });
+                    effectCell.root.style.cssText = 'width:100%;';
+                    effectWrap.appendChild(effectCell.root);
+                    row5.appendChild(effectWrap);
+
+                    var intWrap = document.createElement('div');
+                    intWrap.style.cssText = 'display:flex;flex-direction:column;flex:1;min-width:0;';
+                    var intLabel = document.createElement('div');
+                    intLabel.style.cssText = 'font-size:11px;color:#888;margin-bottom:2px;';
+                    intLabel.textContent = '效果强度';
+                    intWrap.appendChild(intLabel);
+                    var intCell = self.createOnlyInput({
+                        type: 'number', textAlign: 'center', required: false, placeholder: '1.0',
+                    }, function () { return prop.cons[idx].animIntensity || ''; }, function (val) {
+                        prop.cons[idx].animIntensity = val;
+                        self.autoSave();
+                    });
+                    intCell.root.style.cssText = 'width:100%;';
+                    intWrap.appendChild(intCell.root);
+                    row5.appendChild(intWrap);
+
+                    card.appendChild(row5);
+                }
+
+                cardContainer.appendChild(card);
+            })(i);
+        }
+
+        // ── Add button ──
+        var addBtn = document.createElement('div');
+        addBtn.className = 'rcui-btn rcui-btn-primary rcui-btn-sm';
+        addBtn.style.cssText = 'width:100%;box-sizing:border-box;justify-content:center;margin:8px 0;';
+        addBtn.innerHTML = '<i class="rcui-icon rcui-icon-addition"></i> 新增动画条件';
+        mxEvent.addListener(addBtn, 'click', function () {
+            prop.cons.push({ virvarId: null, cot: 0, min: null, max: null, val: null });
+            syncVirvarIds();
+            self.autoSave();
+            refreshTable();
+        });
+        cardContainer.appendChild(addBtn);
+    };
+
+    refreshTable();
+
+    // ── Clear button ──
+    var btnClear = container.querySelector('div.btnThreeAnimClear');
+    if (btnClear) {
+        mxEvent.addListener(btnClear, 'click', mxUtils.bind(this, function () {
+            ui.confirm('确定清空动画条件配置？', mxUtils.bind(this, function () {
+                prop.cons = [{ virvarId: null, cot: 0, min: null, max: null, val: null }];
+                prop.virvarIds = [];
+                if (ss.cells && ss.cells.length > 0) {
+                    graph.getModel().beginUpdate();
+                    try { graph.setCellStyles('threeAnimValues', '', ss.cells); }
+                    finally { graph.getModel().endUpdate(); }
+                }
+                container.innerHTML = '';
+                self.initThreeAnimPanel();
+            }));
+        }));
+    }
+};
 
 CustomDynamicDataPanel.prototype.initMultiVarStatePanel = function () {
     const self = this;

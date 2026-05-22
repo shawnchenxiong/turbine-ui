@@ -92,7 +92,7 @@ mxCellRenderer.prototype.antiAlias = true;
  * 
  * Minimum stroke width for SVG output.
  */
-mxCellRenderer.prototype.minSvgStrokeWidth = 1;
+mxCellRenderer.prototype.minSvgStrokeWidth = 0.01;
 
 /**
  * Variable: forceControlClickHandler

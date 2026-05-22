@@ -136,6 +136,14 @@ api.findDeviceById = function (params) {
     });
 };
 
+api.editMonitor = function (params) {
+    return request({
+        url: '/device/editMonitor',
+        method: 'put',
+        data: params,
+    });
+};
+
 api.uploadFile = function (file, options = {}) {
     const formData = new FormData();
     formData.append('file', file);

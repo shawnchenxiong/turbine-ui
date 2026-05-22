@@ -3,6 +3,8 @@
 import { mxConstants, mxUtils, mxCell, mxGeometry, mxPoint, mxRectangle, mxEvent } from "../../core/mxgraph";
 import { Sidebar } from "../Sidebar";
 import api from '../utils/api';
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
 
 (function () {
 
@@ -678,6 +680,257 @@ import api from '../utils/api';
             'stepperBgColor=#0f2b5b;stepperBorderColor=#409eff;stepperButtonBgColor=#1890ff;stepperButtonTextColor=#ffffff;stepperValueBgColor=#102c61;stepperValueTextColor=#ffffff;' +
             'rcDprop=stepperValues;regexField=;';
         fns.push(sb.createVertexTemplateEntry(sStepper, 220, 60, '', '步进微调器', null, null, '步进微调器'));
+
+        // ======================================================
+        // 七段数码管 - 工业风格数字显示器组件
+        // 支持绑定虚拟变量，以数码管外形显示数值读数
+        // 可自定义：数码管位数(digitCount)、小数精度(decimalPrecision)
+        //         点亮颜色(digitOnColor)、熄灭颜色(digitOffColor)
+        //         背景色(displayBgColor)、段宽比例(segmentWidth) 等
+        // ======================================================
+        var sSevenSeg = 'shape=mxgraph.rc.mxRc_sevenSegmentDisplay;html=1;whiteSpace=wrap;opacity=100;ctrlPanel=1;connectable=0;' +
+            'readonly=1;igBackground=1;igStroke=1;igRound=1;' +
+            'rcSprop=digitCount,decimalPrecision,showLeadingZeros,digitOnColor,digitOffColor,dotOnColor,digitBgColor,displayBgColor,borderColor,digitGap,segmentWidth;' +
+            'igDprop=commonRotateAnim,commonTwinkleAnim,commonStrokeColor,commonFontColor,singleClickEvent,doubleClickEvent;' +
+            'digitCount=6;decimalPrecision=2;showLeadingZeros=0;' +
+            'digitOnColor=#ff2200;digitOffColor=#330500;dotOnColor=#ff2200;' +
+            'digitBgColor=#1a1a1a;displayBgColor=#0c0c0c;borderColor=#333333;' +
+            'digitGap=4;segmentWidth=0.15;' +
+            'displayValue=8888.88;title=七段数码管;' +
+            'rcDprop=sevenSegmentValues;regexField=;';
+        // 七段数码管缩略图：自定义 HTML 函数渲染，用内联 SVG 绘制迷你数码管预览
+        var sevenSegCell = new mxCell('', new mxGeometry(0, 0, 280, 90), sSevenSeg);
+        sevenSegCell.vertex = true;
+        var sevenSegBounds = new mxRectangle(0, 0, 280, 90);
+        fns.push(mxUtils.bind(this, function (content) {
+            var div = document.createElement('div');
+            div.style.cssText = 'cursor:pointer;display:inline-block;background:#0c0c0c;width:calc(calc(100% - 10px) / 4);aspect-ratio:1;overflow:hidden;margin:0px 0px 2px 2px;vertical-align:top;border-radius:4px;border:1px solid #333;box-sizing:border-box;';
+            div.title = '七段数码管';
+
+            // 概念化图标：简化数码管 "8" 字形 + 暗淡的关闭段
+            var svgNS = 'http://www.w3.org/2000/svg';
+            var svg = document.createElementNS(svgNS, 'svg');
+            svg.setAttribute('viewBox', '0 0 80 80');
+            svg.style.cssText = 'width:100%;height:100%;';
+
+            var bg = document.createElementNS(svgNS, 'rect');
+            bg.setAttribute('width', '80'); bg.setAttribute('height', '80'); bg.setAttribute('fill', '#0c0c0c');
+            svg.appendChild(bg);
+
+            // 外框
+            var frame = document.createElementNS(svgNS, 'rect');
+            frame.setAttribute('x', '6'); frame.setAttribute('y', '10');
+            frame.setAttribute('width', '68'); frame.setAttribute('height', '60');
+            frame.setAttribute('rx', '4'); frame.setAttribute('fill', '#111');
+            frame.setAttribute('stroke', '#333'); frame.setAttribute('stroke-width', '1.5');
+            svg.appendChild(frame);
+
+            // 绘制两个 "8" 数码管
+            var onColor = '#ff2200';
+            var offColor = '#330500';
+            var sw = 3.5;
+
+            // 辅助：绘制水平段（六边形）
+            var hSeg = function(x, y, w) {
+                var el = document.createElementNS(svgNS, 'polygon');
+                el.setAttribute('points',
+                    (x+sw)+','+y+' '+(x+w-sw)+','+y+' '+(x+w)+','+(y+sw/2)+' '+(x+w-sw)+','+(y+sw)+' '+(x+sw)+','+(y+sw)+' '+x+','+(y+sw/2));
+                return el;
+            };
+            // 辅助：绘制垂直段（六边形）
+            var vSeg = function(x, y, h) {
+                var el = document.createElementNS(svgNS, 'polygon');
+                el.setAttribute('points',
+                    (x+sw/2)+','+y+' '+(x+sw)+','+(y+sw)+' '+(x+sw)+','+(y+h-sw)+' '+(x+sw/2)+','+(y+h)+' '+x+','+(y+h-sw)+' '+x+','+(y+sw));
+                return el;
+            };
+
+            // 绘制单个 "8" 的七段
+            var drawEight = function(cx, cy, dw, dh) {
+                var halfH = dh / 2;
+                // a - 顶部
+                var a = hSeg(cx, cy, dw); a.setAttribute('fill', onColor); svg.appendChild(a);
+                // b - 右上
+                var b = vSeg(cx + dw - sw, cy, halfH); b.setAttribute('fill', onColor); svg.appendChild(b);
+                // c - 右下
+                var c = vSeg(cx + dw - sw, cy + halfH, halfH); c.setAttribute('fill', onColor); svg.appendChild(c);
+                // d - 底部
+                var d = hSeg(cx, cy + dh - sw, dw); d.setAttribute('fill', onColor); svg.appendChild(d);
+                // e - 左下
+                var e = vSeg(cx, cy + halfH, halfH); e.setAttribute('fill', onColor); svg.appendChild(e);
+                // f - 左上
+                var f = vSeg(cx, cy, halfH); f.setAttribute('fill', onColor); svg.appendChild(f);
+                // g - 中间
+                var g = hSeg(cx, cy + halfH - sw/2, dw); g.setAttribute('fill', onColor); svg.appendChild(g);
+            };
+
+            drawEight(14, 18, 20, 42);
+            drawEight(42, 18, 20, 42);
+
+            // 小数点
+            var dot = document.createElementNS(svgNS, 'circle');
+            dot.setAttribute('cx', '66'); dot.setAttribute('cy', '56');
+            dot.setAttribute('r', '2.5'); dot.setAttribute('fill', onColor);
+            svg.appendChild(dot);
+
+            div.appendChild(svg);
+
+            // 拖放处理
+            var cells = [sevenSegCell];
+            var ds = sb.createDragSource(div,
+                sb.createDropHandler(cells, true, true, sevenSegBounds),
+                sb.createDragPreview(280, 60), cells, sevenSegBounds);
+            sb.addClickHandler(div, ds, cells);
+
+            if (!mxClient.IS_IOS) {
+                mxEvent.addGestureListeners(div, null, mxUtils.bind(sb, function (evt) {
+                    if (mxEvent.isMouseEvent(evt)) {
+                        this.showTooltip(div, cells, 280, 60, '七段数码管', true);
+                    }
+                }));
+            }
+            return div;
+        }));
+
+        var s3dSeg = 'shape=mxgraph.rc.mxRc_3dSevenSegmentDisplay;html=1;whiteSpace=wrap;opacity=100;ctrlPanel=1;connectable=0;' +
+            'readonly=1;igBackground=1;igStroke=1;igRound=1;' +
+            'rcSprop=digitCount,decimalPrecision,dotOnColor,digitGap;' +
+            'igDprop=commonRotateAnim,commonTwinkleAnim,commonStrokeColor,commonFontColor,singleClickEvent,doubleClickEvent;' +
+            'digitCount=3;decimalPrecision=1;' +
+            'dotOnColor=#ff2200;' +
+            'digitGap=0.2;' +
+            'displayValue=88.8;title=三维数码管;' +
+            'rcDprop=sevenSegmentValues;regexField=;';
+        
+        var threeSegCell = new mxCell('', new mxGeometry(0, 0, 300, 150), s3dSeg);
+        threeSegCell.vertex = true;
+        var threeSegBounds = new mxRectangle(0, 0, 300, 150);
+
+        fns.push(mxUtils.bind(this, function (content) {
+            var div = document.createElement('div');
+            // 修改为 display:inline-flex 使其与二维数码管排在同一行
+            div.style.cssText = 'cursor:pointer;display:inline-flex;background:#0c0c0c;width:calc(calc(100% - 10px) / 4);aspect-ratio:1;overflow:hidden;margin:0px 0px 2px 2px;vertical-align:top;border-radius:4px;border:1px solid #333;box-sizing:border-box;align-items:center;justify-content:center;';
+            div.title = '三维七段数码管';
+
+            // 重新渲染缩略图：使用 SVG 绘制带有伪 3D 透视效果的数码管，替换原先发黑无法看清的 Three.js 渲染
+            var svgNS = 'http://www.w3.org/2000/svg';
+            var svg = document.createElementNS(svgNS, 'svg');
+            svg.setAttribute('viewBox', '0 0 80 80');
+            svg.style.cssText = 'width:100%;height:100%;';
+
+            var bg = document.createElementNS(svgNS, 'rect');
+            bg.setAttribute('width', '80'); bg.setAttribute('height', '80'); bg.setAttribute('fill', '#0c0c0c');
+            svg.appendChild(bg);
+
+            // 3D 透视组
+            var group = document.createElementNS(svgNS, 'g');
+            // 倾斜和缩放产生简单的轴测/伪 3D 效果
+            group.setAttribute('transform', 'translate(8, 20) scale(1, 0.85) skewX(-20)');
+
+            // 底座厚度
+            var plateShadow = document.createElementNS(svgNS, 'rect');
+            plateShadow.setAttribute('x', '-2'); plateShadow.setAttribute('y', '-2');
+            plateShadow.setAttribute('width', '82'); plateShadow.setAttribute('height', '52');
+            plateShadow.setAttribute('rx', '4'); plateShadow.setAttribute('fill', '#050505');
+            group.appendChild(plateShadow);
+
+            var plate = document.createElementNS(svgNS, 'rect');
+            plate.setAttribute('x', '0'); plate.setAttribute('y', '0');
+            plate.setAttribute('width', '80'); plate.setAttribute('height', '50');
+            plate.setAttribute('rx', '4'); plate.setAttribute('fill', '#1a1a1a');
+            plate.setAttribute('stroke', '#333'); plate.setAttribute('stroke-width', '1.5');
+            group.appendChild(plate);
+
+            var onColor = '#ff2200';
+            var sw = 3;
+
+            var hSeg = function(x, y, w) {
+                var el = document.createElementNS(svgNS, 'polygon');
+                el.setAttribute('points', (x+sw)+','+y+' '+(x+w-sw)+','+y+' '+(x+w)+','+(y+sw/2)+' '+(x+w-sw)+','+(y+sw)+' '+(x+sw)+','+(y+sw)+' '+x+','+(y+sw/2));
+                return el;
+            };
+            var vSeg = function(x, y, h) {
+                var el = document.createElementNS(svgNS, 'polygon');
+                el.setAttribute('points', (x+sw/2)+','+y+' '+(x+sw)+','+(y+sw)+' '+(x+sw)+','+(y+h-sw)+' '+(x+sw/2)+','+(y+h)+' '+x+','+(y+h-sw)+' '+x+','+(y+sw));
+                return el;
+            };
+
+            var drawEight = function(cx, cy, dw, dh) {
+                var halfH = dh / 2;
+                var a = hSeg(cx, cy, dw); a.setAttribute('fill', onColor); group.appendChild(a);
+                var b = vSeg(cx + dw - sw, cy, halfH); b.setAttribute('fill', onColor); group.appendChild(b);
+                var c = vSeg(cx + dw - sw, cy + halfH, halfH); c.setAttribute('fill', onColor); group.appendChild(c);
+                var d = hSeg(cx, cy + dh - sw, dw); d.setAttribute('fill', onColor); group.appendChild(d);
+                var e = vSeg(cx, cy + halfH, halfH); e.setAttribute('fill', onColor); group.appendChild(e);
+                var f = vSeg(cx, cy, halfH); f.setAttribute('fill', onColor); group.appendChild(f);
+                var g = hSeg(cx, cy + halfH - sw/2, dw); g.setAttribute('fill', onColor); group.appendChild(g);
+            };
+
+            // 画三个 "8" (由于 digitCount=3)
+            drawEight(6, 6, 18, 38);
+            drawEight(30, 6, 18, 38);
+            drawEight(54, 6, 18, 38);
+
+            // 小数点 (88.8)
+            var dot = document.createElementNS(svgNS, 'circle');
+            dot.setAttribute('cx', '51'); dot.setAttribute('cy', '42');
+            dot.setAttribute('r', '2.5'); dot.setAttribute('fill', onColor);
+            group.appendChild(dot);
+
+            svg.appendChild(group);
+            div.appendChild(svg);
+
+            // 生成预览用的 SVG Data URL（用于 hover tooltip，因为 Three.js 组件无法被 mxGraph SVG 引擎渲染）
+            var tooltipSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 150">'
+                + '<rect width="300" height="150" fill="#0c0c0c" rx="8"/>'
+                + '<rect x="10" y="10" width="280" height="130" fill="#1a1a1a" rx="6" stroke="#333" stroke-width="2"/>';
+            // 3 个大号 "8" + 小数点
+            var tOnColor = '#ff2200';
+            var tSw = 6;
+            var tDigits = [
+                { x: 25, y: 20 },   // digit 1
+                { x: 115, y: 20 },  // digit 2
+                { x: 205, y: 20 },  // digit 3
+            ];
+            for (var di = 0; di < tDigits.length; di++) {
+                var dx = tDigits[di].x, dy = tDigits[di].y, dw = 65, dh = 110;
+                var halfH = dh / 2;
+                // a - top
+                tooltipSvg += '<polygon points="' + (dx+tSw)+','+dy+' '+(dx+dw-tSw)+','+dy+' '+(dx+dw)+','+(dy+tSw/2)+' '+(dx+dw-tSw)+','+(dy+tSw)+' '+(dx+tSw)+','+(dy+tSw)+' '+dx+','+(dy+tSw/2)+'" fill="'+tOnColor+'"/>';
+                // b - top right
+                tooltipSvg += '<polygon points="'+(dx+dw-tSw/2)+','+dy+' '+(dx+dw)+','+(dy+tSw)+' '+(dx+dw)+','+(dy+halfH-tSw)+' '+(dx+dw-tSw/2)+','+(dy+halfH)+' '+(dx+dw-tSw)+','+(dy+halfH-tSw)+' '+(dx+dw-tSw)+','+(dy+tSw)+'" fill="'+tOnColor+'"/>';
+                // c - bottom right
+                tooltipSvg += '<polygon points="'+(dx+dw-tSw/2)+','+(dy+halfH)+' '+(dx+dw)+','+(dy+halfH+tSw)+' '+(dx+dw)+','+(dy+dh-tSw)+' '+(dx+dw-tSw/2)+','+(dy+dh)+' '+(dx+dw-tSw)+','+(dy+dh-tSw)+' '+(dx+dw-tSw)+','+(dy+halfH+tSw)+'" fill="'+tOnColor+'"/>';
+                // d - bottom
+                tooltipSvg += '<polygon points="'+(dx+tSw)+','+(dy+dh-tSw)+' '+(dx+dw-tSw)+','+(dy+dh-tSw)+' '+(dx+dw)+','+(dy+dh-tSw/2)+' '+(dx+dw-tSw)+','+(dy+dh)+' '+(dx+tSw)+','+(dy+dh)+' '+dx+','+(dy+dh-tSw/2)+'" fill="'+tOnColor+'"/>';
+                // e - bottom left
+                tooltipSvg += '<polygon points="'+(dx+tSw/2)+','+(dy+halfH)+' '+(dx+tSw)+','+(dy+halfH+tSw)+' '+(dx+tSw)+','+(dy+dh-tSw)+' '+(dx+tSw/2)+','+(dy+dh)+' '+dx+','+(dy+dh-tSw)+' '+dx+','+(dy+halfH+tSw)+'" fill="'+tOnColor+'"/>';
+                // f - top left
+                tooltipSvg += '<polygon points="'+(dx+tSw/2)+','+dy+' '+(dx+tSw)+','+(dy+tSw)+' '+(dx+tSw)+','+(dy+halfH-tSw)+' '+(dx+tSw/2)+','+(dy+halfH)+' '+dx+','+(dy+halfH-tSw)+' '+dx+','+(dy+tSw)+'" fill="'+tOnColor+'"/>';
+                // g - middle
+                tooltipSvg += '<polygon points="'+(dx+tSw)+','+(dy+halfH-tSw/2)+' '+(dx+dw-tSw)+','+(dy+halfH-tSw/2)+' '+(dx+dw)+','+(dy+halfH)+' '+(dx+dw-tSw)+','+(dy+halfH+tSw/2)+' '+(dx+tSw)+','+(dy+halfH+tSw/2)+' '+dx+','+(dy+halfH)+'" fill="'+tOnColor+'"/>';
+            }
+            // 小数点
+            tooltipSvg += '<circle cx="195" cy="125" r="5" fill="'+tOnColor+'"/>';
+            tooltipSvg += '</svg>';
+            var thumbDataUrl = 'data:image/svg+xml;base64,' + btoa(tooltipSvg);
+
+            var cells = [threeSegCell];
+            var ds = sb.createDragSource(div,
+                sb.createDropHandler(cells, true, true, threeSegBounds),
+                sb.createDragPreview(300, 150), cells, threeSegBounds);
+            sb.addClickHandler(div, ds, cells);
+
+            if (!mxClient.IS_IOS) {
+                mxEvent.addGestureListeners(div, null, mxUtils.bind(sb, function (evt) {
+                    if (mxEvent.isMouseEvent(evt)) {
+                        // 传入 thumbDataUrl 作为第7个参数，替代 mxGraph 无法渲染的 Three.js 组件预览
+                        this.showTooltip(div, cells, 300, 150, '三维七段数码管', true, thumbDataUrl);
+                    }
+                }));
+            }
+            return div;
+        }));
 
         this.addPaletteFunctions('mxRc_stateSwitch', '变量控制', null == expand || expand, fns);
     };

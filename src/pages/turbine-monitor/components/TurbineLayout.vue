@@ -29,16 +29,21 @@
   max-width: 263px !important;
 }
 </style>
+
 <style lang="scss" scoped>
 .layout {
   width: 100%;
   height: 100%;
+  position: relative;
+  display: flex;
+  flex-direction: column;
   font-family: SarasaMonoSC;
   background-color: #000;
   .layout-main {
     position: relative;
     width: 100%;
-    height: calc(100% - 80px);
+    flex: 1;
+    min-height: 0;
     background-color: #05326a;
     background-image: url('@/pages/turbine-monitor/assets/images/grid_bg_01.png');
     background-repeat: repeat;
@@ -49,22 +54,23 @@
       z-index: 999;
       box-sizing: border-box;
       display: grid;
-      grid-template-rows: repeat(3, calc((100% - 30px) / 3));
+      grid-template-rows: repeat(2, calc((100% - 15px) / 2));
       grid-gap: 15px;
       width: 300px !important;
       height: calc(100% - 20px);
     }
     .main-right {
       position: absolute;
-      top: 10px;
-      right: 10px;
+      top: 0;
+      right: 0;
+      bottom: 0;
       z-index: 1000;
       box-sizing: border-box;
       display: grid;
-      grid-template-rows: repeat(3, calc((100% - 30px) / 3));
-      grid-gap: 15px;
+      grid-template-rows: 33% 34% 33%;
+      grid-gap: 0;
+      overflow: hidden;
       width: 350px !important;
-      height: calc(100% - 20px);
     }
     .main-middle {
       position: absolute;
@@ -77,7 +83,6 @@
         position: absolute;
         top: 0;
         left: 0;
-        z-index: 2;
         z-index: 99;
         width: 100%;
         height: 100%;

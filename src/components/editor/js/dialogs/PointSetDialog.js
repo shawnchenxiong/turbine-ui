@@ -43,7 +43,7 @@ PointSetDialog.prototype.init = function () {
     this.tabs = [
         {
             key: 'text',
-            title: '配置虚拟变量',
+            title: '已绑定变量记录',
             panel: new VirtualVariablePanel(this.editorUi, {width: this.config.width, height: contentHeight})
         },
         {
@@ -239,7 +239,7 @@ VirtualVariablePanel.prototype.init = function () {
       <table class="rcui-table">
         <thead class="sticky-header">
           <tr>
-            <th colspan="5">虚拟变量列表 <span class="selected-count" style="color: #1890ff; margin-left: 10px;">已选: 0</span></th>
+            <th colspan="5">已绑定变量记录 <span class="selected-count" style="color: #1890ff; margin-left: 10px;">已选: 0</span></th>
             <th style="text-align: center;">
               <div
                 class="rcui-btn rcui-bg-blue rcui-btn-sm addPoint"
@@ -315,7 +315,7 @@ VirtualVariablePanel.prototype.init = function () {
     }
     let bottom = this.createTag('div', 'rcui-panel-dialog-footer');
     bottom.innerHTML = `
-<div style="font-size: 13px;color: red;margin-right: 20px;">第一次或者系统点位存在变化需要手动保存一次，否则绑定中无法选择新增的系统变量</div>
+<div style="font-size: 13px;color: #1890ff;margin-right: 20px;">此页仅作为记录使用，变量绑定请在组件属性面板中操作</div>
 <div class="rcui-btn rcui-btn-sm rcui-btn-primary rcui-border closeBtn" style="margin-right: 20px;width: 80px;">关闭</div>
 <div class="rcui-btn rcui-btn-sm rcui-bg-purple checkBtn" style="margin-right: 20px;width: 80px;">校验算法</div>
 <div class="rcui-btn rcui-btn-sm saveBtn" style="margin-right: 30px;width: 80px;">保存</div>

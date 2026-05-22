@@ -29,6 +29,9 @@ export const rcMqttConfig = {
 
 export const wsApiUrl = import.meta.env.VITE_APP_WS_API_URL || '';
 
+// 监控点位跳转的第三方/后端页面地址（可通过配置文件配置）
+export const rcDeviceJumpUrl = import.meta.env.VITE_APP_DEVICE_JUMP_URL || '';
+
 export const PRESENT_COLORS = [
     "E6D0DE",
     "CDA2BE",

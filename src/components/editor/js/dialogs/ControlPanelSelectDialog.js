@@ -2,11 +2,21 @@
 import { mxUtils, mxEvent, mxResources } from "../../core/mxgraph";
 import BaseDialog from "./BaseDialog";
 import api from "../utils/api.js";
+import localforage from "../utils/localforage";
 
 /**
  * 控制面板选择弹窗 (Control Panel Selection Dialog)
- * 支持本地和后端存储面板的搜索与选择
+ * 
+ * 加载策略（与侧边栏「已存控制面板」完全对齐）：
+ *   1. 优先读取 Sidebar.controlPanelCache（内存缓存）
+ *   2. 其次读取 localforage cpStore（IndexedDB 持久缓存）
+ *   3. 两者都没有时才请求后端 API
+ *   4. 点击「刷新」按钮时清除缓存后重新从后端加载
  */
+
+// 与 ControlPanelExpands.js 中使用相同的 localforage 实例名称
+var cpStore = localforage.createInstance({ name: 'rc_cp_cache' });
+
 function ControlPanelSelectDialog(editorUi, config = {}) {
     BaseDialog.call(this, editorUi);
     this.config = config;
@@ -100,9 +110,9 @@ ControlPanelSelectDialog.prototype.init = function () {
         this.updateDisplayList();
     }));
 
-    // Refresh
+    // 刷新按钮：清除缓存后强制从后端重新加载（与侧边栏刷新按钮行为一致）
     mxEvent.addListener(div.querySelector('.refresh-btn'), 'click', mxUtils.bind(this, function () {
-        this.loadData();
+        this._clearCacheAndReload();
     }));
 
     // Close
@@ -126,49 +136,89 @@ ControlPanelSelectDialog.prototype.init = function () {
     }));
 };
 
-ControlPanelSelectDialog.prototype.loadData = function () {
-    this.loadingPanel.style.display = 'flex';
-    this.listPanel.style.display = 'none';
-    this.emptyPanel.style.display = 'none';
-
-    const getQueryParam = function (name) {
-        const reg = new RegExp('(^|&|\\?)' + name + '=([^&]*)(&|$)');
-        let r = window.location.search.substr(1).match(reg);
+/**
+ * 获取 scadaId 和 cacheKey（与侧边栏逻辑完全一致）
+ */
+ControlPanelSelectDialog.prototype._getScadaIdAndCacheKey = function () {
+    var getQueryParam = function (name) {
+        var reg = new RegExp('(^|&|\\?)' + name + '=([^&]*)(&|$)');
+        var r = window.location.search.substr(1).match(reg);
         if (r != null) return unescape(r[2]);
-        const hash = window.location.hash;
-        const qIndex = hash.indexOf('?');
+        var hash = window.location.hash;
+        var qIndex = hash.indexOf('?');
         if (qIndex > -1) {
             r = hash.substring(qIndex + 1).match(reg);
             if (r != null) return unescape(r[2]);
         }
         if (typeof URLSearchParams !== 'undefined') {
-            const sp = new URLSearchParams(window.location.search);
+            var sp = new URLSearchParams(window.location.search);
             if (sp.has(name)) return sp.get(name);
         }
         return null;
     };
 
-    let scadaId = getQueryParam('scadaId') || getQueryParam('id') || getQueryParam('deviceId');
+    var scadaId = getQueryParam('scadaId') || getQueryParam('id') || getQueryParam('deviceId');
     // Fallback to GLOBAL_CONFIG
     if (!scadaId && this.editorUi && this.editorUi.GLOBAL_CONFIG && this.editorUi.GLOBAL_CONFIG.device) {
         scadaId = this.editorUi.GLOBAL_CONFIG.device.id || this.editorUi.GLOBAL_CONFIG.device.deviceId;
     }
+    var cacheKey = scadaId || '_global';
+    return { scadaId: scadaId, cacheKey: cacheKey };
+};
 
-    let remotePromises = [];
-    if (scadaId) {
-        // 1. 获取本项目的控制面板
-        remotePromises.push(api.getControlPanelListRemote({ pageNo: 1, pageSize: 1000, scadaId: scadaId }));
+/**
+ * 加载数据 —— 对齐侧边栏的三级缓存策略
+ * 
+ * 优先级：内存缓存 → IndexedDB 缓存 → 后端 API
+ */
+ControlPanelSelectDialog.prototype.loadData = function () {
+    this.loadingPanel.style.display = 'flex';
+    this.listPanel.style.display = 'none';
+    this.emptyPanel.style.display = 'none';
+
+    var self = this;
+    var info = this._getScadaIdAndCacheKey();
+    var scadaId = info.scadaId;
+    var cacheKey = info.cacheKey;
+
+    // ── 第一优先级：侧边栏的内存缓存 ──
+    var sidebar = this.editorUi.sidebar;
+    if (sidebar && sidebar.controlPanelCache && Array.isArray(sidebar.controlPanelCache) && sidebar.controlPanelCache.length > 0) {
+        self._applyPanelData(sidebar.controlPanelCache, scadaId);
+        return;
     }
-    // 2. 尝试获取全局的控制面板
-    remotePromises.push(api.getControlPanelListRemote({ pageNo: 1, pageSize: 1000, scadaId: '' }));
 
-    Promise.all(remotePromises.map(p => p.catch(e => null))).then(results => {
-        let projectList = [];
-        let globalList = [];
-        let idSet = new Set(); // 用于全局去重
-        
-        results.forEach(res => {
-            let list = [];
+    // ── 第二优先级：localforage 持久化缓存（IndexedDB）──
+    cpStore.getItem(cacheKey).then(function (cachedData) {
+        if (cachedData && Array.isArray(cachedData) && cachedData.length > 0) {
+            // 过滤掉自定义组件类型的面板（与侧边栏一致）
+            var filtered = cachedData.filter(function (p) {
+                return !p.content || p.content.indexOf('type="customComponent"') === -1;
+            });
+            self._applyPanelData(filtered, scadaId);
+            // 同步写回内存缓存，供后续使用
+            if (sidebar) {
+                sidebar.controlPanelCache = filtered;
+            }
+        } else {
+            // ── 第三优先级：从后端 API 加载 ──
+            self._fetchFromAPI(scadaId, cacheKey);
+        }
+    }).catch(function () {
+        self._fetchFromAPI(scadaId, cacheKey);
+    });
+};
+
+/**
+ * 从后端 API 加载面板列表（与侧边栏 fetchFromAPI 逻辑一致）
+ */
+ControlPanelSelectDialog.prototype._fetchFromAPI = function (scadaId, cacheKey) {
+    var self = this;
+    var sidebar = this.editorUi.sidebar;
+
+    var fetchRemoteList = function (targetScadaId, typeSource) {
+        return api.getControlPanelListRemote({ pageNo: 1, pageSize: 1000, scadaId: targetScadaId }).then(function (res) {
+            var list = [];
             if (res && (res.code === 200 || res.success)) {
                 if (res.result && Array.isArray(res.result.records)) {
                     list = res.result.records;
@@ -178,39 +228,120 @@ ControlPanelSelectDialog.prototype.loadData = function () {
                     list = res;
                 }
             }
-            list.forEach(p => {
-                const isCurrentProject = p.scadaId === scadaId || p.scadaId === Number(scadaId);
-                const isGlobal = !p.scadaId || String(p.scadaId).trim() === '' || p.scadaId === 'null';
-                
-                // 简单正则判断: 检查是否为正则控制面板
-                const content = p.content || '';
-                const isRegex = content.includes('ctrlPanelType=regex') || 
-                                content.includes('ctrlPanelType="regex"') || 
-                                content.includes('ctrlPanelType=&quot;regex&quot;') || 
-                                /regexFunction=([^;"\s&>]+)/.test(content) || 
-                                /regexFunction="([^"]+)"/.test(content) || 
-                                /regexField=([^;"\s&>]+)/.test(content) || 
-                                /regexField="([^"]+)"/.test(content) || 
-                                /regexSn=([^;"\s&>]+)/.test(content) || 
-                                /regexSn="([^"]+)"/.test(content);
-
-                if (!idSet.has(p.id)) {
-                    if (isCurrentProject) {
-                        idSet.add(p.id);
-                        projectList.push({ ...p, source: 'project', id: String(p.id), isRegex: !!isRegex });
-                    } else if (isGlobal) {
-                        idSet.add(p.id);
-                        globalList.push({ ...p, source: 'global', id: String(p.id), isRegex: !!isRegex });
-                    }
-                }
+            if (typeSource === 'global') {
+                list = list.filter(function (p) { return !p.scadaId; });
+            }
+            // 过滤掉自定义组件类型
+            list = list.filter(function (p) {
+                return !p.content || p.content.indexOf('type="customComponent"') === -1;
             });
+            return list.map(function (p) {
+                p.source = typeSource;
+                p.id = String(p.id);
+                return p;
+            });
+        }).catch(function () {
+            return [];
         });
-        
-        this.allPanels.project = projectList;
-        this.allPanels.global = globalList;
-        this.loadingPanel.style.display = 'none';
-        this.updateDisplayList();
+    };
+
+    var loadProject = scadaId ? fetchRemoteList(scadaId, 'project') : Promise.resolve([]);
+    var loadGlobal = fetchRemoteList('', 'global');
+
+    Promise.all([loadProject, loadGlobal]).then(function (results) {
+        var allPanels = (results[0] || []).concat((results[1] || []));
+
+        // 写入两级缓存（与侧边栏行为完全一致）
+        if (sidebar) {
+            sidebar.controlPanelCache = allPanels;
+        }
+        cpStore.setItem(cacheKey, allPanels).catch(function () {});
+
+        self._applyPanelData(allPanels, scadaId);
     });
+};
+
+/**
+ * 将面板数据应用到 UI 中（分类 + 渲染）
+ */
+ControlPanelSelectDialog.prototype._applyPanelData = function (panels, scadaId) {
+    var projectList = [];
+    var globalList = [];
+    var idSet = new Set();
+
+    // 正则检测辅助函数 —— 无论数据来源如何，始终重新计算 isRegex 标记
+    var detectIsRegex = function (p) {
+        var content = p.content || '';
+        return content.includes('ctrlPanelType=regex') ||
+            content.includes('ctrlPanelType="regex"') ||
+            content.includes('ctrlPanelType=&quot;regex&quot;') ||
+            /regexFunction=([^;"\\s&>]+)/.test(content) ||
+            /regexFunction="([^"]+)"/.test(content) ||
+            /regexField=([^;"\\s&>]+)/.test(content) ||
+            /regexField="([^"]+)"/.test(content) ||
+            /regexSn=([^;"\\s&>]+)/.test(content) ||
+            /regexSn="([^"]+)"/.test(content);
+    };
+
+    panels.forEach(function (p) {
+        // 无论缓存中是否已有 isRegex 标记，始终重新检测
+        var isRegex = detectIsRegex(p);
+
+        // 如果已经有 source 标记（来自侧边栏缓存），直接按 source 分类
+        if (p.source === 'project') {
+            if (!idSet.has(p.id)) {
+                idSet.add(p.id);
+                projectList.push({ ...p, isRegex: !!isRegex });
+            }
+            return;
+        }
+        if (p.source === 'global') {
+            if (!idSet.has(p.id)) {
+                idSet.add(p.id);
+                globalList.push({ ...p, isRegex: !!isRegex });
+            }
+            return;
+        }
+
+        // 未标记 source 的数据（兼容旧的缓存格式），按 scadaId 判断
+        var isCurrentProject = scadaId && (p.scadaId === scadaId || p.scadaId === Number(scadaId));
+        var isGlobal = !p.scadaId || String(p.scadaId).trim() === '' || p.scadaId === 'null';
+
+        if (!idSet.has(p.id)) {
+            if (isCurrentProject) {
+                idSet.add(p.id);
+                projectList.push({ ...p, source: 'project', id: String(p.id), isRegex: !!isRegex });
+            } else if (isGlobal) {
+                idSet.add(p.id);
+                globalList.push({ ...p, source: 'global', id: String(p.id), isRegex: !!isRegex });
+            }
+        }
+    });
+
+    this.allPanels.project = projectList;
+    this.allPanels.global = globalList;
+    this.loadingPanel.style.display = 'none';
+    this.updateDisplayList();
+};
+
+/**
+ * 清除缓存并强制从后端重新加载（与侧边栏刷新按钮行为一致）
+ */
+ControlPanelSelectDialog.prototype._clearCacheAndReload = function () {
+    var sidebar = this.editorUi.sidebar;
+    // 清空内存缓存
+    if (sidebar) {
+        sidebar.controlPanelCache = null;
+    }
+    // 清空 IndexedDB 持久缓存
+    cpStore.clear().catch(function () {});
+
+    // 重新从后端加载
+    var info = this._getScadaIdAndCacheKey();
+    this.loadingPanel.style.display = 'flex';
+    this.listPanel.style.display = 'none';
+    this.emptyPanel.style.display = 'none';
+    this._fetchFromAPI(info.scadaId, info.cacheKey);
 };
 
 ControlPanelSelectDialog.prototype.updateDisplayList = function () {

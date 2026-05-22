@@ -4,6 +4,9 @@ import { mxEvent, mxUtils } from '../../core/mxgraph';
 import api from "../utils/api.js";
 import ColorPickerUI from "../utils/colorpicker.min";
 import ColorHistoryManager from "../utils/ColorHistoryManager.js";
+
+const sharedColorHistory = new ColorHistoryManager('rc_scada_color_history');
+
 import CodeMirror from "../plugins/code/lib/codemirror";
 import javascript from "../plugins/code/mod/javascript/javascript";
 import matchbrackets from "../plugins/code/addon/edit/matchbrackets.js";
@@ -42,6 +45,125 @@ BaseWidget.prototype.createTag = function (tagName, className) {
     return tag;
 };
 
+BaseWidget.prototype.initColorHistorySection = function (container) {
+    const favRow = this.createTag('div');
+    favRow.style.cssText = 'display:flex;align-items:center;gap:3px;';
+    const favLabel = this.createTag('span');
+    favLabel.innerText = '常用';
+    favLabel.style.cssText = 'font-size:11px;color:#aaa;white-space:nowrap;';
+    favRow.appendChild(favLabel);
+    const favoriteContainer = this.createTag('span', 'rcui-color-favorite-container');
+    favoriteContainer.style.cssText = 'display:inline-flex;gap:3px;align-items:center;';
+    favRow.appendChild(favoriteContainer);
+    this.favoriteContainer = favoriteContainer;
+    container.appendChild(favRow);
+
+    const recRow = this.createTag('div');
+    recRow.style.cssText = 'display:flex;align-items:center;gap:3px;';
+    const recLabel = this.createTag('span');
+    recLabel.innerText = '最近';
+    recLabel.style.cssText = 'font-size:11px;color:#aaa;white-space:nowrap;';
+    recRow.appendChild(recLabel);
+    const recentContainer = this.createTag('span', 'rcui-color-recent-container');
+    recentContainer.style.cssText = 'display:inline-flex;gap:3px;align-items:center;';
+    recRow.appendChild(recentContainer);
+    this.recentContainer = recentContainer;
+    container.appendChild(recRow);
+
+    this.updateColorHistoryDisplay();
+};
+
+BaseWidget.prototype.updateColorHistoryDisplay = function () {
+    if (!this.recentContainer || !this.favoriteContainer) return;
+    this.favoriteContainer.innerHTML = '';
+    const favoriteColors = sharedColorHistory.getFavoriteColors();
+    if (favoriteColors.length === 0) {
+        const emptyTip = this.createTag('span');
+        emptyTip.innerText = '右键固定';
+        emptyTip.style.cssText = 'font-size: 11px; color: #bbb; line-height: 24px;';
+        this.favoriteContainer.appendChild(emptyTip);
+    } else {
+        favoriteColors.forEach(color => {
+            this.favoriteContainer.appendChild(this.createColorBlock(color, true));
+        });
+    }
+    this.recentContainer.innerHTML = '';
+    const recentColors = sharedColorHistory.getRecentColors();
+    if (recentColors.length === 0) {
+        const emptyTip = this.createTag('span');
+        emptyTip.innerText = '暂无';
+        emptyTip.style.cssText = 'font-size: 11px; color: #bbb; line-height: 24px;';
+        this.recentContainer.appendChild(emptyTip);
+    } else {
+        recentColors.forEach(color => {
+            this.recentContainer.appendChild(this.createColorBlock(color, false));
+        });
+    }
+};
+
+BaseWidget.prototype.createColorBlock = function (color, isFavorite) {
+    const block = this.createTag('div', 'rcui-color-block');
+    block.style.cssText = 'width:24px;height:24px;border-radius:3px;background:' + color + ';border:1px solid #d0d0d0;cursor:pointer;position:relative;transition:border-color 0.15s;display:inline-block;vertical-align:middle;';
+    if (isFavorite) {
+        const star = this.createTag('div');
+        star.innerHTML = '★';
+        star.style.cssText = 'position:absolute;top:-5px;right:-5px;color:#ffd700;font-size:10px;text-shadow:0 0 2px rgba(0,0,0,0.3);';
+        block.appendChild(star);
+    }
+    block.addEventListener('mouseenter', function () { block.style.borderColor = '#409eff'; });
+    block.addEventListener('mouseleave', function () { block.style.borderColor = '#d0d0d0'; });
+    mxEvent.addListener(block, 'click', mxUtils.bind(this, function (evt) {
+        evt.preventDefault();
+        evt.stopPropagation();
+        if (typeof this.applyColorFromHistory === 'function') {
+            this.applyColorFromHistory(color);
+        }
+    }));
+    mxEvent.addListener(block, 'contextmenu', mxUtils.bind(this, function (evt) {
+        evt.preventDefault();
+        evt.stopPropagation();
+        this.showColorContextMenu(evt, color, isFavorite);
+    }));
+    return block;
+};
+
+BaseWidget.prototype.showColorContextMenu = function (evt, color, isFavorite) {
+    const existingMenu = document.querySelector('.rcui-color-context-menu');
+    if (existingMenu) existingMenu.remove();
+    const menu = this.createTag('div', 'rcui-color-context-menu');
+    menu.style.cssText = 'position:fixed;left:' + evt.clientX + 'px;top:' + evt.clientY + 'px;background:white;border:1px solid #ddd;border-radius:4px;box-shadow:0 2px 8px rgba(0,0,0,0.15);z-index:10000;min-width:120px;';
+    const menuItems = [];
+    if (isFavorite) {
+        menuItems.push({ label: '取消固定', action: mxUtils.bind(this, function () { sharedColorHistory.removeFavoriteColor(color); this.updateColorHistoryDisplay(); }) });
+    } else {
+        menuItems.push({ label: '固定为常用', action: mxUtils.bind(this, function () { const success = sharedColorHistory.addFavoriteColor(color); if (!success) alert('常用颜色已达上限（最多10个）'); this.updateColorHistoryDisplay(); }) });
+    }
+    menuItems.push({ label: '复制颜色值', action: function () { if (navigator.clipboard) navigator.clipboard.writeText(color); } });
+    menuItems.forEach((item, index) => {
+        const menuItem = this.createTag('div', 'rcui-color-menu-item');
+        menuItem.innerText = item.label;
+        menuItem.style.cssText = 'padding:8px 16px;cursor:pointer;font-size:13px;color:#333;' + (index > 0 ? 'border-top:1px solid #f0f0f0;' : '');
+        menuItem.addEventListener('mouseenter', function () { menuItem.style.background = '#f5f5f5'; });
+        menuItem.addEventListener('mouseleave', function () { menuItem.style.background = 'white'; });
+        mxEvent.addListener(menuItem, 'click', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            item.action();
+            menu.remove();
+        });
+        menu.appendChild(menuItem);
+    });
+    // 将右键菜单添加到调色板内部（而非 document.body），这样点击菜单不会触发调色板的"点击外部关闭"逻辑
+    const pickerEl = document.querySelector('.easylogic-colorpicker');
+    if (pickerEl) {
+        pickerEl.appendChild(menu);
+    } else {
+        document.body.appendChild(menu);
+    }
+    const closeMenu = function (e) { if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener('mousedown', closeMenu); } };
+    setTimeout(function () { document.addEventListener('mousedown', closeMenu); }, 100);
+};
+
 function LabelCellRow(editorUi, label) {
     BaseWidget.call(this, editorUi);
     this.label = label;
@@ -71,8 +193,6 @@ function GradientColorCell(editorUi, config = {}, getValueFn, setValueFn) {
     if (this.config.disable !== null && this.config.disable !== undefined) {
         this.disable = this.config.disable;
     }
-    // 初始化颜色历史管理器
-    this.colorHistoryManager = new ColorHistoryManager('rc_scada_background_color_history');
     this.init();
 }
 mxUtils.extend(GradientColorCell, BaseWidget);
@@ -81,8 +201,7 @@ GradientColorCell.prototype.init = function () {
     const rowBlockDiv = this.createTag('div', 'rcui-line-row-block');
     let color = this.getValueFn();
     const isGradientColor = color && color.length > 9;
-    rowBlockDiv.innerHTML = `<div style="display:flex;align-items:flex-start;gap:8px;">
-    <div style="display:flex;align-items:center;">
+    rowBlockDiv.innerHTML = `<div style="display:flex;align-items:center;">
         <div class="btnChangeGradientColor rcui-unselect rcui-form-checkbox ${isGradientColor ? 'rcui-form-checked' : ''}" lay-skin="tag">
             <div>渐变</div>
             <i class="rcui-icon rcui-icon-ok"></i>
@@ -94,12 +213,7 @@ GradientColorCell.prototype.init = function () {
                 </span>
             </div>
         </div>
-    </div>
-    <div class="rcui-color-history-section" style="display:flex;flex-direction:column;gap:3px;"></div>
-</div>`;
-
-    // 填充右侧颜色历史区域
-    this.initColorHistorySection(rowBlockDiv.querySelector('.rcui-color-history-section'));
+    </div>`;
 
     const colorPickerDiv = rowBlockDiv.querySelector('div.rcui-colorpicker');
     const reg = /^#([0-9a-fA-f]{3}|[0-9a-fA-f]{6}|[0-9a-fA-f]{8})$/;
@@ -172,240 +286,8 @@ GradientColorCell.prototype.handleColorChange = function (newColor) {
             checkbox.classList.remove('rcui-form-checked');
         }
     }
-    // 记录到历史（纯色和渐变色都保存）
-    if (newColor) {
-        this.colorHistoryManager.addRecentColor(newColor);
-        this.updateColorHistoryDisplay();
-    }
 };
 
-/**
- * 创建颜色历史显示区域
- */
-GradientColorCell.prototype.initColorHistorySection = function (container) {
-    // 第一行：常用
-    const favRow = this.createTag('div');
-    favRow.style.cssText = 'display:flex;align-items:center;gap:3px;';
-    const favLabel = this.createTag('span');
-    favLabel.innerText = '常用';
-    favLabel.style.cssText = 'font-size:11px;color:#aaa;white-space:nowrap;';
-    favRow.appendChild(favLabel);
-    const favoriteContainer = this.createTag('span', 'rcui-color-favorite-container');
-    favoriteContainer.style.cssText = 'display:inline-flex;gap:3px;align-items:center;';
-    favRow.appendChild(favoriteContainer);
-    this.favoriteContainer = favoriteContainer;
-    container.appendChild(favRow);
-
-    // 第二行：最近
-    const recRow = this.createTag('div');
-    recRow.style.cssText = 'display:flex;align-items:center;gap:3px;';
-    const recLabel = this.createTag('span');
-    recLabel.innerText = '最近';
-    recLabel.style.cssText = 'font-size:11px;color:#aaa;white-space:nowrap;';
-    recRow.appendChild(recLabel);
-    const recentContainer = this.createTag('span', 'rcui-color-recent-container');
-    recentContainer.style.cssText = 'display:inline-flex;gap:3px;align-items:center;';
-    recRow.appendChild(recentContainer);
-    this.recentContainer = recentContainer;
-    container.appendChild(recRow);
-
-    this.updateColorHistoryDisplay();
-};
-
-/**
- * 更新颜色历史显示
- */
-GradientColorCell.prototype.updateColorHistoryDisplay = function () {
-    if (!this.recentContainer || !this.favoriteContainer) return;
-
-    // 更新固定常用颜色
-    this.favoriteContainer.innerHTML = '';
-    const favoriteColors = this.colorHistoryManager.getFavoriteColors();
-    if (favoriteColors.length === 0) {
-        const emptyTip = this.createTag('span');
-        emptyTip.innerText = '右键固定';
-        emptyTip.style.cssText = 'font-size: 11px; color: #bbb; line-height: 24px;';
-        this.favoriteContainer.appendChild(emptyTip);
-    } else {
-        favoriteColors.forEach(color => {
-            this.favoriteContainer.appendChild(this.createColorBlock(color, true));
-        });
-    }
-
-    // 更新最近使用的颜色
-    this.recentContainer.innerHTML = '';
-    const recentColors = this.colorHistoryManager.getRecentColors();
-    if (recentColors.length === 0) {
-        const emptyTip = this.createTag('span');
-        emptyTip.innerText = '暂无';
-        emptyTip.style.cssText = 'font-size: 11px; color: #bbb; line-height: 24px;';
-        this.recentContainer.appendChild(emptyTip);
-    } else {
-        recentColors.forEach(color => {
-            this.recentContainer.appendChild(this.createColorBlock(color, false));
-        });
-    }
-};
-
-/**
- * 创建颜色块
- */
-GradientColorCell.prototype.createColorBlock = function (color, isFavorite) {
-    const block = this.createTag('div', 'rcui-color-block');
-    block.style.cssText = `
-        width: 24px;
-        height: 24px;
-        border-radius: 3px;
-        background: ${color};
-        border: 1px solid #d0d0d0;
-        cursor: pointer;
-        position: relative;
-        transition: border-color 0.15s;
-        display: inline-block;
-        vertical-align: middle;
-    `;
-
-    // 如果是固定颜色，添加标记
-    if (isFavorite) {
-        const star = this.createTag('div');
-        star.innerHTML = '★';
-        star.style.cssText = `
-            position: absolute;
-            top: -5px;
-            right: -5px;
-            color: #ffd700;
-            font-size: 10px;
-            text-shadow: 0 0 2px rgba(0,0,0,0.3);
-        `;
-        block.appendChild(star);
-    }
-
-    // 鼠标悬停效果
-    block.addEventListener('mouseenter', function () {
-        block.style.borderColor = '#409eff';
-    });
-
-    block.addEventListener('mouseleave', function () {
-        block.style.borderColor = '#d0d0d0';
-    });
-
-    // 左键点击应用颜色
-    mxEvent.addListener(block, 'click', mxUtils.bind(this, function (evt) {
-        evt.preventDefault();
-        evt.stopPropagation();
-        this.handleColorChange(color);
-    }));
-
-    // 右键菜单
-    mxEvent.addListener(block, 'contextmenu', mxUtils.bind(this, function (evt) {
-        evt.preventDefault();
-        evt.stopPropagation();
-        this.showColorContextMenu(evt, color, isFavorite);
-    }));
-
-    return block;
-};
-
-/**
- * 显示颜色块右键菜单
- */
-GradientColorCell.prototype.showColorContextMenu = function (evt, color, isFavorite) {
-    // 移除已存在的菜单
-    const existingMenu = document.querySelector('.rcui-color-context-menu');
-    if (existingMenu) {
-        existingMenu.remove();
-    }
-
-    const menu = this.createTag('div', 'rcui-color-context-menu');
-    menu.style.cssText = `
-        position: fixed;
-        left: ${evt.clientX}px;
-        top: ${evt.clientY}px;
-        background: white;
-        border: 1px solid #ddd;
-        border-radius: 4px;
-        box-shadow: 0 2px 8px rgba(0,0,0,0.15);
-        z-index: 10000;
-        min-width: 120px;
-    `;
-
-    const menuItems = [];
-
-    if (isFavorite) {
-        menuItems.push({
-            label: '取消固定',
-            action: () => {
-                this.colorHistoryManager.removeFavoriteColor(color);
-                this.updateColorHistoryDisplay();
-            }
-        });
-    } else {
-        menuItems.push({
-            label: '固定为常用',
-            action: () => {
-                const success = this.colorHistoryManager.addFavoriteColor(color);
-                if (!success) {
-                    alert('常用颜色已达上限（最多10个）');
-                }
-                this.updateColorHistoryDisplay();
-            }
-        });
-    }
-
-    menuItems.push({
-        label: '复制颜色值',
-        action: () => {
-            if (navigator.clipboard) {
-                navigator.clipboard.writeText(color).then(() => {
-                    console.log('颜色值已复制:', color);
-                });
-            }
-        }
-    });
-
-    menuItems.forEach((item, index) => {
-        const menuItem = this.createTag('div', 'rcui-color-menu-item');
-        menuItem.innerText = item.label;
-        menuItem.style.cssText = `
-            padding: 8px 16px;
-            cursor: pointer;
-            font-size: 13px;
-            color: #333;
-            ${index > 0 ? 'border-top: 1px solid #f0f0f0;' : ''}
-        `;
-
-        menuItem.addEventListener('mouseenter', function () {
-            menuItem.style.background = '#f5f5f5';
-        });
-
-        menuItem.addEventListener('mouseleave', function () {
-            menuItem.style.background = 'white';
-        });
-
-        mxEvent.addListener(menuItem, 'click', mxUtils.bind(this, function (e) {
-            e.preventDefault();
-            e.stopPropagation();
-            item.action();
-            menu.remove();
-        }));
-
-        menu.appendChild(menuItem);
-    });
-
-    document.body.appendChild(menu);
-
-    // 点击其他地方关闭菜单
-    const closeMenu = function (e) {
-        if (!menu.contains(e.target)) {
-            menu.remove();
-            document.removeEventListener('click', closeMenu);
-        }
-    };
-
-    setTimeout(() => {
-        document.addEventListener('click', closeMenu);
-    }, 100);
-};
 
 function ColorCell(editorUi, config = {}, getValueFn, setValueFn) {
     BaseWidget.call(this, editorUi);
@@ -423,8 +305,10 @@ ColorCell.prototype.init = function () {
     const graph = this.editorUi.editor.graph;
     const rowBlockDiv = this.createTag('div', 'rcui-line-row-block');
     let color = this.getValueFn();
+    this._color = color;
     const reg = /^#([0-9a-fA-f]{3}|[0-9a-fA-f]{6}|[0-9a-fA-f]{8})$/;
     color = color ? color.toLowerCase() : color;
+    this._color = color;
     const inputLine = this.createTag('div', 'rcui-inline');
     const input = document.createElement('input');
     if (mxUtils.isNotNullOrUndefined(this.config.textAlign)) {
@@ -453,6 +337,7 @@ ColorCell.prototype.init = function () {
         }
         if (input.value !== graph.background) {
             color = input.value;
+            this._color = color;
             this.setValueFn(color);
             if (color) {
                 mxUtils.removeStyleClass(iii, 'rcui-icon-close');
@@ -462,6 +347,9 @@ ColorCell.prototype.init = function () {
                 mxUtils.addStyleClass(iii, 'rcui-icon-close');
             }
             inn.style.background = color ? color : '';
+            if (color) {
+                sharedColorHistory.addRecentColor(color);
+            }
         }
     }));
 
@@ -491,17 +379,24 @@ ColorCell.prototype.init = function () {
         let x = elementRect.left + (elementRect.right - elementRect.left) / 2 - 226;
         let y = elementRect.bottom;
         const colorpicker = new ColorPickerUI.ColorPicker({
-            color: reg.test(color) ? color : '#FFFFFF',
+            color: reg.test(this._color) ? this._color : '#FFFFFF',
             type: 'chromedevtool',
         });
         colorpicker.show({
             left: x,
             top: y,
-        }, reg.test(color) ? color : '#FFFFFF', mxUtils.bind(this, function (newColor) {
+        }, reg.test(this._color) ? this._color : '#FFFFFF', mxUtils.bind(this, function (newColor) {
             color = newColor;
+            this._color = newColor;
             this.outerChangeValue(newColor);
             this.setValueFn(newColor);
+            if (newColor) {
+                sharedColorHistory.addRecentColor(newColor);
+            }
         }));
+
+        // 在调色板弹出后附加颜色历史区域
+        this.attachColorHistoryToPicker();
 
     }));
     rowBlockDiv.appendChild(inputLine);
@@ -510,6 +405,31 @@ ColorCell.prototype.init = function () {
     this.root = rowBlockDiv;
     this.setDisable(this.disable);
 }
+
+ColorCell.prototype.attachColorHistoryToPicker = function () {
+    setTimeout(mxUtils.bind(this, function () {
+        const pickerEl = document.querySelector('.easylogic-colorpicker');
+        if (!pickerEl) return;
+
+        // 移除已存在的历史区域
+        const existing = pickerEl.querySelector('.rcui-color-history-popup');
+        if (existing) existing.remove();
+
+        const historySection = this.createTag('div', 'rcui-color-history-popup');
+        historySection.style.cssText = 'padding:6px 10px 8px;border-top:1px solid #e8e8e8;background:#fff;';
+        this.initColorHistorySection(historySection);
+        pickerEl.appendChild(historySection);
+
+        // 调整位置防止超出视口底部
+        const pickerRect = pickerEl.getBoundingClientRect();
+        const viewportHeight = window.innerHeight;
+        if (pickerRect.bottom > viewportHeight) {
+            const overflow = pickerRect.bottom - viewportHeight + 4;
+            const currentTop = parseInt(pickerEl.style.top) || 0;
+            pickerEl.style.top = Math.max(0, currentTop - overflow) + 'px';
+        }
+    }), 50);
+};
 
 ColorCell.prototype.setDisable = function (disable) {
     this.disable = disable;
@@ -531,6 +451,17 @@ ColorCell.prototype.outerChangeValue = function (color) {
     this.inn.style.background = color ? color : '';
     this.input.value = color ? color : '';
 }
+
+ColorCell.prototype.applyColorFromHistory = function (color) {
+    this._color = color;
+    this.outerChangeValue(color);
+    this.setValueFn(color);
+    sharedColorHistory.addRecentColor(color);
+    this.updateColorHistoryDisplay();
+    // 关闭调色板弹窗
+    const popup = document.querySelector('.easylogic-colorpicker');
+    if (popup) popup.remove();
+};
 
 function SelectCell(editorUi, config = {}, getValueFn, setValueFn) {
     BaseWidget.call(this, editorUi);
@@ -615,7 +546,120 @@ SelectCell.prototype.init = function () {
     mxEvent.addListener(edge, 'click', function (evt) {
         if (this.disable) return;
         selectInput.focus();
+        mxUtils.removeStyleClass(selectDl, 'rcui-hide');
     });
+    
+    // 支持下拉菜单的键盘导航 (Tab 到此元素后，回车展开，上下键选择，回车确认)
+    mxEvent.addListener(selectInput, 'keydown', mxUtils.bind(this, function (evt) {
+        if (this.disable) return;
+        if (evt.keyCode === 13 || evt.key === 'Enter') {
+            evt.preventDefault();
+            evt.stopPropagation();
+            if (selectDl.classList.contains('rcui-hide')) {
+                // 展开下拉框
+                mxUtils.removeStyleClass(selectDl, 'rcui-hide');
+                
+                let options = selectDl.querySelectorAll('dd');
+                let hasHover = false;
+                for (let i = 0; i < options.length; i++) {
+                    if (options[i].getAttribute('data-rcui-hover') === 'true') {
+                        hasHover = true;
+                        options[i].scrollIntoView({block: "nearest"});
+                        break;
+                    }
+                }
+                if (!hasHover) {
+                    for (let i = 0; i < options.length; i++) {
+                        if (options[i].classList.contains('rcui-this')) {
+                            options[i].setAttribute('data-rcui-hover', 'true');
+                            options[i].style.backgroundColor = '#f2f2f2';
+                            options[i].scrollIntoView({block: "nearest"});
+                            break;
+                        }
+                    }
+                }
+            } else {
+                // 回车确认选择
+                let options = selectDl.querySelectorAll('dd');
+                let selected = null;
+                for (let i = 0; i < options.length; i++) {
+                    if (options[i].getAttribute('data-rcui-hover') === 'true') {
+                        selected = options[i];
+                        break;
+                    }
+                }
+                if (!selected) {
+                    for (let i = 0; i < options.length; i++) {
+                        if (options[i].classList.contains('rcui-this')) {
+                            selected = options[i];
+                            break;
+                        }
+                    }
+                }
+                if (selected) {
+                    selected.click();
+                } else {
+                    mxUtils.addStyleClass(selectDl, 'rcui-hide');
+                }
+            }
+        } else if (evt.keyCode === 38 || evt.key === 'ArrowUp' || evt.keyCode === 40 || evt.key === 'ArrowDown') {
+            evt.preventDefault();
+            evt.stopPropagation();
+            
+            if (selectDl.classList.contains('rcui-hide')) {
+                mxUtils.removeStyleClass(selectDl, 'rcui-hide');
+            }
+            
+            let options = selectDl.querySelectorAll('dd');
+            if (options.length === 0) return;
+            
+            let currentIndex = -1;
+            for (let i = 0; i < options.length; i++) {
+                if (options[i].getAttribute('data-rcui-hover') === 'true') {
+                    currentIndex = i;
+                    options[i].removeAttribute('data-rcui-hover');
+                    options[i].style.backgroundColor = '';
+                    break;
+                }
+            }
+            
+            if (currentIndex === -1) {
+                for (let i = 0; i < options.length; i++) {
+                    if (options[i].classList.contains('rcui-this')) {
+                        currentIndex = i;
+                        options[i].style.backgroundColor = '';
+                        break;
+                    }
+                }
+            }
+            
+            let nextIndex = 0;
+            if (evt.keyCode === 38 || evt.key === 'ArrowUp') {
+                nextIndex = currentIndex > 0 ? currentIndex - 1 : options.length - 1;
+            } else {
+                nextIndex = currentIndex < options.length - 1 && currentIndex !== -1 ? currentIndex + 1 : 0;
+            }
+            
+            options[nextIndex].setAttribute('data-rcui-hover', 'true');
+            options[nextIndex].style.backgroundColor = '#f2f2f2';
+            options[nextIndex].scrollIntoView({block: "nearest"});
+        } else if (evt.keyCode === 27 || evt.key === 'Escape') {
+            evt.stopPropagation();
+            mxUtils.addStyleClass(selectDl, 'rcui-hide');
+        }
+    }));
+    
+    // 鼠标移入时清除键盘遗留的高亮
+    mxEvent.addListener(selectDl, 'mousemove', function() {
+        let options = selectDl.querySelectorAll('dd');
+        for (let i = 0; i < options.length; i++) {
+            if (options[i].getAttribute('data-rcui-hover') === 'true') {
+                options[i].removeAttribute('data-rcui-hover');
+                options[i].style.backgroundColor = '';
+            }
+        }
+    });
+
     this.root = rowBlockDiv;
     this.setDisable(this.disable);
 };
@@ -1918,8 +1962,8 @@ ChooseVirvarCell.prototype.init = function () {
     this.rowAction = rowAction;
     
     let value = this.getValueFn();
-    const json = this.editorUi.GLOBAL_CONFIG.device.virvarJson;
-    this.virvarList = json && json.length > 0 ? JSON.parse(json) : [];
+    // [重构] 使用全量变量列表（系统变量 + 已保存变量合并），无需预先在"配置虚拟变量"中选取
+    this.virvarList = this.editorUi.getAllAvailableVirvarList();
     
     if (value) {
         let find = this.virvarList.find(item => item.id == value);
@@ -1965,6 +2009,10 @@ ChooseVirvarCell.prototype.selectVirvar = function (virvar, evt) {
     this.setValueFn(virvar.id, virvar);
     this.rowInput.value = virvar.name;
     this.rowInput.title = virvar.name;
+    // [重构] 选择后自动保存到 virvarJson（如果尚未保存）
+    if (this.editorUi && this.editorUi.autoSaveVirvarIfNeeded) {
+        this.editorUi.autoSaveVirvarIfNeeded(virvar);
+    }
     if (evt) {
         mxEvent.consume(evt);
     }

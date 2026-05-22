@@ -16,6 +16,13 @@ function mxRc_threeModel(bounds, fill, stroke, strokewidth) {
     this.model = null;
     this.modelParts = {};
     this._currentDivId = null;
+    this._clock = new THREE.Clock();
+    this._mixer = null;
+    this._animationNames = [];
+    this._animationActions = {};
+    this._currentAnimation = null;
+    this._morphTargetInfo = {};
+    this._activeAnimVal = null;
 }
 
 mxUtils.extend(mxRc_threeModel, mxShape);
@@ -24,7 +31,6 @@ mxRc_threeModel.prototype.cst = {
     SHAPE_NAME: "mxgraph.rc.mxRc_threeModel",
 };
 
-// ── 从 style 中读取所有 3D 配置属性 ──
 mxRc_threeModel.prototype.getConfig = function () {
     var style = this.style || {};
     return {
@@ -32,7 +38,6 @@ mxRc_threeModel.prototype.getConfig = function () {
         modelScale: parseFloat(style.modelScale) || 1,
         autoRotate: style.autoRotate === '1',
         autoRotateSpeed: parseFloat(style.autoRotateSpeed) || 2,
-        bgColor: style.threeBgColor || '#f0f0f0',
         ambientIntensity: parseFloat(style.ambientIntensity) || 0.6,
         directionalIntensity: parseFloat(style.directionalIntensity) || 0.8,
         cameraPosition: style.cameraPosition || '5,5,5',
@@ -52,51 +57,18 @@ mxRc_threeModel.prototype.foreground = function (c, x, y, w, h) {
         var divId = 'three_' + cell.id;
         cell.setAttribute('divId', divId);
 
-        var config = this.getConfig();
-        var bgStyle = config.bgColor ? 'background:' + config.bgColor + ';' : '';
-
-        // 编辑模式下容器不拦截鼠标事件，让 mxGraph 正常处理拖拽/选中
-        var graph = this.state && this.state.view && this.state.view.graph;
-        var isEditorMode = !!(graph && graph.isEnabled());
-        var containerPE = isEditorMode ? 'none' : 'auto';
-
         var htmlStr =
             '<div id="' + divId + '" ' +
             'style="width:' + w + 'px;height:' + h + 'px;' +
-            'position:relative;' + bgStyle +
-            'overflow:hidden;pointer-events:' + containerPE + ';user-select:none;">' +
-            // 加载状态
+            'position:relative;overflow:hidden;user-select:none;background:transparent;">' +
             '<div class="three-loading" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);' +
-            'padding:8px 16px;background:rgba(0,0,0,0.7);color:#fff;border-radius:4px;font-size:12px;' +
+            'padding:6px 12px;background:rgba(0,0,0,0.6);color:#fff;border-radius:4px;font-size:11px;' +
             'pointer-events:none;display:none;z-index:10;">Loading...</div>' +
-            // 错误状态
             '<div class="three-error" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);' +
-            'padding:8px 16px;background:rgba(255,0,0,0.85);color:#fff;border-radius:4px;font-size:12px;' +
-            'pointer-events:none;display:none;z-index:10;">Load Error!</div>' +
-            // 工具栏
-            '<div class="three-toolbar" style="position:absolute;top:6px;right:6px;z-index:20;display:flex;' +
-            'flex-direction:column;gap:3px;pointer-events:auto;">' +
-            '<button class="three-btn-zoomin" title="放大" style="width:28px;height:28px;border:1px solid #ccc;' +
-            'border-radius:4px;background:rgba(255,255,255,0.9);cursor:pointer;font-size:16px;line-height:1;' +
-            'display:flex;align-items:center;justify-content:center;color:#333;">+</button>' +
-            '<button class="three-btn-zoomout" title="缩小" style="width:28px;height:28px;border:1px solid #ccc;' +
-            'border-radius:4px;background:rgba(255,255,255,0.9);cursor:pointer;font-size:16px;line-height:1;' +
-            'display:flex;align-items:center;justify-content:center;color:#333;">-</button>' +
-            '<button class="three-btn-rotate" title="自动旋转" style="width:28px;height:28px;border:1px solid #ccc;' +
-            'border-radius:4px;background:rgba(255,255,255,0.9);cursor:pointer;font-size:13px;line-height:1;' +
-            'display:flex;align-items:center;justify-content:center;color:#333;">&#x21BB;</button>' +
-            '<button class="three-btn-reset" title="重置视角" style="width:28px;height:28px;border:1px solid #ccc;' +
-            'border-radius:4px;background:rgba(255,255,255,0.9);cursor:pointer;font-size:11px;line-height:1;' +
-            'display:flex;align-items:center;justify-content:center;color:#333;">&#x2302;</button>' +
-            '</div>' +
-            // 操作提示
-            '<div class="three-hint" style="position:absolute;bottom:6px;left:50%;transform:translateX(-50%);' +
-            'padding:3px 10px;background:rgba(0,0,0,0.5);color:#ccc;border-radius:3px;font-size:10px;' +
-            'pointer-events:none;white-space:nowrap;z-index:20;">' +
-            '左键旋转 | 右键平移 | 滚轮缩放</div>' +
+            'padding:6px 12px;background:rgba(255,0,0,0.8);color:#fff;border-radius:4px;font-size:11px;' +
+            'pointer-events:none;display:none;z-index:10;">Load Error</div>' +
             '</div>';
 
-        // c.text 会重建 DOM，提前保存 WebGL canvas 以便复用上下文（避免移动后丢失）
         var savedCanvas = (this.threeContext && this.threeContext.renderer)
             ? this.threeContext.renderer.domElement
             : null;
@@ -104,28 +76,11 @@ mxRc_threeModel.prototype.foreground = function (c, x, y, w, h) {
         c.text(x, y, w, h, htmlStr, mxConstants.ALIGN_LEFT, mxConstants.ALIGN_TOP, 0, "html", 0, 0, 0);
 
         var container = document.getElementById(divId);
-        console.log('[3D] foreground after c.text, container=', container, 'savedCanvas=', !!savedCanvas);
 
-        // 已有 WebGL canvas：把它重新插回新容器，复用 WebGL 上下文，不重新加载模型
         if (savedCanvas && container && !container.__threeInitialized) {
             container.__threeInitialized = true;
-            container.style.pointerEvents = containerPE;
-            // 编辑模式下隐藏工具栏和提示，避免干扰编辑操作
-            if (isEditorMode) {
-                var toolbar = container.querySelector('.three-toolbar');
-                var hint = container.querySelector('.three-hint');
-                if (toolbar) toolbar.style.display = 'none';
-                if (hint) hint.style.display = 'none';
-                savedCanvas.style.pointerEvents = 'none';
-            }
-            var toolbarEl = container.querySelector('.three-toolbar');
-            container.insertBefore(savedCanvas, toolbarEl || null);
+            container.insertBefore(savedCanvas, container.firstChild);
             this._handleResize(divId, w, h);
-            // DOM 重建后按钮是新元素，需要重新绑定事件
-            if (!isEditorMode && this.threeContext) {
-                var ctx = this.threeContext;
-                this._bindToolbar(container, ctx.controls, ctx.camera, ctx.defaultCameraPos, ctx.defaultTarget);
-            }
             return;
         }
 
@@ -138,10 +93,8 @@ mxRc_threeModel.prototype.foreground = function (c, x, y, w, h) {
     }
 };
 
-// ── 延迟初始化，确保 DOM 已就绪 ──
 mxRc_threeModel.prototype.initThree = function (divId, w, h) {
     var self = this;
-    // 用 requestAnimationFrame 确保 DOM 写入完成
     requestAnimationFrame(function () {
         var container = document.getElementById(divId);
         if (!container || container.__threeInitialized) return;
@@ -151,7 +104,6 @@ mxRc_threeModel.prototype.initThree = function (divId, w, h) {
     });
 };
 
-// ── 处理画布上组件尺寸变化 ──
 mxRc_threeModel.prototype._handleResize = function (divId, w, h) {
     var container = document.getElementById(divId);
     if (!container || !this.threeContext) return;
@@ -171,37 +123,31 @@ mxRc_threeModel.prototype._handleResize = function (divId, w, h) {
     }
 };
 
-// ── 核心场景搭建 ──
 mxRc_threeModel.prototype._setupScene = function (container, w, h) {
     var self = this;
     var config = self.getConfig();
 
-    // 先清理旧的上下文
     if (this.threeContext) {
         this._destroyContext();
     }
 
-    // 场景
     var scene = new THREE.Scene();
 
-    // 渲染器
-    var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     renderer.setSize(w, h);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setClearColor(new THREE.Color(config.bgColor), 1);
+    renderer.setClearColor(0x000000, 0);
     renderer.shadowMap.enabled = true;
     renderer.domElement.style.display = 'block';
-    // 把 canvas 插入到工具栏之前
-    var toolbar = container.querySelector('.three-toolbar');
-    container.insertBefore(renderer.domElement, toolbar);
+    container.insertBefore(renderer.domElement, container.firstChild);
 
-    // 相机
     var camera = new THREE.PerspectiveCamera(60, w / h, 0.1, 2000);
     var camPos = (config.cameraPosition || '5,5,5').split(',').map(Number);
     camera.position.set(camPos[0] || 5, camPos[1] || 5, camPos[2] || 5);
     camera.lookAt(0, 0, 0);
 
-    // 轨道控制器 — 挂载在 renderer.domElement 上
+    // OrbitControls: only respond to right-click drag (rotate) and wheel (zoom)
+    // Left-click is reserved for mxGraph (select / move cell)
     var controls = new OrbitControls(camera, renderer.domElement);
     controls.target.set(0, 0, 0);
     controls.enableDamping = true;
@@ -209,46 +155,49 @@ mxRc_threeModel.prototype._setupScene = function (container, w, h) {
     controls.autoRotate = config.autoRotate;
     controls.autoRotateSpeed = config.autoRotateSpeed;
     controls.enableZoom = true;
-    controls.enablePan = true;
+    controls.enablePan = false;
     controls.enableRotate = true;
+    controls.mouseButtons = {
+        LEFT: null,
+        MIDDLE: THREE.MOUSE.DOLLY,
+        RIGHT: THREE.MOUSE.ROTATE,
+    };
     controls.minDistance = 0.5;
     controls.maxDistance = 500;
     controls.update();
 
-    // 阻止 3D canvas 上的所有指针/滚轮事件冒泡到外层，防止触发页面滚动
-    ['wheel', 'mousedown', 'mousemove', 'touchstart', 'touchmove', 'pointerdown', 'pointermove'].forEach(function (evtName) {
-        renderer.domElement.addEventListener(evtName, function (e) {
-            e.stopPropagation();
-        }, { passive: false });
-    });
-    // 禁用右键菜单及浏览器右键手势（OrbitControls 用右键拖拽平移）
+    // Canvas event strategy:
+    // - Left-click: fully pass through to mxGraph (select / drag-move the cell)
+    // - Right-click drag: stopPropagation so OrbitControls rotates model, mxGraph does not pan canvas
+    // - Wheel: stopPropagation so OrbitControls zooms model, mxGraph does not scroll canvas
     renderer.domElement.addEventListener('contextmenu', function (e) {
         e.preventDefault();
         e.stopPropagation();
     });
-    renderer.domElement.addEventListener('mousedown', function (e) {
-        if (e.button === 2) e.preventDefault(); // 阻止浏览器识别右键手势
+    // Use pointerdown/pointermove/pointerup to cover all mouse + touch uniformly.
+    // Only block when right-button or wheel is involved.
+    renderer.domElement.addEventListener('pointerdown', function (e) {
+        if (e.button === 2) {
+            e.stopPropagation();
+        }
+    });
+    renderer.domElement.addEventListener('pointermove', function (e) {
+        if (e.buttons === 2) {
+            e.stopPropagation();
+        }
+    });
+    renderer.domElement.addEventListener('pointerup', function (e) {
+        if (e.button === 2) {
+            e.stopPropagation();
+        }
+    });
+    renderer.domElement.addEventListener('wheel', function (e) {
+        e.stopPropagation();
     }, { passive: false });
 
-    // 编辑模式（graph.isEnabled()=true）：禁用 OrbitControls 并透传指针事件给 mxGraph
-    // 预览模式（graph.isEnabled()=false）：正常开启交互
-    var graph = self.state && self.state.view && self.state.view.graph;
-    var isEditorMode = !!(graph && graph.isEnabled());
-    if (isEditorMode) {
-        controls.enabled = false;
-        renderer.domElement.style.pointerEvents = 'none';
-        // 编辑模式隐藏工具栏和操作提示
-        var toolbarEl2 = container.querySelector('.three-toolbar');
-        var hintEl = container.querySelector('.three-hint');
-        if (toolbarEl2) toolbarEl2.style.display = 'none';
-        if (hintEl) hintEl.style.display = 'none';
-    }
-
-    // 保存默认相机状态（用于重置）
     var defaultCameraPos = camera.position.clone();
     var defaultTarget = controls.target.clone();
 
-    // 灯光
     scene.add(new THREE.AmbientLight(0xffffff, config.ambientIntensity));
     var dirLight = new THREE.DirectionalLight(0xffffff, config.directionalIntensity);
     dirLight.position.set(10, 15, 10);
@@ -270,15 +219,16 @@ mxRc_threeModel.prototype._setupScene = function (container, w, h) {
         defaultTarget: defaultTarget,
     };
 
-    // 绑定工具栏按钮
-    this._bindToolbar(container, controls, camera, defaultCameraPos, defaultTarget);
-
-    // 加载模型
     this.loadModel(scene, container, function () {
-        // 启动渲染循环
         var ctx = this.threeContext;
+        var clock = this._clock;
+        var mixer = this._mixer;
+        var shape = this;
         var animate = function () {
             ctx.animationFrameId = requestAnimationFrame(animate);
+            var delta = clock.getDelta();
+            if (mixer) mixer.update(delta);
+            shape._updateEffects(delta);
             ctx.controls.update();
             ctx.renderer.render(ctx.scene, ctx.camera);
         };
@@ -286,76 +236,14 @@ mxRc_threeModel.prototype._setupScene = function (container, w, h) {
     }.bind(this));
 };
 
-// ── 工具栏按钮绑定 ──
-mxRc_threeModel.prototype._bindToolbar = function (container, controls, camera, defaultPos, defaultTarget) {
-    var self = this;
-
-    // 放大
-    var zoomInBtn = container.querySelector('.three-btn-zoomin');
-    if (zoomInBtn) {
-        zoomInBtn.addEventListener('click', function (e) {
-            e.stopPropagation();
-            e.preventDefault();
-            var dir = new THREE.Vector3();
-            camera.getWorldDirection(dir);
-            camera.position.addScaledVector(dir, 2);
-        });
-    }
-
-    // 缩小
-    var zoomOutBtn = container.querySelector('.three-btn-zoomout');
-    if (zoomOutBtn) {
-        zoomOutBtn.addEventListener('click', function (e) {
-            e.stopPropagation();
-            e.preventDefault();
-            var dir = new THREE.Vector3();
-            camera.getWorldDirection(dir);
-            camera.position.addScaledVector(dir, -2);
-        });
-    }
-
-    // 自动旋转切换
-    var rotateBtn = container.querySelector('.three-btn-rotate');
-    if (rotateBtn) {
-        rotateBtn.addEventListener('click', function (e) {
-            e.stopPropagation();
-            e.preventDefault();
-            controls.autoRotate = !controls.autoRotate;
-            rotateBtn.style.background = controls.autoRotate ? 'rgba(24,144,255,0.9)' : 'rgba(255,255,255,0.9)';
-            rotateBtn.style.color = controls.autoRotate ? '#fff' : '#333';
-        });
-        // 初始状态
-        if (controls.autoRotate) {
-            rotateBtn.style.background = 'rgba(24,144,255,0.9)';
-            rotateBtn.style.color = '#fff';
-        }
-    }
-
-    // 重置视角
-    var resetBtn = container.querySelector('.three-btn-reset');
-    if (resetBtn) {
-        resetBtn.addEventListener('click', function (e) {
-            e.stopPropagation();
-            e.preventDefault();
-            camera.position.copy(defaultPos);
-            controls.target.copy(defaultTarget);
-            camera.lookAt(defaultTarget);
-            controls.update();
-        });
-    }
-};
-
 mxRc_threeModel.prototype.loadModel = function (scene, container, onLoaded) {
     var loadingEl = container.querySelector('.three-loading');
     var errorEl = container.querySelector('.three-error');
     var config = this.getConfig();
 
-    var modelUrl = config.modelUrl;
-    console.log('[3D] loadModel called, modelUrl=', modelUrl);
+    var modelUrl = mxUtils.fixImg(config.modelUrl) || config.modelUrl;
     if (!modelUrl) {
-        console.warn('[3D] modelUrl is empty, skip loading');
-        if (loadingEl) loadingEl.textContent = 'No model URL';
-        if (loadingEl) loadingEl.style.display = 'block';
+        if (loadingEl) { loadingEl.textContent = 'No model URL'; loadingEl.style.display = 'block'; }
         if (onLoaded) onLoaded();
         return;
     }
@@ -369,7 +257,6 @@ mxRc_threeModel.prototype.loadModel = function (scene, container, onLoaded) {
     loader.load(
         modelUrl,
         function (gltf) {
-            console.log('[3D] GLTFLoader success, gltf=', gltf);
             if (loadingEl) loadingEl.style.display = 'none';
             var model = gltf.scene;
             var s = config.modelScale;
@@ -386,7 +273,33 @@ mxRc_threeModel.prototype.loadModel = function (scene, container, onLoaded) {
             scene.add(model);
             self.model = model;
 
-            // 自动居中模型并调整相机
+            // Index and play GLTF embedded animations
+            self._animationNames = [];
+            self._animationActions = {};
+            self._currentAnimation = null;
+            if (gltf.animations && gltf.animations.length > 0) {
+                var mixer = new THREE.AnimationMixer(model);
+                for (var ai = 0; ai < gltf.animations.length; ai++) {
+                    var clip = gltf.animations[ai];
+                    var animName = clip.name || ('anim_' + ai);
+                    self._animationNames.push(animName);
+                    self._animationActions[animName] = mixer.clipAction(clip);
+                }
+                self._animationActions[self._animationNames[0]].play();
+                self._currentAnimation = self._animationNames[0];
+                self._mixer = mixer;
+            }
+
+            // Index morph targets
+            self._morphTargetInfo = {};
+            model.traverse(function (child) {
+                if (child.isMesh && child.morphTargetDictionary) {
+                    var meshName = child.name || ('mesh_' + Object.keys(self._morphTargetInfo).length);
+                    self._morphTargetInfo[meshName] = Object.keys(child.morphTargetDictionary);
+                }
+            });
+
+            // Auto-center model and fit camera
             var box = new THREE.Box3().setFromObject(model);
             var center = box.getCenter(new THREE.Vector3());
             var size = box.getSize(new THREE.Vector3());
@@ -400,7 +313,6 @@ mxRc_threeModel.prototype.loadModel = function (scene, container, onLoaded) {
                 ctrl.target.set(0, 0, 0);
                 cam.lookAt(0, 0, 0);
                 ctrl.update();
-                // 更新默认相机状态
                 self.threeContext.defaultCameraPos = cam.position.clone();
                 self.threeContext.defaultTarget = ctrl.target.clone();
             }
@@ -427,7 +339,6 @@ mxRc_threeModel.prototype.loadModel = function (scene, container, onLoaded) {
     );
 };
 
-// ── 索引模型中所有可交互的 Mesh 部件 ──
 mxRc_threeModel.prototype.indexModelParts = function (model) {
     this.modelParts = {};
     var idx = 0;
@@ -442,7 +353,210 @@ mxRc_threeModel.prototype.indexModelParts = function (model) {
     }.bind(this));
 };
 
-// ── 鼠标交互（悬浮高亮 + 点击选取）──
+mxRc_threeModel.prototype.getAnimationNames = function () {
+    return this._animationNames || [];
+};
+
+mxRc_threeModel.prototype.captureSnapshot = function () {
+    if (!this.threeContext || !this.threeContext.renderer) return null;
+    try {
+        this.threeContext.renderer.render(this.threeContext.scene, this.threeContext.camera);
+        return this.threeContext.renderer.domElement.toDataURL('image/png');
+    } catch (e) {
+        return null;
+    }
+};
+
+mxRc_threeModel.prototype.getMorphTargetInfo = function () {
+    return this._morphTargetInfo || {};
+};
+
+mxRc_threeModel.prototype.playAnimation = function (animName, speed) {
+    if (!this._animationActions[animName]) return;
+    if (this._currentAnimation === animName) {
+        // same anim, just update speed
+        this._animationActions[animName].setEffectiveTimeScale(typeof speed === 'number' ? speed : 1.0);
+        return;
+    }
+    if (this._currentAnimation && this._animationActions[this._currentAnimation]) {
+        this._animationActions[this._currentAnimation].fadeOut(0.3);
+    }
+    var action = this._animationActions[animName].reset().fadeIn(0.3).play();
+    action.setEffectiveTimeScale(typeof speed === 'number' ? speed : 1.0);
+    this._currentAnimation = animName;
+};
+
+mxRc_threeModel.prototype.stopAllEffects = function () {
+    this._effectState = null;
+    this._activeAnimVal = null;
+    if (this.model) {
+        this.model.position.set(0, 0, 0);
+        this.model.rotation.set(0, 0, 0);
+    }
+    this._restoreOriginalMaterials();
+};
+
+mxRc_threeModel.prototype.setMorphTarget = function (meshName, targetName, weight) {
+    if (!this.model) return;
+    var w = typeof weight === 'number' ? weight : 1.0;
+    this.model.traverse(function (child) {
+        if (child.isMesh && child.morphTargetDictionary) {
+            var name = child.name || '';
+            if (meshName === '' || name === meshName) {
+                if (child.morphTargetDictionary[targetName] !== undefined) {
+                    var dict = child.morphTargetDictionary;
+                    for (var key in dict) {
+                        child.morphTargetInfluences[dict[key]] = (key === targetName) ? w : 0;
+                    }
+                }
+            }
+        }
+    });
+};
+
+mxRc_threeModel.prototype.applyAnimControl = function (dataValue, animConfig) {
+    if (!animConfig || !animConfig.cons) return;
+    var v = parseFloat(dataValue);
+    if (isNaN(v)) return;
+
+    for (var i = 0; i < animConfig.cons.length; i++) {
+        var con = animConfig.cons[i];
+        if (con.val === null || con.val === undefined || con.val === '') continue;
+        var minv = parseFloat(con.min);
+        var maxv = parseFloat(con.max);
+        var matched = false;
+        switch (con.cot) {
+            case 0: matched = (v == minv); break;
+            case 1: matched = (v != minv); break;
+            case 2: matched = (v <= minv); break;
+            case 3: matched = (!isNaN(minv) && !isNaN(maxv) && v >= minv && v <= maxv); break;
+            case 4: matched = (v >= minv); break;
+            default: matched = false;
+        }
+        if (matched) {
+            // Same condition already active — do not interrupt
+            if (this._activeAnimVal === con.val) break;
+
+            this._activeAnimVal = con.val;
+
+            if (con.val === '__custom_rotate__') {
+                this._effectState = {
+                    type: 'customRotate',
+                    axis: con.customRotateAxis || 'y',
+                    speed: parseFloat(con.customRotateSpeed) || 2.0,
+                    time: 0,
+                };
+            } else if (con.val === '__custom_glow__') {
+                this._effectState = {
+                    type: 'customGlow',
+                    color: con.customGlowColor || '#00aaff',
+                    intensity: parseFloat(con.customGlowIntensity) || 1.0,
+                    mode: con.customGlowMode || 'constant',
+                    frequency: parseFloat(con.customGlowFrequency) || 2.0,
+                    time: 0,
+                };
+            } else {
+                var speed = parseFloat(con.animSpeed);
+                if (isNaN(speed) || speed <= 0) speed = 1.0;
+                this.playAnimation(String(con.val), speed);
+                this._effectState = {
+                    type: con.animEffect || 'none',
+                    intensity: parseFloat(con.animIntensity) || 1.0,
+                    time: 0,
+                };
+            }
+            break;
+        }
+    }
+};
+
+// Call from render loop to apply rotate/swing/shake/glow effects
+mxRc_threeModel.prototype._updateEffects = function (delta) {
+    var fx = this._effectState;
+    if (!fx || !this.model) return;
+
+    if (fx.type === 'none') {
+        this.model.rotation.x = 0;
+        this.model.rotation.z = 0;
+        this._restoreOriginalMaterials();
+        return;
+    }
+
+    fx.time += delta;
+    var t = fx.time;
+
+    switch (fx.type) {
+        case 'rotate':
+            this.model.rotation.y = t * 2.0 * (fx.intensity || 1.0);
+            break;
+        case 'swing':
+            this.model.rotation.z = Math.sin(t * 3.0) * 0.3 * (fx.intensity || 1.0);
+            this.model.rotation.x = Math.sin(t * 2.0) * 0.15 * (fx.intensity || 1.0);
+            break;
+        case 'shake':
+            this.model.position.x = (Math.random() - 0.5) * 0.05 * (fx.intensity || 1.0);
+            this.model.position.y = (Math.random() - 0.5) * 0.05 * (fx.intensity || 1.0);
+            this.model.position.z = (Math.random() - 0.5) * 0.05 * (fx.intensity || 1.0);
+            break;
+        case 'customRotate':
+            var axis = fx.axis || 'y';
+            var rotSpeed = fx.speed || 2.0;
+            var angle = t * rotSpeed;
+            if (axis === 'x') this.model.rotation.x = angle;
+            else if (axis === 'y') this.model.rotation.y = angle;
+            else if (axis === 'z') this.model.rotation.z = angle;
+            break;
+        case 'customGlow':
+            this._applyGlowEffect(fx, t);
+            break;
+    }
+};
+
+mxRc_threeModel.prototype._applyGlowEffect = function (fx, t) {
+    if (!this.model) return;
+    var self = this;
+    var intensity = fx.intensity || 1.0;
+    var color = new THREE.Color(fx.color || '#00aaff');
+    var mode = fx.mode || 'constant';
+    var freq = fx.frequency || 2.0;
+    var emissiveIntensity = intensity;
+
+    if (mode === 'pulse') {
+        emissiveIntensity = intensity * (Math.sin(t * freq * Math.PI * 2) * 0.5 + 0.5);
+    } else if (mode === 'breathing') {
+        emissiveIntensity = intensity * (Math.sin(t * freq * Math.PI) * 0.5 + 0.5);
+    }
+
+    this.model.traverse(function (child) {
+        if (child.isMesh && child.material) {
+            var mat = child.material;
+            if (!child.userData._originalEmissive) {
+                child.userData._originalEmissive = mat.emissive ? mat.emissive.clone() : new THREE.Color(0x000000);
+                child.userData._originalEmissiveIntensity = mat.emissiveIntensity || 0;
+            }
+            if (!mat.emissive) mat.emissive = new THREE.Color(0x000000);
+            mat.emissive.copy(color);
+            mat.emissiveIntensity = emissiveIntensity;
+            mat.needsUpdate = true;
+        }
+    });
+};
+
+mxRc_threeModel.prototype._restoreOriginalMaterials = function () {
+    if (!this.model) return;
+    this.model.traverse(function (child) {
+        if (child.isMesh && child.userData._originalEmissive) {
+            if (child.material) {
+                child.material.emissive = child.userData._originalEmissive;
+                child.material.emissiveIntensity = child.userData._originalEmissiveIntensity;
+                child.material.needsUpdate = true;
+            }
+            delete child.userData._originalEmissive;
+            delete child.userData._originalEmissiveIntensity;
+        }
+    });
+};
+
 mxRc_threeModel.prototype.setupInteraction = function (model, scene, camera, renderer, container) {
     var raycaster = new THREE.Raycaster();
     var mouse = new THREE.Vector2();
@@ -450,7 +564,6 @@ mxRc_threeModel.prototype.setupInteraction = function (model, scene, camera, ren
     var highlightedMesh = null;
     var originalMaterials = null;
 
-    // 记录 mousedown 位置区分拖拽和点击
     var mouseDownPos = { x: 0, y: 0 };
 
     renderer.domElement.addEventListener('pointerdown', function (event) {
@@ -461,7 +574,6 @@ mxRc_threeModel.prototype.setupInteraction = function (model, scene, camera, ren
     renderer.domElement.addEventListener('pointerup', function (event) {
         var dx = event.clientX - mouseDownPos.x;
         var dy = event.clientY - mouseDownPos.y;
-        // 移动超过 5px 视为拖拽操作（旋转/平移），不算点击
         if (Math.abs(dx) > 5 || Math.abs(dy) > 5) return;
 
         var rect = renderer.domElement.getBoundingClientRect();
@@ -476,7 +588,6 @@ mxRc_threeModel.prototype.setupInteraction = function (model, scene, camera, ren
         }
     });
 
-    // 悬浮高亮
     renderer.domElement.addEventListener('pointermove', function (event) {
         var rect = renderer.domElement.getBoundingClientRect();
         mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
@@ -485,7 +596,6 @@ mxRc_threeModel.prototype.setupInteraction = function (model, scene, camera, ren
         raycaster.setFromCamera(mouse, camera);
         var intersects = raycaster.intersectObject(model, true);
 
-        // 恢复高亮
         if (highlightedMesh && originalMaterials) {
             highlightedMesh.material = originalMaterials;
             highlightedMesh = null;
@@ -506,13 +616,10 @@ mxRc_threeModel.prototype.setupInteraction = function (model, scene, camera, ren
     });
 };
 
-// ── 点击模型部件回调 ──
 mxRc_threeModel.prototype.handleModelClick = function (intersect) {
     var mesh = intersect.object;
     var partName = mesh.userData.partName || 'unknown';
     var partIndex = mesh.userData.partIndex;
-
-    console.log('[3D Model] Clicked part:', partName, 'index:', partIndex);
 
     var cell = this.state ? this.state.cell : null;
     if (cell) {
@@ -536,7 +643,6 @@ mxRc_threeModel.prototype.handleModelClick = function (intersect) {
     }
 };
 
-// ── 接收实时数据更新（由 App.mappingCellDprop 调用）──
 mxRc_threeModel.prototype.updateFromData = function (dataKey, dataValue) {
     if (!this.model) return;
 
@@ -599,7 +705,6 @@ mxRc_threeModel.prototype.updateFromData = function (dataKey, dataValue) {
     }
 };
 
-// ── 根据阈值设置颜色 ──
 mxRc_threeModel.prototype.applyColorThreshold = function (mesh, value, binding) {
     var v = parseFloat(value);
     if (isNaN(v)) return;
@@ -657,12 +762,12 @@ mxRc_threeModel.prototype.evaluateColorRange = function (value, binding) {
     return null;
 };
 
-// ── 销毁 Three.js 资源（内部） ──
 mxRc_threeModel.prototype._destroyContext = function () {
     var ctx = this.threeContext;
     if (!ctx) return;
 
     if (ctx.animationFrameId) cancelAnimationFrame(ctx.animationFrameId);
+    if (this._mixer) { this._mixer.stopAllAction(); this._mixer = null; }
     if (ctx.renderer) ctx.renderer.dispose();
     if (ctx.controls) ctx.controls.dispose();
     if (ctx.scene) {
@@ -680,8 +785,11 @@ mxRc_threeModel.prototype._destroyContext = function () {
     this.threeContext = null;
     this.model = null;
     this.modelParts = {};
+    this._animationNames = [];
+    this._animationActions = {};
+    this._currentAnimation = null;
+    this._morphTargetInfo = {};
 
-    // 清除容器标记，允许重新初始化
     if (this._currentDivId) {
         var oldContainer = document.getElementById(this._currentDivId);
         if (oldContainer) oldContainer.__threeInitialized = false;
@@ -689,16 +797,12 @@ mxRc_threeModel.prototype._destroyContext = function () {
     }
 };
 
-// ── 外部调用的销毁 ──
 mxRc_threeModel.prototype.destroy = function () {
-    // 先取 divId，_destroyContext 会把它置 null
     var divId = this._currentDivId;
     this._destroyContext();
-    // 主动移除 DOM 容器，防止删除 cell 后 Three.js 内容残留在页面上
     if (divId) {
         var el = document.getElementById(divId);
         if (el && el.parentNode) el.parentNode.removeChild(el);
     }
-    // 调用父类 destroy，让 mxGraph 完成自身节点清理
     mxShape.prototype.destroy.apply(this, arguments);
 };

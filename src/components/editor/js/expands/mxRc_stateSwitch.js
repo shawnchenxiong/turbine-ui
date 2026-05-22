@@ -230,9 +230,11 @@ mxRc_stateSwitch.prototype.foreground = function (c, x, y, w, h) {
 			if (openLabel || closeLabel) {
 				var stVal = mxUtils.getValue(style, 'stateValue', '0');
 				var activeLabel = stVal == '1' ? openLabel : closeLabel;
+				var labelFontColor = mxUtils.getValue(style, 'fontColor', '#ffffff');
+				var labelFontSize = mxUtils.getValue(style, 'fontSize', '12');
 				htmlStr = htmlStr.replace(/<\/div>$/,
 					'<div style="position:absolute;top:0;left:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;pointer-events:none;">' +
-					'<span style="color:#fff;font-size:12px;font-weight:bold;text-shadow:0 0 3px rgba(0,0,0,0.8);">' + activeLabel + '</span>' +
+					'<span style="color:' + labelFontColor + ';font-size:' + labelFontSize + 'px;font-weight:bold;text-shadow:0 0 3px rgba(0,0,0,0.8);">' + activeLabel + '</span>' +
 					'</div></div>');
 			}
 

@@ -82,7 +82,7 @@ export function useThree() {
     //Renderer
     renderer.value = new THREE.WebGLRenderer({ antialias: true, alpha: true })
     renderer.value.shadowMap.enabled = false
-    // renderer.value.outputEncoding = THREE.sRGBEncoding
+    renderer.value.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     renderer.value.setSize(clientWidth, clientHeight)
     renderer.value.localClippingEnabled = true
     renderer.value.setClearAlpha(0.5)
@@ -143,6 +143,7 @@ export function useThree() {
       camera.value!.updateProjectionMatrix()
       renderer.value!.setSize(clientWidth, clientHeight)
       cssRenderer.value!.setSize(clientWidth, clientHeight)
+      composers.forEach((composer) => composer.setSize(clientWidth, clientHeight))
       ocontrol.value!.update()
     }
     window.addEventListener('resize', handleResize)
@@ -153,9 +154,12 @@ export function useThree() {
   //渲染循环
   const onAnimate = () => {
     const delta = clock.getDelta()
-    renderer.value!.render(scene.value!, camera.value!)
     mixers.forEach((mixer: any) => mixer.update(delta))
-    composers.forEach((composer) => composer.render(delta))
+    if (composers.size > 0) {
+      composers.forEach((composer) => composer.render(delta))
+    } else {
+      renderer.value!.render(scene.value!, camera.value!)
+    }
     renderMixins.forEach((mixin) => isFunction(mixin) && mixin())
     cssRenderer.value!.render(scene.value!, camera.value!)
     TWEEN.update()
@@ -274,7 +278,13 @@ export function useThree() {
     visibleEdgeColor?: string | number
     hiddenEdgeColor?: string | number
   }) => {
-    const composer = new EffectComposer(renderer.value!)
+    const { clientWidth, clientHeight } = container.value!
+    const pixelRatio = renderer.value!.getPixelRatio()
+    const composer = new EffectComposer(renderer.value!, new THREE.WebGLRenderTarget(
+      clientWidth * pixelRatio,
+      clientHeight * pixelRatio,
+      { type: THREE.HalfFloatType }
+    ))
     const renderPass = new RenderPass(scene.value!, camera.value!)
     composer.addPass(renderPass)
     outlinePass.value = new OutlinePass(
@@ -317,7 +327,9 @@ export function useThree() {
           if (mesh.material) mesh.material.emissive.setHex(mesh.hex)
         })
         val.forEach((mesh) => {
+          const oldMaterial = mesh.material
           mesh.material = mesh.material.clone()
+          if (oldMaterial && oldMaterial !== mesh.material) oldMaterial.dispose()
           mesh.hex = mesh.material.emissive.getHex()
           mesh.material.emissive.setHex(color ?? 0x888888)
         })

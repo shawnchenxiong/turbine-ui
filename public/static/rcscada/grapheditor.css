@@ -2489,6 +2489,67 @@ element.style {}
   background-size: 22px;
 }
 
+td.mxPopupMenuIcon .geSprite-leftAlign {
+  background: url(./images/nav_icon_alignment_1.png) no-repeat center;
+  background-size: 20px;
+  height: 20px;
+  width: 20px;
+}
+
+td.mxPopupMenuIcon .geSprite-rightAlign {
+  background: url(./images/nav_icon_alignment_3.png) no-repeat center;
+  background-size: 20px;
+  height: 20px;
+  width: 20px;
+}
+
+td.mxPopupMenuIcon .geSprite-hCenterAlign {
+  background: url(./images/nav_icon_alignment_5.png) no-repeat center;
+  background-size: 20px;
+  height: 20px;
+  width: 20px;
+}
+
+td.mxPopupMenuIcon .geSprite-topAlign {
+  background: url(./images/nav_icon_alignment_4.png) no-repeat center;
+  background-size: 20px;
+  height: 20px;
+  width: 20px;
+}
+
+td.mxPopupMenuIcon .geSprite-vCenterAlign {
+  background: url(./images/nav_icon_alignment_2.png) no-repeat center;
+  background-size: 20px;
+  height: 20px;
+  width: 20px;
+}
+
+td.mxPopupMenuIcon .geSprite-bottomAlign {
+  background: url(./images/nav_icon_alignment_6.png) no-repeat center;
+  background-size: 20px;
+  height: 20px;
+  width: 20px;
+}
+
+.geToolbarContainer .geToolbar .geSprite-adjustSpacing {
+  background: url(./images/nav_icon_alignment_2.png) no-repeat center top;
+  background-size: 22px;
+}
+
+td.mxPopupMenuIcon .geSprite-vSpacing {
+  background: url(./images/nav_icon_alignment_4.png) no-repeat center;
+  background-size: 20px;
+  height: 20px;
+  width: 20px;
+}
+
+td.mxPopupMenuIcon .geSprite-hSpacing {
+  background: url(./images/nav_icon_alignment_1.png) no-repeat center;
+  background-size: 20px;
+  height: 20px;
+  width: 20px;
+}
+
 .geToolbarContainer .geToolbar .geSprite-toFront {
   background: url(./images/nav_icon_move_1.png) no-repeat center top;
   background-size: 22px;
