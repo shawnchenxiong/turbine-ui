@@ -47,6 +47,12 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       host: true,
       proxy: {
+        // 视频流代理（HLS m3u8/ts，避免 CORS 问题）
+        '/live': {
+          target: 'https://localhost:8889',
+          changeOrigin: true,
+          secure: false,
+        },
         // WebSocket 代理（需要放在 /jeecg-boot 之前，更精确匹配）
         '/jeecg-boot/websocket': {
           target: env.VITE_PROXY_WS_TARGET || 'wss://service.ccswkj.cn',
