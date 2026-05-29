@@ -74,17 +74,18 @@ export default {
   },
   mounted() {
     Start.home(this.$refs.graphContainer, this.initOptions)
+      .then(() => {
+        // 首屏组态基本信息及文件完全下载完成后，再执行预览模式检测并建立 WebSocket 连接
+        // 实现网络加载与长连接的完全串行化，彻底解决冷启动下的连接抢占和超时问题
+        this.checkPreviewMode();
+      })
+      .catch((err) => {
+        console.error('[Start] 组态初始化加载失败:', err);
+      });
+
     if (this.initOptions.isShow != undefined && this.initOptions.isShow){
       this.observeDOMChanges();
     }
-
-    // 检测是否为预览模式
-    this.checkPreviewMode();
-
-    // // 根据props决定是否启动消息模拟定时器，只在预览模式下启动
-    // if (this.enableMessageSimulation && this.isPreviewMode) {
-    //   this.startMessageSimulation();
-    // }
   },
   beforeUnmount() {
     // 停止消息模拟并清除所有定时器

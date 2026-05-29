@@ -57,6 +57,15 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/map2',
+    name: 'TechCityMap',
+    component: () => import('@/pages/map2/index.vue'),
+    meta: {
+      title: '科技感建筑地图',
+      requiresAuth: false,
+    },
+  },
+  {
     path: '/turbine-monitor',
     name: 'TurbineMonitor',
     component: () => import('@/pages/turbine-monitor/index.vue'),
@@ -129,7 +138,8 @@ router.beforeEach((to, _from, next) => {
   }
 
   // 权限验证（使用 localStorage 的登录标记或 token）
-  const isLoggedIn = localStorage.getItem('isLoggedIn') === 'true' || !!localStorage.getItem('token')
+  const isLoggedIn =
+    localStorage.getItem('isLoggedIn') === 'true' || !!localStorage.getItem('token')
   // requiresAuth 默认为 true，只有明确设置为 false 时才不需要登录
   const requiresAuth = to.meta.requiresAuth !== false
 
@@ -149,7 +159,7 @@ router.beforeEach((to, _from, next) => {
     // 需要登录但未登录，跳转到登录页，并保存原始路径用于登录后跳转
     next({
       path: '/login',
-      query: { redirect: to.fullPath }
+      query: { redirect: to.fullPath },
     })
   } else {
     next()
@@ -160,8 +170,10 @@ router.beforeEach((to, _from, next) => {
 router.onError((error) => {
   console.error('Router error:', error)
   // 如果是动态导入模块失败，尝试刷新页面
-  if (error.message.includes('Failed to fetch dynamically imported module') ||
-    error.message.includes('error loading dynamically imported module')) {
+  if (
+    error.message.includes('Failed to fetch dynamically imported module') ||
+    error.message.includes('error loading dynamically imported module')
+  ) {
     window.location.reload()
   }
 })

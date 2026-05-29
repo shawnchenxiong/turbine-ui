@@ -43,13 +43,109 @@ export function useThree() {
   const hexPass = shallowRef()
   const composers = new Map() //后期处理
   const mixers: any = [] //动画混合器
-  const clock = new THREE.Clock() //时钟
+  const timer = new THREE.Timer() // 时钟定时器
   const renderMixins = new Map() //渲染混合器
   const dracoLoader = new DRACOLoader() //draco加载器
   dracoLoader.setDecoderPath(CONFIG.DECODER_PATH)
   dracoLoader.setDecoderConfig({ type: 'js' })
 
+  // 内部追踪的生命周期句柄，便于销毁清理，防内存泄漏
+  let handleResize: (() => void) | null = null
+  let animationFrameId: number | null = null
+
+  /**
+   * 释放 WebGL 与三维渲染资源，彻底解绑事件监听，防止内存泄漏
+   */
+  const destroy = () => {
+    // 1. 停止 requestAnimationFrame 渲染循环
+    if (animationFrameId !== null) {
+      cancelAnimationFrame(animationFrameId)
+      animationFrameId = null
+    }
+
+    // 2. 解绑窗口大小变更监听器
+    if (handleResize) {
+      window.removeEventListener('resize', handleResize)
+      handleResize = null
+    }
+
+    // 3. 销毁轨道控制器与变换控制器
+    if (ocontrol.value) {
+      ocontrol.value.dispose()
+      ocontrol.value = undefined
+    }
+    if (tcontrol.value) {
+      tcontrol.value.dispose()
+      tcontrol.value = undefined
+    }
+
+    // 4. 递归清理场景中所有 Mesh 的几何体与材质，释放 GPU 显存
+    if (scene.value) {
+      scene.value.traverse((object: any) => {
+        if (object.isMesh) {
+          if (object.geometry) {
+            object.geometry.dispose()
+          }
+          if (object.material) {
+            if (Array.isArray(object.material)) {
+              object.material.forEach((mat) => mat.dispose && mat.dispose())
+            } else {
+              object.material.dispose && object.material.dispose()
+            }
+          }
+        }
+      })
+      // 移除场景中的所有子节点
+      while (scene.value.children.length > 0) {
+        scene.value.remove(scene.value.children[0])
+      }
+      scene.value = undefined
+    }
+
+    // 5. 销毁渲染器，并从 DOM 树中移除 Canvas 元素，规避悬空节点
+    if (renderer.value) {
+      const dom = renderer.value.domElement
+      if (dom && dom.parentNode) {
+        dom.parentNode.removeChild(dom)
+      }
+      renderer.value.dispose()
+      renderer.value = undefined
+    }
+
+    if (cssRenderer.value) {
+      const dom = cssRenderer.value.domElement
+      if (dom && dom.parentNode) {
+        dom.parentNode.removeChild(dom)
+      }
+      cssRenderer.value = undefined
+    }
+
+    // 6. 清理后期处理 Composer 与其引用的通道
+    composers.forEach((composer) => {
+      if (composer.dispose) {
+        composer.dispose()
+      }
+    })
+    composers.clear()
+
+    // 7. 清空混合器与帧更新钩子映射
+    mixers.length = 0
+    renderMixins.clear()
+
+    // 8. 重置其余引用
+    outlinePass.value = undefined
+    hexPass.value = undefined
+    camera.value = undefined
+  }
+
+  /**
+   * 初始化并启动 Three.js 视图环境
+   * 启动前会安全销毁之前的实例，规避 WebGL 上下文积累导致的闪退或卡顿
+   */
   const boostrap = () => {
+    // 安全防护：初始化前彻底销毁历史残留实例
+    destroy()
+
     boostrapScene()
     boostrapCamera()
     boostrapRenderer()
@@ -137,33 +233,55 @@ export function useThree() {
   }
   //窗口大小变化时重新设置渲染器大小
   const onWindowResize = () => {
-    const handleResize = () => {
-      const { clientWidth, clientHeight } = container.value!
-      camera.value!.aspect = clientWidth / clientHeight
-      camera.value!.updateProjectionMatrix()
-      renderer.value!.setSize(clientWidth, clientHeight)
-      cssRenderer.value!.setSize(clientWidth, clientHeight)
+    handleResize = () => {
+      if (!container.value || !camera.value || !renderer.value || !cssRenderer.value) {
+        return
+      }
+      const { clientWidth, clientHeight } = container.value
+      camera.value.aspect = clientWidth / clientHeight
+      camera.value.updateProjectionMatrix()
+      renderer.value.setSize(clientWidth, clientHeight)
+      cssRenderer.value.setSize(clientWidth, clientHeight)
       composers.forEach((composer) => composer.setSize(clientWidth, clientHeight))
-      ocontrol.value!.update()
+      if (ocontrol.value) {
+        ocontrol.value.update()
+      }
     }
     window.addEventListener('resize', handleResize)
-    onUnmounted(() => {
-      window.removeEventListener('resize', handleResize)
-    })
   }
+
   //渲染循环
-  const onAnimate = () => {
-    const delta = clock.getDelta()
+  const onAnimate = (timestamp?: number) => {
+    // 安全卫语句：如果渲染器、场景或相机已被销毁置空，则立即退出渲染循环，防止空指针报错和内存/帧率异常
+    if (!renderer.value || !scene.value || !camera.value) {
+      return
+    }
+
+    timer.update(timestamp)
+    const delta = timer.getDelta()
+    
+    // 更新自带动画混合器
     mixers.forEach((mixer: any) => mixer.update(delta))
+    
+    // 渲染后期特效或直接渲染场景
     if (composers.size > 0) {
       composers.forEach((composer) => composer.render(delta))
     } else {
-      renderer.value!.render(scene.value!, camera.value!)
+      renderer.value.render(scene.value, camera.value)
     }
+
+    // 运行注入的渲染钩子逻辑
     renderMixins.forEach((mixin) => isFunction(mixin) && mixin())
-    cssRenderer.value!.render(scene.value!, camera.value!)
+
+    // 渲染 CSS 2D 文本标签
+    if (cssRenderer.value) {
+      cssRenderer.value.render(scene.value, camera.value)
+    }
+
     TWEEN.update()
-    requestAnimationFrame(() => onAnimate())
+    
+    // 记录当前的 requestAnimationFrame 句柄，便于后续精准取消
+    animationFrameId = requestAnimationFrame(onAnimate)
   }
   //加载 GLTF/GLB 模型
   const loadGltf = (url: string): Promise<GLTF> => {
@@ -390,6 +508,11 @@ export function useThree() {
     onUnmounted(() => document.removeEventListener('mousemove', handler))
   }
 
+  // 在组件销毁时，自动触发资源释放，防御内存泄漏
+  onUnmounted(() => {
+    destroy()
+  })
+
   return {
     container,
     scene,
@@ -404,6 +527,7 @@ export function useThree() {
     outlinePass,
     hexPass,
     boostrap,
+    destroy,
     loadGltf,
     loadAnimationMixer,
     loadAxesHelper,

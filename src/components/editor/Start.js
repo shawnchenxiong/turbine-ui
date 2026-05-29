@@ -40,11 +40,24 @@ Start.home = function (root, option) {
     const deviceStore = localforage.createInstance({
         name: `${option.deviceId}_${option.chromeless ? 'preview' : 'editor'}`
     });
-    api.getConfigurationInfo(option)
+    // 增加首屏 API 快速超时与自动重试机制，防止因内网穿透（如花生壳）冷启动导致首屏挂死
+    // 首次获取信息的超时阈值设定为 15 秒（放宽以兼容冷启动），若遇到因网络异常或其他偶发抖动导致的挂起，15 秒内立即超时并自动发起重试，重试时将使用全新的网络通道
+    const loadConfigWithRetry = (retriesLeft = 2, timeoutMs = 15000) => {
+        return api.getConfigurationInfo(option, { timeout: timeoutMs })
+            .catch((e) => {
+                if (retriesLeft > 0) {
+                    console.warn(`[Start] 获取组态基本信息超时或失败，正在尝试重试唤醒网络通道... 剩余重试次数: ${retriesLeft}`, e);
+                    return new Promise((resolve) => setTimeout(resolve, 1500))
+                        .then(() => loadConfigWithRetry(retriesLeft - 1, timeoutMs));
+                }
+                throw e;
+            });
+    };
+
+    return loadConfigWithRetry()
         .then(async (res) => {
-            console.log('[SCADA Start] getConfigurationInfo 响应:', JSON.stringify(res));
             if (res.code !== 200) {
-                throw new Error(res.msg || res.message || ('请求失败 code=' + res.code));
+                throw new Error(res.msg);
             }
             if (!res.data || !res.data.device || !res.data.device.id) {
                 throw new Error('数据异常');
@@ -66,9 +79,22 @@ Start.home = function (root, option) {
                 if (option.chromeless || edversion < remote || (edversion + '').length !== (remote + '').length) {
                     return new Promise((resolve, reject) => {
                         console.log('开始从远程下载组态文件:', res.data.device.content);
-                        api.downloadFile(res.data.device.content, function (event) {
-                            // 可选：显示下载进度
-                        }).then(res2 => {
+                        // 增加下载自动重试机制，应对由于文件刚刚写入未完成或处于锁定状态（常见于 Windows 服务器文件共享冲突）产生的短暂 500 错误
+                        // 每次重试间隔 1.5 秒，最多重试 3 次
+                        const downloadWithRetry = (retries = 3, delayMs = 1500) => {
+                            return api.downloadFile(res.data.device.content, function (event) {
+                                // 可选：显示下载进度
+                            }).catch((err) => {
+                                if (retries > 0) {
+                                    console.warn(`[Start] 下载组态文件失败，可能文件仍被写锁占用，将在 ${delayMs / 1000} 秒后重试... 剩余次数: ${retries}`, err);
+                                    return new Promise((resolve) => setTimeout(resolve, delayMs))
+                                        .then(() => downloadWithRetry(retries - 1, delayMs));
+                                }
+                                throw err;
+                            });
+                        };
+
+                        downloadWithRetry().then(res2 => {
                             if (res2 && typeof res2 === 'string' && (res2.startsWith('{"code":') || res2.startsWith('{"success":'))) {
                                 try {
                                     const jsonErr = JSON.parse(res2);
@@ -110,82 +136,39 @@ Start.home = function (root, option) {
             });
         })
         .catch((e) => {
-            console.log('api.getConfigurationInfo--error', e)
+            console.error('api.getConfigurationInfo--error', e);
             spinner.stop();
-            Start.showError(root, e.message);
+            var errMsg = e && e.message ? e.message : (e ? String(e) : '未知错误');
+            if (errMsg === 'null' || errMsg === 'undefined') {
+                errMsg = '接口请求失败，请检查后端服务是否正常';
+            }
+            Start.showError(root, errMsg);
+            throw e;
         });
+        // api.getHistoryDataBySn({
+        //     startTime: 1769213901000,
+        //     endTime: 1769217501000,
+        //     sn: ['t_device001_MX0', 't_device001_MX1']
+        // }).then(async (res) => {
+        //     console.log('getDeviceDataByKey', JSON.stringify(res));
+        // })
 };
 
 Start.showError = function (container, text) {
-    // 全屏半透明遮罩
-    var overlay = document.createElement('div');
-    overlay.style.cssText = `
-        position: absolute;
-        top: 0; left: 0; right: 0; bottom: 0;
-        background: rgba(0, 0, 0, 0.6);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        z-index: 9999;
-    `;
-
-    // 错误卡片
-    var card = document.createElement('div');
-    card.style.cssText = `
-        background: linear-gradient(135deg, #2a2a3e 0%, #1a1a2e 100%);
-        border: 1px solid rgba(255, 107, 107, 0.4);
-        border-radius: 12px;
-        padding: 32px 40px;
-        max-width: 420px;
-        min-width: 280px;
+    var node = document.createElement('div');
+    node.style.cssText = `
+        width:200px;
+        height:200px;
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 16px;
-        box-shadow: 0 8px 32px rgba(255, 107, 107, 0.15), 0 4px 16px rgba(0, 0, 0, 0.3);
+        position: absolute;
+        top: calc(50% - 100px);
+        left: calc(50% - 100px);
     `;
-
-    // 错误图标
-    var icon = document.createElement('div');
-    icon.style.cssText = `
-        width: 56px;
-        height: 56px;
-        border-radius: 50%;
-        background: linear-gradient(135deg, #ff6b6b 0%, #ee5a24 100%);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 28px;
-        color: #fff;
-        flex-shrink: 0;
-    `;
-    icon.textContent = '⚠';
-
-    // 错误标题
-    var title = document.createElement('div');
-    title.style.cssText = `
-        color: #ff8a80;
-        font-size: 16px;
-        font-weight: 600;
-        letter-spacing: 1px;
-    `;
-    title.textContent = '组态加载失败';
-
-    // 错误详情
-    var detail = document.createElement('div');
-    detail.style.cssText = `
-        color: rgba(255, 255, 255, 0.85);
-        font-size: 14px;
-        line-height: 1.6;
-        text-align: center;
-        word-break: break-all;
-    `;
-    mxUtils.write(detail, text);
-
-    card.appendChild(icon);
-    card.appendChild(title);
-    card.appendChild(detail);
-    overlay.appendChild(card);
+    var lable = document.createElement('div');
+    mxUtils.write(lable, text);
+    node.appendChild(lable);
     container.innerHTML = '';
-    container.appendChild(overlay);
+    container.appendChild(node);
 };

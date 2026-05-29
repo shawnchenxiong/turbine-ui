@@ -521,10 +521,22 @@ App.prototype.changeVirvarValueMap = function (message) {
     // ========== 时间处理结束 ==========
 
     // ========== 原有虚拟变量计算逻辑（已移除所有时间相关处理）==========
-    let usedJson = this.GLOBAL_CONFIG.device.hasUsedPointJson;
-    if (!mxUtils.isNotNullOrUndefined(usedJson) || usedJson.length <= 0) {
-        usedJson = this.GLOBAL_CONFIG.device.virvarJson;
+    // [修复] 合并 hasUsedPointJson 和 virvarJson，确保控制面板直接绑定的变量也能收到 MQTT 数据
+    // hasUsedPointJson 由 getHasUsedPointJson 扫描主画布生成，可能不包含控制面板内的直接绑定变量
+    // virvarJson 包含所有虚拟变量定义，合并后两者都不遗漏
+    var _usedMap = {};
+    var _pushUsed = function(it) {
+        if (it && it.id != null) _usedMap[String(it.id)] = it;
+    };
+    var _virvarJsonStr = this.GLOBAL_CONFIG.device.virvarJson;
+    if (_virvarJsonStr && _virvarJsonStr.length > 0) {
+        try { JSON.parse(_virvarJsonStr).forEach(_pushUsed); } catch(e) {}
     }
+    var _hasUsedJsonStr = this.GLOBAL_CONFIG.device.hasUsedPointJson;
+    if (_hasUsedJsonStr && _hasUsedJsonStr.length > 0) {
+        try { JSON.parse(_hasUsedJsonStr).forEach(_pushUsed); } catch(e) {}
+    }
+    var usedJson = Object.keys(_usedMap).length > 0 ? JSON.stringify(Object.values(_usedMap)) : null;
 
     if (mxUtils.isNotNullOrUndefined(usedJson)) {
         let usedArr = [];
@@ -534,6 +546,152 @@ App.prototype.changeVirvarValueMap = function (message) {
             usedArr = [];
         }
 
+        const nextKeys = Object.keys(next);
+
+        // 运行时修复：对 points 中存储了 UUID 而非 MQTT key 的旧绑定进行修正
+        // 通过 rcVariableList 模板匹配正确的 dwkey
+        if (usedArr.length > 0) {
+            var rcVarList = (this.GLOBAL_CONFIG && this.GLOBAL_CONFIG.templete && this.GLOBAL_CONFIG.templete.rcVariableList) || [];
+            if (rcVarList.length > 0) {
+                // 建立模板索引：以 deviceId 为 key 分组（允许 null deviceId 的条目也加入索引）
+                var tplByDevice = {};
+                var tplByNullDevice = [];
+                for (var ti = 0; ti < rcVarList.length; ti++) {
+                    var tv = rcVarList[ti];
+                    if (!tv) continue;
+                    if (tv.deviceId) {
+                        var dkey = String(tv.deviceId);
+                        if (!tplByDevice[dkey]) tplByDevice[dkey] = [];
+                        tplByDevice[dkey].push(tv);
+                    } else {
+                        tplByNullDevice.push(tv);
+                    }
+                }
+                // 建立 pointId → 模板变量 索引（用于跨设备精确匹配）
+                var tplByPointId = {};
+                for (var tpi = 0; tpi < rcVarList.length; tpi++) {
+                    var tp = rcVarList[tpi];
+                    if (tp && tp.pointId) {
+                        tplByPointId[String(tp.pointId)] = tp;
+                    }
+                    if (tp && tp.id) {
+                        if (!tplByPointId[String(tp.id)]) {
+                            tplByPointId[String(tp.id)] = tp;
+                        }
+                    }
+                }
+                var repairedCount = 0;
+                usedArr.forEach(function(item) {
+                    if (!item || !item.points || item.points.length === 0) return;
+                    var pt = item.points[0] || item.dwkey || '';
+                    var isUUID = /^[0-9a-f]{20,}$/i.test(pt);
+                    if (!isUUID) return;
+                    var matched = null;
+
+                    // 策略1：deviceId 分组 + name 精确匹配
+                    var devId = item.sxDeviceId || item.deviceId;
+                    var candidates = devId ? tplByDevice[String(devId)] : null;
+                    if (candidates) {
+                        for (var ci = 0; ci < candidates.length; ci++) {
+                            var c = candidates[ci];
+                            if (c.name && item.name && String(c.name) === String(item.name)) {
+                                matched = c; break;
+                            }
+                        }
+                    }
+                    // 策略2：pointId 精确匹配（使用 pointId 字段和 id 字段双索引）
+                    if (!matched && item.pointId) {
+                        matched = tplByPointId[String(item.pointId)] || null;
+                    }
+                    // 策略3：name 跨设备全局匹配（从 null-deviceId 模板和全部模板中找）
+                    if (!matched && item.name) {
+                        var allTpls = (candidates || []).concat(tplByNullDevice);
+                        for (var ci3 = 0; ci3 < allTpls.length; ci3++) {
+                            var c3 = allTpls[ci3];
+                            if (c3.name && String(c3.name) === String(item.name) && c3.dwkey && !/^[0-9a-f]{20,}$/i.test(c3.dwkey)) {
+                                matched = c3; break;
+                            }
+                        }
+                        // 兜底：从所有模板变量中按 name 匹配
+                        if (!matched) {
+                            for (var ci4 = 0; ci4 < rcVarList.length; ci4++) {
+                                var c4 = rcVarList[ci4];
+                                if (c4.name && String(c4.name) === String(item.name) && c4.dwkey && !/^[0-9a-f]{20,}$/i.test(c4.dwkey)) {
+                                    matched = c4; break;
+                                }
+                            }
+                        }
+                    }
+                    if (matched && matched.dwkey && !/^[0-9a-f]{20,}$/i.test(matched.dwkey)) {
+                        console.log('[运行时修复] virvar:', item.name, '旧points:', item.points, '→ 新dwkey:', matched.dwkey, '匹配策略:', matched._matchStrategy || 'auto');
+                        item.points = [matched.dwkey];
+                        item.dwkey = matched.dwkey;
+                        repairedCount++;
+                    }
+                    // 策略4：从已解析的 usedArr 条目中按 name 匹配（跨 ID 修正）
+                    if (!matched && item.name) {
+                        var cleanItemName = String(item.name).replace(/\([^)]*\)$/, '').trim();
+                        for (var ci5 = 0; ci5 < usedArr.length; ci5++) {
+                            var c5 = usedArr[ci5];
+                            if (c5 === item || !c5 || !c5.points || c5.points.length === 0) continue;
+                            var c5pt = c5.points[0] || '';
+                            if (/^[0-9a-f]{20,}$/i.test(c5pt)) continue;
+                            var cleanC5Name = String(c5.name || '').replace(/\([^)]*\)$/, '').trim();
+                            if (cleanC5Name === cleanItemName || cleanC5Name.indexOf(cleanItemName) === 0 || cleanItemName.indexOf(cleanC5Name) === 0) {
+                                matched = c5;
+                                console.log('[运行时修复] virvar:', item.name, '旧points:', item.points, '→ 从已解析条目匹配:', c5.name, 'key:', c5pt);
+                                item.points = [c5pt];
+                                item.dwkey = c5pt;
+                                repairedCount++;
+                                break;
+                            }
+                        }
+                    }
+                });
+                if (repairedCount > 0) {
+                    console.log('[运行时修复] 共修复', repairedCount, '个虚拟变量的 points');
+                }
+            }
+        }
+
+        // 后缀匹配修复：控制面板 virvar 的 points 可能使用了旧设备SN前缀（如 t_nz001_MX1），
+        // 但实际 MQTT 数据使用当前设备SN（如 t_sy001_MX1）。
+        // 当 lastPointData 中同时存在两个前缀的key时，优先使用非零值的key。
+        if (usedArr.length > 0 && this.lastPointData && Object.keys(this.lastPointData).length > 0) {
+            var suffixRepaired = 0;
+            usedArr.forEach(item => {
+                if (!item.points || item.points.length === 0) return;
+                var ptKey = item.points[0];
+                if (/^[0-9a-f]{20,}$/i.test(ptKey)) return; // UUID格式跳过
+                // 提取点位后缀：t_nz001_MX1 → _MX1
+                var firstIdx = ptKey.indexOf('_');
+                if (firstIdx >= 0) {
+                    var secondIdx = ptKey.indexOf('_', firstIdx + 1);
+                    if (secondIdx >= 0) {
+                        var suffix = ptKey.substring(secondIdx);
+                        var currentVal = this.lastPointData[ptKey];
+                        // 精确匹配的值为0/空，搜索后缀匹配中是否有更好的值
+                        var hasStaleVal = (currentVal === undefined || currentVal === null || currentVal === 0 || currentVal === '0' || currentVal === '');
+                        for (var dk in this.lastPointData) {
+                            if (dk !== ptKey && dk.endsWith(suffix)) {
+                                var altVal = this.lastPointData[dk];
+                                if (hasStaleVal && altVal !== undefined && altVal !== null && altVal !== 0 && altVal !== '0' && altVal !== '') {
+                                    console.log('[后缀匹配] virvar:', item.name, ptKey, '(值:', currentVal, ') →', dk, '(值:', altVal, ')');
+                                    item.points = [dk];
+                                    item.dwkey = dk;
+                                    suffixRepaired++;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+            if (suffixRepaired > 0) {
+                console.log('[后缀匹配] 共修复', suffixRepaired, '个虚拟变量的points');
+            }
+        }
+
         if (!this.virvarValueMap) {
             this.virvarValueMap = {};
         }
@@ -541,20 +699,56 @@ App.prototype.changeVirvarValueMap = function (message) {
             this.customFuncCache = {};
         }
 
-        const nextKeys = Object.keys(next);
+        // 调试：打印 nextKeys 和 usedArr 概要
+        if (nextKeys.length > 0) {
+            console.log('[changeVirvarValueMap] 收到MQTT数据 keys:', nextKeys.slice(0, 5).join(','), '..., usedArr长度:', usedArr.length);
+            if (usedArr.length > 0) {
+                var sample = usedArr[0];
+                console.log('[changeVirvarValueMap] usedArr[0]样本 id:', sample.id, 'points:', sample.points, 'dwkey:', sample.dwkey);
+            }
+        }
 
         usedArr.forEach(item => {
+            // [修复] 设备SN前缀重映射：virvar 的 points 可能保存了旧设备SN前缀（如 t_nz001_MX1），
+            // 但当前 MQTT 数据使用不同前缀（如 t_sy001_MX1）。
+            // 当 nextKeys 中存在后缀匹配但前缀不同的 key 时，将 points 重映射到正确的 key。
+            // 这确保 needCompute 检查和值查找都使用正确的 MQTT key。
+            if (nextKeys.length > 0 && mxUtils.isNotNullOrUndefined(item.points) && item.points.length > 0) {
+                var _ptKey = item.points[0];
+                if (!nextKeys.includes(_ptKey) && !/^[0-9a-f]{20,}$/i.test(_ptKey)) {
+                    var _fIdx = _ptKey.indexOf('_');
+                    if (_fIdx >= 0) {
+                        var _sIdx = _ptKey.indexOf('_', _fIdx + 1);
+                        if (_sIdx >= 0) {
+                            var _suffix = _ptKey.substring(_sIdx);
+                            for (var _ni = 0; _ni < nextKeys.length; _ni++) {
+                                if (nextKeys[_ni].endsWith(_suffix)) {
+                                    console.log('[SN重映射] virvar:', item.name, _ptKey, '→', nextKeys[_ni]);
+                                    item.points = [nextKeys[_ni]];
+                                    item.dwkey = nextKeys[_ni];
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             let needCompute = false;
 
             // 是否在字典中缺失
             if (!(item.id in this.virvarValueMap)) {
                 needCompute = true;
             }
+            // [修复] 控制面板正则绑定后强制全量重算标志
+            else if (this._forceVirvarFullRecompute) {
+                needCompute = true;
+            }
             // 此次调用是否是整体配置重载或者强制全量（此时 next 就是 lastPointData）
             else if (next === this.lastPointData) {
                 needCompute = true;
             }
-            // 依赖点发生了变化（在本次增加的 next 数据里记录了对应 key）
+            // 依赖点发生了变化（在本次增加 of next 数据里记录了对应 key）
             else if (nextKeys.length > 0 && mxUtils.isNotNullOrUndefined(item.points) && item.points.some(k => nextKeys.includes(k))) {
                 needCompute = true;
             }
@@ -598,8 +792,16 @@ App.prototype.changeVirvarValueMap = function (message) {
                     }
                 }
                 this.virvarValueMap[`${item.id}`] = defVal;
+                // 调试：打印匹配结果
+                if (needCompute && nextKeys.length > 0) {
+                    console.log('[changeVirvarValueMap] virvar匹配 id:', item.id, 'points:', item.points, '→ defVal:', defVal, 'lastPointData命中:', item.points ? item.points.map(k => this.lastPointData[k]) : '无points');
+                }
             }
         });
+        // [修复] 清除强制全量重算标志，后续 MQTT 更新恢复增量模式
+        if (this._forceVirvarFullRecompute) {
+            this._forceVirvarFullRecompute = false;
+        }
         // 同时将原始点位数据也写入 virvarValueMap，确保直接绑定点位的组件能取到实际值
         for (var rawKey in next) {
             this.virvarValueMap[rawKey] = next[rawKey];
@@ -1558,6 +1760,7 @@ App.prototype.showCommandToast = function (message) {
     }, 3000);
 };
 
+
 // [新增] 在现有 MQTT / WebSocket 连接上重新发送订阅列表，无需断开重连。
 // 适用于运行时动态新增了绑定点位后，需要立即通知后端更新推送范围的场景。
 App.prototype.notifySubscriptionUpdate = function () {
@@ -1575,16 +1778,61 @@ App.prototype.notifySubscriptionUpdate = function () {
         };
         this.mqttClient.publish('topic/client/connected', JSON.stringify(mqttPayload));
         console.log('[notifySubscriptionUpdate] 已通过 MQTT 重新发布连接消息');
-    } else if (sourceType === 'websocket' && this.websocketClient && this.websocketClient.connected) {
-        var wsPayload = {
-            type: 'client/connected',
-            data: {
-                deviceId: this.GLOBAL_CONFIG.deviceId,
-                hasUsedPointJson: hasUsedPointJson,
-            },
-        };
-        this.websocketClient.publish(JSON.stringify(wsPayload));
-        console.log('[notifySubscriptionUpdate] 已通过 WebSocket 重新发布连接消息');
+    } else if (sourceType === 'websocket') {
+        if (this.websocketClient && this.websocketClient.connected) {
+            var wsPayload = {
+                type: 'client/connected',
+                data: {
+                    deviceId: this.GLOBAL_CONFIG.deviceId,
+                    hasUsedPointJson: hasUsedPointJson,
+                },
+            };
+            this.websocketClient.publish(JSON.stringify(wsPayload));
+            console.log('[notifySubscriptionUpdate] 已通过 WebSocket 重新发布连接消息');
+        }
+        // 当主数据源为 websocket 时，RC-MQTT 作为辅助数据源，重建 SxDeviceWs 以应用更新后的订阅列表
+        if (this.rcMqttClient || this.sxDeviceWsClients) {
+            this.checkStartSxDeviceWs();
+            console.log('[notifySubscriptionUpdate] websocket 模式下已重建 SxDevice-WS 连接');
+            this._forceVirvarFullRecompute = true;
+            this.changeVirvarValueMap();
+            this._forceVirvarFullRecompute = false;
+            var graph = this.editor.graph;
+            var allCells = graph.model.cells;
+            if (allCells) {
+                for (var ci in allCells) {
+                    var oneCell = allCells[ci];
+                    if (!graph.getModel().isRoot(oneCell)) {
+                        this.mappingCellDprop(graph, oneCell);
+                    }
+                }
+            }
+            this.fireEvent(new mxEventObject('deviceDataUpdated', 'message', this.lastPointData || {}));
+        }
+    } else if (sourceType === 'rc-mqtt') {
+        // RC-MQTT：重建 SxDeviceWs 连接以使用更新后的 hasUsedPointJson
+        if (this.rcMqttClient && this.rcMqttClient.connected) {
+            console.log('[notifySubscriptionUpdate] RC-MQTT 连接活跃，订阅 topic 已固定，无需重发');
+        }
+        // 重建 SxDeviceWs 以更新 pointId→pointKey 映射
+        this.checkStartSxDeviceWs();
+        console.log('[notifySubscriptionUpdate] 已重建 SxDevice-WS 连接');
+        // 同时触发一次全量重算，让修复后的 virvar 立即生效
+        this._forceVirvarFullRecompute = true;
+        this.changeVirvarValueMap();
+        this._forceVirvarFullRecompute = false;
+        // 刷新画布上所有组件
+        var graph = this.editor.graph;
+        var allCells = graph.model.cells;
+        if (allCells) {
+            for (var ci in allCells) {
+                var oneCell = allCells[ci];
+                if (!graph.getModel().isRoot(oneCell)) {
+                    this.mappingCellDprop(graph, oneCell);
+                }
+            }
+        }
+        this.fireEvent(new mxEventObject('deviceDataUpdated', 'message', this.lastPointData || {}));
     } else if (sourceType === 'monitorPointData') {
         // 重新建立所有监控点 WebSocket 连接
         this.checkStartMonitorPointData();
@@ -1626,6 +1874,7 @@ App.prototype.checkDataCenter = function () {
         return;
     }
     this.GLOBAL_CONFIG['SLAVE_JSON'] = slaveJson;
+    console.log('📡 [DataCenter] 数据源类型: ' + slaveJson.source);
     if (slaveJson.source === 'mqtt') {
         if (mxUtils.isNullOrUndefined(slaveJson.mqttUrl)) {
             console.log('checkDataCenter--失败---mqtt slaveJson.mqttUrl 信息不存在')
@@ -1641,7 +1890,7 @@ App.prototype.checkDataCenter = function () {
         this.checkStartMqtt(mqttOption);
         return;
     }
-    // RC-MQTT：使用 .env 配置的 EMQX 接收后端推送的组态实时数据
+    // RC-MQTT：使用 .env 配置 of EMQX 接收后端推送的组态实时数据
     if (slaveJson.source === 'rc-mqtt') {
         this.GLOBAL_CONFIG['DATA_SOURCE_TYPE'] = 'rc-mqtt';
         this.checkStartRcMqtt();
@@ -1664,6 +1913,11 @@ App.prototype.checkDataCenter = function () {
             wsProtocols: slaveJson.wsProtocols,
         };
         this.checkStartWebsocket(wsOption);
+        // 同时启动 RC-MQTT 作为辅助数据源，即使主 WebSocket 连接失败也能获取实时数据
+        if (rcMqttConfig.url) {
+            console.log('[RC-MQTT] 主数据源为 websocket，同时启动 RC-MQTT 作为辅助数据源');
+            this.checkStartRcMqtt();
+        }
         return;
     }
     if (slaveJson.source === 'http') {
@@ -1931,6 +2185,9 @@ App.prototype.checkStartSxDeviceWs = function () {
     }
 
     // 按 sxDeviceId 分组：收集每个设备的 pointId 列表和 pointId→pointKey 映射
+    // [修复] 如果 points[0] 是 UUID 格式，尝试从 rcVariableList 模板获取真实 MQTT key
+    var rcVarListForWs = (this.GLOBAL_CONFIG && this.GLOBAL_CONFIG.templete && this.GLOBAL_CONFIG.templete.rcVariableList) || [];
+    var _wsIsUUID = function (s) { return typeof s === 'string' && /^[0-9a-f]{20,}$/i.test(s); };
     var deviceMap = {}; // sxDeviceId → { pointIds: Set, pointKeyMap: { pointId: pointKey } }
     virvarArr.forEach(function (item) {
         if (!item || !item.sxDeviceId) return;
@@ -1939,12 +2196,26 @@ App.prototype.checkStartSxDeviceWs = function () {
             deviceMap[sxId] = { pointIds: {}, pointKeyMap: {} };
         }
         var dev = deviceMap[sxId];
-        // 收集 pointId
-        if (item.pointId && !isNaN(Number(item.pointId))) {
+        // 收集 pointId (支持数值或 UUID 字符串类型)
+        if (item.pointId !== undefined && item.pointId !== null && item.pointId !== '') {
             dev.pointIds[item.pointId] = true;
-            // 建立 pointId → pointKey 映射（取 points 数组的第一个作为主键）
-            if (item.points && item.points.length > 0) {
-                dev.pointKeyMap[item.pointId] = item.points[0];
+            // 建立 pointId → pointKey 映射
+            var pointKey = (item.points && item.points.length > 0) ? item.points[0] : '';
+            // 如果 pointKey 是 UUID，尝试从模板修正为真实 MQTT key
+            if (_wsIsUUID(pointKey) && rcVarListForWs.length > 0) {
+                for (var wi = 0; wi < rcVarListForWs.length; wi++) {
+                    var wv = rcVarListForWs[wi];
+                    if (wv && wv.dwkey && !_wsIsUUID(wv.dwkey)) {
+                        if ((wv.pointId && String(wv.pointId) === String(item.pointId)) ||
+                            (wv.name && item.name && String(wv.name) === String(item.name))) {
+                            pointKey = wv.dwkey;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (pointKey) {
+                dev.pointKeyMap[item.pointId] = pointKey;
             }
         }
     });
@@ -1974,8 +2245,10 @@ App.prototype.checkStartSxDeviceWs = function () {
 
             client.onOpen(mxUtils.bind(self, function () {
                 console.log('[SxDevice-WS] 连接成功, sxDeviceId:', sxId);
-                // 连接成功后发送订阅消息（协议要求）
-                var pointIds = Object.keys(devInfo.pointIds).map(Number);
+                // 连接成功后发送订阅消息（支持数字和 UUID 字符串混合形式）
+                var pointIds = Object.keys(devInfo.pointIds).map(function (id) {
+                    return isNaN(Number(id)) ? id : Number(id);
+                });
                 var subscribeMsg = JSON.stringify({ action: 'subscribe', ids: pointIds });
                 console.log('[SxDevice-WS] 发送订阅消息:', subscribeMsg);
                 try { client.publish(subscribeMsg); } catch (e) {

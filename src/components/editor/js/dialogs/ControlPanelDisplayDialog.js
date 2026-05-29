@@ -5,19 +5,106 @@ import { StaticPointPropMap } from "../panels/datas/StaticPropMap";
 
 export default ControlPanelDisplayDialog;
 
-// 页面 session 级内存缓存：key=panelId, value={ panel, updateTime }
-var _panelCache = {};
+// 页面 session 级内存缓存：原始 XML 缓存和预载绑定后的 XML 缓存
+var _rawPanelCache = {};
+var _boundPanelCache = {};
 
 // 监听编辑页保存面板的跨 Tab 广播，收到后清除对应缓存，下次打开时重新拉取
 if (typeof BroadcastChannel !== 'undefined') {
     var _panelUpdateChannel = new BroadcastChannel('rc-scada-panel-updates');
     _panelUpdateChannel.onmessage = function (e) {
         if (e.data && e.data.type === 'panel-updated' && e.data.panelId) {
-            delete _panelCache[e.data.panelId];
+            delete _rawPanelCache[e.data.panelId];
+            for (var key in _boundPanelCache) {
+                if (key.startsWith(e.data.panelId + '#') || key === e.data.panelId) {
+                    delete _boundPanelCache[key];
+                }
+            }
             console.log('[控制面板缓存] 跨Tab通知：已清除缓存, panelId:', e.data.panelId);
         }
     };
 }
+
+/**
+ * 静默预加载控制面板内容与样式，并异步进行正则点位绑定与 MQTT 订阅更新
+ * 符合 Google 编程规范，包含详细 the 中文注释
+ * @param {App} app - 主应用实例
+ * @param {string} panelId - 控制面板 ID
+ * @param {Object} triggerContext - 触发上下文
+ */
+ControlPanelDisplayDialog.preloadPanel = async function (app, panelId, triggerContext) {
+    if (!panelId) return;
+
+    var triggerControlName = triggerContext ? triggerContext.triggerControlName || '' : '';
+    var cacheKey = panelId + '#' + triggerControlName;
+
+    // 如果已经在预绑定缓存中，说明已经加载过了，跳过重复载入与计算
+    if (_boundPanelCache[cacheKey] && _boundPanelCache[cacheKey].content) {
+        return;
+    }
+
+    try {
+        console.log('[控制面板预加载] 开始静默加载与绑定, panelId:', panelId, 'triggerControlName:', triggerControlName);
+        
+        // 1. 获取 raw 面板详情（带缓存，避免同个 panelId 多次重复发起网络请求）
+        var panel = null;
+        if (_rawPanelCache[panelId]) {
+            panel = _rawPanelCache[panelId];
+        } else {
+            var directRes = await api.getControlPanelByIdRemote({ id: panelId });
+            var directData = directRes.data || directRes;
+            if (directData) {
+                if (directData.result && directData.result.content) panel = directData.result;
+                else if (directData.content) panel = directData;
+                else if (directData.data && directData.data.content) panel = directData.data;
+            }
+            if (panel && panel.content) {
+                _rawPanelCache[panelId] = panel;
+                console.log('[控制面板预加载] 成功下载并缓存原始 XML 数据, panelId:', panelId);
+            }
+        }
+
+        if (panel && panel.content) {
+            // 2. 针对具有正则绑定的面板，离屏创建临时 mxGraph 解析绑定并触发 MQTT 订阅更新
+            var dialog = new ControlPanelDisplayDialog(app, panel, triggerContext);
+            
+            // 离屏渲染容器和 Graph，确保不渲染到可见 DOM 中，无任何闪烁
+            var tempDiv = document.createElement('div');
+            tempDiv.style.width = '1000px';
+            tempDiv.style.height = '1000px';
+            var tempGraph = new Graph(tempDiv, null, null, app.editor.graph.getStylesheet(), app.editor.graph.themes);
+            tempGraph.isChromeless = true;
+
+            // 解码 XML 载入 model 并初始化图层关系
+            var doc = mxUtils.parseXml(panel.content);
+            var codec = new mxCodec(doc);
+            codec.decode(doc.documentElement, tempGraph.getModel());
+            tempGraph.setDefaultParent(null);
+
+            // 触发静默正则绑定、变量合成与 MQTT 数据预订阅
+            console.log('[控制面板预加载] 开始执行离屏正则绑定解析, panelId:', panelId, 'triggerControlName:', triggerControlName);
+            await dialog.applyRegexBindings(tempGraph);
+            console.log('[控制面板预加载] 离屏正则绑定解析与预订阅完成, panelId:', panelId, 'triggerControlName:', triggerControlName);
+
+            // 3. 将绑定后的 model 重新序列化为 XML 写入预绑定缓存中，以便在点击时能同步渲染
+            var enc = new mxCodec();
+            var node = enc.encode(tempGraph.getModel());
+            var boundXml = mxUtils.getXml(node);
+
+            _boundPanelCache[cacheKey] = {
+                content: boundXml,
+                updateTime: panel.updateTime || 0,
+                id: panel.id,
+                name: panel.name,
+                remark: panel.remark,
+                isBound: true
+            };
+            console.log('[控制面板预加载] 已成功缓存预绑定后的面板模型, cacheKey:', cacheKey);
+        }
+    } catch (e) {
+        console.warn('[控制面板预加载] 静默加载失败, panelId:', panelId, 'triggerControlName:', triggerControlName, e);
+    }
+};
 
 function ControlPanelDisplayDialog(app, panelOrId, triggerContext) {
     this.app = app;
@@ -112,6 +199,22 @@ ControlPanelDisplayDialog.prototype.show = async function () {
     }
 
     var panel = null;
+    var isBound = false;
+    var cacheKey = this.panelId + '#' + this.triggerControlName;
+
+    // 优先从预绑定缓存中获取，这样可以跳过后续的接口请求和正则绑定解析过程
+    var cachedBound = _boundPanelCache[cacheKey];
+    if (cachedBound && cachedBound.content) {
+        panel = cachedBound;
+        isBound = true;
+        console.log('[控制面板缓存] 命中预绑定缓存, cacheKey:', cacheKey);
+    } else {
+        var cachedRaw = _rawPanelCache[this.panelId];
+        if (cachedRaw && cachedRaw.content) {
+            panel = cachedRaw;
+            console.log('[控制面板缓存] 命中原始面板缓存, panelId:', this.panelId);
+        }
+    }
 
     // ====================================================================
     // 【重构】步骤1：立即计算触发组件位置，创建窗口壳体并展示 loading 动画
@@ -147,10 +250,7 @@ ControlPanelDisplayDialog.prototype.show = async function () {
     };
 
     // 按优先级同步获取面板内容：构造函数传入 > 内存缓存
-    var earlyPanel = this.panel && this.panel.content ? this.panel : null;
-    if (!earlyPanel && _panelCache[this.panelId] && _panelCache[this.panelId].panel && _panelCache[this.panelId].panel.content) {
-        earlyPanel = _panelCache[this.panelId].panel;
-    }
+    var earlyPanel = panel || (this.panel && this.panel.content ? this.panel : null);
     if (earlyPanel) {
         var size = parsePanelSize(earlyPanel.content);
         if (size && size.w > 0 && size.h > 0) {
@@ -193,10 +293,12 @@ ControlPanelDisplayDialog.prototype.show = async function () {
 
         var panelId = self.panelId;
 
-        // 先检查内存缓存，命中则跳过 HTTP 请求（预览页面核心优化）
-        if (_panelCache[panelId] && _panelCache[panelId].panel && _panelCache[panelId].panel.content) {
-            console.log('[控制面板缓存] 内存缓存命中，跳过请求, panelId:', panelId);
-            panel = _panelCache[panelId].panel;
+        // 再次检查缓存（防止前后台异步竞争情况）
+        if (_boundPanelCache[cacheKey] && _boundPanelCache[cacheKey].content) {
+            panel = _boundPanelCache[cacheKey];
+            isBound = true;
+        } else if (_rawPanelCache[panelId] && _rawPanelCache[panelId].content) {
+            panel = _rawPanelCache[panelId];
         } else {
             try {
                 var directRes = await api.getControlPanelByIdRemote({ id: panelId });
@@ -208,16 +310,16 @@ ControlPanelDisplayDialog.prototype.show = async function () {
                     else if (directData.data && directData.data.content) directPanel = directData.data;
                     if (directPanel && directPanel.content) {
                         var remoteTime = directPanel.updateTime || 0;
-                        _panelCache[panelId] = { panel: directPanel, updateTime: remoteTime };
-                        console.log('[控制面板缓存] 已写入内存缓存, panelId:', panelId, 'updateTime:', remoteTime);
-                        panel = _panelCache[panelId].panel;
+                        _rawPanelCache[panelId] = directPanel;
+                        console.log('[控制面板缓存] 已写入原始面板缓存, panelId:', panelId, 'updateTime:', remoteTime);
+                        panel = directPanel;
                     }
                 }
             } catch (directErr) {
                 console.warn('[控制面板加载] queryById 失败, 降级:', directErr);
-                if (_panelCache[panelId]) {
-                    console.log('[控制面板缓存] API 失败，使用内存缓存降级, panelId:', panelId);
-                    panel = _panelCache[panelId].panel;
+                if (_rawPanelCache[panelId]) {
+                    console.log('[控制面板缓存] API 失败，使用原始面板缓存降级, panelId:', panelId);
+                    panel = _rawPanelCache[panelId];
                 }
             }
         }
@@ -251,8 +353,8 @@ ControlPanelDisplayDialog.prototype.show = async function () {
                 panel = projectList.concat(globalList).find(function (p) { return String(p.id) === String(panelId); });
                 if (panel && panel.content) {
                     var remoteTime = panel.updateTime || 0;
-                    _panelCache[panelId] = { panel: panel, updateTime: remoteTime };
-                    console.log('[控制面板缓存] list fallback 已写入内存缓存, panelId:', panelId);
+                    _rawPanelCache[panelId] = panel;
+                    console.log('[控制面板缓存] list fallback 已写入原始面板缓存, panelId:', panelId);
                 }
                 if (!panel || !panel.content) {
                     // 加载失败，关闭 loading 壳体
@@ -272,6 +374,7 @@ ControlPanelDisplayDialog.prototype.show = async function () {
     // 步骤3：数据就绪，填充真实内容到已展开的窗口中
     // ====================================================================
     try {
+        self.isBound = isBound;
         await self.createDialog(panel, wnd, shellContainer, loadingEl, triggerGeo);
     } catch (e) {
         console.error('[控制面板] createDialog 渲染失败:', e);
@@ -480,6 +583,7 @@ ControlPanelDisplayDialog.prototype.fetchMonitorByRegex = async function (regexS
 };
 
 ControlPanelDisplayDialog.prototype.applyRegexBindings = async function (graph) {
+    var self = this; // [修复] 保存 this 引用，供嵌套的普通函数（非箭头函数）使用
     const allCells = graph.model.cells;
 
     // [重构] 不再从面板读取 regexSn，改为直接使用触发组件的控件名称
@@ -553,8 +657,17 @@ ControlPanelDisplayDialog.prototype.applyRegexBindings = async function (graph) 
         return;
     }
 
-    const staticBindings = this.triggerContext.controlPanelBindings;
+    let staticBindings = this.triggerContext.controlPanelBindings;
     let allPoints = [];
+
+    // [兼容性修复] 检测旧版 staticBindings 是否缺少 deviceId 或 dataType
+    if (staticBindings && staticBindings.length > 0) {
+        const isOldVersion = staticBindings.some(b => b.rawPoint && (!b.rawPoint.deviceId || !b.rawPoint.dataType));
+        if (isOldVersion) {
+            console.warn('[正则绑定-兼容] 检测到控制面板绑定的旧缓存数据（缺少 deviceId 或 dataType），已忽略旧缓存并强制重新进行网络匹配');
+            staticBindings = null; // 忽略不完整的静态绑定，强制走 allPoints 匹配
+        }
+    }
     
     if (staticBindings && staticBindings.length > 0) {
         console.log('[正则绑定-入口] 采用编辑态预缓存的点位映射，直接装载，跳过网络查询');
@@ -570,19 +683,36 @@ ControlPanelDisplayDialog.prototype.applyRegexBindings = async function (graph) 
         // [修复] 将 rcVariableList 中的 dwkey 回填到 monitor point 上
         // 确保后续 getOrCreateVirvarFromPoint 和其他使用 point.dwkey 的地方都能拿到正确的 key
         var tempRcVarList = (this.app.GLOBAL_CONFIG && this.app.GLOBAL_CONFIG.templete && this.app.GLOBAL_CONFIG.templete.rcVariableList) || [];
+        var dwkeyById = {};
+        // 先从 virvarJson 填充（可能含过期设备SN前缀的旧key）
+        var virvarJsonStr = this.app.GLOBAL_CONFIG && this.app.GLOBAL_CONFIG.device && this.app.GLOBAL_CONFIG.device.virvarJson;
+        if (virvarJsonStr) {
+            try {
+                var allVv = JSON.parse(virvarJsonStr) || [];
+                allVv.forEach(function (v) {
+                    if (v && v.pointId != null && Array.isArray(v.points) && v.points.length > 0) {
+                        var pt = v.points[0];
+                        if (pt && !/^[0-9a-f]{20,}$/i.test(pt)) {
+                            dwkeyById[String(v.pointId)] = pt;
+                        }
+                    }
+                });
+            } catch(e) {}
+        }
+        // 后用 rcVariableList 覆盖，确保当前设备的正确 dwkey 优先
         if (tempRcVarList.length > 0) {
-            var dwkeyById = {};
             tempRcVarList.forEach(function (v) {
                 if (v && v.id != null && v.dwkey) {
                     dwkeyById[String(v.id)] = v.dwkey;
                 }
             });
-            allPoints.forEach(function (p) {
-                if (p && !p.dwkey && dwkeyById[String(p.id)]) {
-                    p.dwkey = dwkeyById[String(p.id)];
-                }
-            });
         }
+
+        allPoints.forEach(function (p) {
+            if (p && !p.dwkey && dwkeyById[String(p.id)]) {
+                p.dwkey = dwkeyById[String(p.id)];
+            }
+        });
     }
 
     const matchedVirvars = [];
@@ -600,16 +730,78 @@ ControlPanelDisplayDialog.prototype.applyRegexBindings = async function (graph) 
             rcVarByPointId[String(v.id)] = v;
         }
     });
+    console.log('[正则绑定-诊断] rcVarList 条目数:', rcVarList.length, 'rcVarByPointId 条目数:', Object.keys(rcVarByPointId).length);
+    if (rcVarList.length > 0) {
+        var sample = rcVarList[0];
+        console.log('[正则绑定-诊断] rcVarList[0] 样本: id:', sample.id, 'name:', sample.name, 'dwkey:', sample.dwkey, 'deviceId:', sample.deviceId);
+    }
 
     // 加载已存在的 virvarJson，用于查找已注册的系统虚拟变量
     const existingVirvarJsonStr = (this.app.GLOBAL_CONFIG && this.app.GLOBAL_CONFIG.device && this.app.GLOBAL_CONFIG.device.virvarJson) || '[]';
     let existingVirvarArr = [];
     try { existingVirvarArr = JSON.parse(existingVirvarJsonStr); } catch (e) { existingVirvarArr = []; }
+
+    // 补充系统虚拟变量：从 rcVariableList 生成与 genDefaultVirvarList 一致的系统虚拟变量
+    // 确保即使 virvarJson 中没有保存过，也能通过 pointId/pointKey 找到正确的系统虚拟变量
+    var sysVirvarFromRc = rcVarList.map(function (item, i) {
+        return {
+            id: i + '',
+            name: item.name,
+            templeteId: item.templeteId,
+            valueType: item.valueType,
+            defaultValue: item.defaultValue,
+            pointId: item.id,
+            sxDeviceId: item.deviceId,
+            points: [item.dwkey],
+            sys: true,
+            customFunc: 'const params = arguments[0];\nconst defaultValue = arguments[1];\nif(!params || params.length <= 0) return defaultValue;\nreturn params[0];'
+        };
+    });
+    // 合并：saved virvar 优先，系统 virvar 补充
+    var allVirvarForIndex = existingVirvarArr.slice();
+    var savedIdSet = {};
+    existingVirvarArr.forEach(function (v) {
+        if (v && v.id != null) savedIdSet[String(v.id)] = true;
+    });
+    sysVirvarFromRc.forEach(function (v) {
+        if (v && v.id != null && !savedIdSet[String(v.id)]) {
+            allVirvarForIndex.push(v);
+        }
+    });
+
+    // 辅助判断：pointKey 是否为合法的 MQTT key（非 UUID 格式）
+    var isGoodPointKey = function (pk) {
+        if (!pk || typeof pk !== 'string') return false;
+        // UUID 格式（20+位纯hex）视为非法 pointKey
+        if (/^[0-9a-f]{20,}$/i.test(pk)) return false;
+        return true;
+    };
+    // 辅助判断：virvar 是否具有合法的 points
+    var hasGoodPoints = function (v) {
+        return v && Array.isArray(v.points) && v.points.length > 0 && isGoodPointKey(v.points[0]);
+    };
+
     // 按 pointId 建立索引，快速查找
     const virvarByPointId = {};
-    existingVirvarArr.forEach(function (v) {
+    // 按 pointKey（points 数组中的值）建立索引，用于兜底查找
+    const virvarByPointKey = {};
+    allVirvarForIndex.forEach(function (v) {
         if (v && v.pointId != null) {
-            virvarByPointId[String(v.pointId)] = v;
+            var existing = virvarByPointId[String(v.pointId)];
+            // 覆盖条件：空位、或现有条目的 points 为 UUID 格式而新条目的 points 合法
+            if (!existing || (!hasGoodPoints(existing) && hasGoodPoints(v))) {
+                virvarByPointId[String(v.pointId)] = v;
+            }
+        }
+        if (v && Array.isArray(v.points)) {
+            v.points.forEach(function (pk) {
+                if (pk != null && pk !== '') {
+                    var existing = virvarByPointKey[String(pk)];
+                    if (!existing || (!hasGoodPoints(existing) && hasGoodPoints(v))) {
+                        virvarByPointKey[String(pk)] = v;
+                    }
+                }
+            });
         }
     });
 
@@ -619,14 +811,8 @@ ControlPanelDisplayDialog.prototype.applyRegexBindings = async function (graph) 
     //        只有找不到时才创建新的虚拟变量，并使用与 genDefaultVirvarList 一致的格式
     // ============================================================
     const getOrCreateVirvarFromPoint = (point, targetRemark) => {
-        // ── 第一步：尝试从 virvarJson 中查找已存在的系统虚拟变量 ──
-        const existingVirvar = virvarByPointId[String(point.id)];
-        if (existingVirvar && existingVirvar.points && existingVirvar.points.length > 0) {
-            console.log('[正则绑定-普通绑定] 找到已存在的系统虚拟变量, virvar.id:', existingVirvar.id, 'points:', existingVirvar.points);
-            return existingVirvar;
-        }
-
-        // ── 第二步：从 rcVariableList 中查找对应的点位信息，获取正确的 dwkey ──
+        // [兼容性修复] 提前计算 pointKey，以便修复旧的或损坏的 virvar
+        // ── 第一步：从 rcVariableList 中查找对应的点位信息，获取正确的 dwkey ──
         const rcVar = rcVarByPointId[String(point.id)];
         let pointKey = '';
         if (rcVar && rcVar.dwkey) {
@@ -634,27 +820,160 @@ ControlPanelDisplayDialog.prototype.applyRegexBindings = async function (graph) 
             console.log('[正则绑定-普通绑定] 从 rcVariableList 获取 dwkey:', pointKey, 'pointId:', point.id);
         }
 
-        // ── 第三步：fallback 从 point 本身提取 ──
+        // ── 第二步：fallback 从 point 本身提取 ──
         if (!pointKey) {
             pointKey = point.pointKey || point.dwkey || point.key || point.dataKey || '';
             if (typeof pointKey === 'string' && (pointKey.trim() === '' || pointKey === '-')) {
                 pointKey = '';
             }
+            // [修复] 如果从 point 属性取到的 pointKey 是 UUID 格式，清空以便后续合成
+            if (pointKey && /^[0-9a-f]{20,}$/i.test(pointKey)) {
+                console.log('[正则绑定-修复] point 属性中的 pointKey 为 UUID 格式，已忽略:', pointKey);
+                pointKey = '';
+            }
         }
 
-        // ── 第四步：合成 key（最后手段）──
+        // ── 第二步半：使用编辑态预计算的 pointKey（来自 staticBinding）──
+        // [修复] 如果预计算的 pointKey 是 UUID 格式，说明是旧版缓存的错误数据，不使用
+        if (!pointKey && point._precomputedPointKey) {
+            if (/^[0-9a-f]{20,}$/i.test(point._precomputedPointKey)) {
+                console.log('[正则绑定-预计算] 预存的 pointKey 为 UUID 格式，已忽略:', point._precomputedPointKey);
+            } else {
+                pointKey = point._precomputedPointKey;
+                console.log('[正则绑定-预计算] 使用编辑态预存的 pointKey:', pointKey, 'pointId:', point.id);
+            }
+        }
+
+        // ── 第三步：合成 key（最后手段）──
         const hasDataType = point.dataType !== undefined && point.dataType !== null && point.dataType !== '';
         const hasAddress = point.address !== undefined && point.address !== null && point.address !== '';
 
-        if (!pointKey && point.deviceSn && hasDataType && hasAddress) {
-            pointKey = `t_${point.deviceSn}_${point.dataType}${point.address}`;
-        } else if (!pointKey && point.deviceSn && hasAddress) {
-            pointKey = `t_${point.deviceSn}_${point.address}`;
+        // [修复] 当后端返回的 deviceSn 为空时，多级 fallback 获取正确的 MQTT key
+        // 后端 findMonitorByRegex 接口经常不返回 deviceSn 字段，但 dataType 和 address 都有
+        let effectiveDeviceSn = point.deviceSn || '';
+        if (!effectiveDeviceSn && this.app.GLOBAL_CONFIG && this.app.GLOBAL_CONFIG.device) {
+            var dev = this.app.GLOBAL_CONFIG.device;
+            // 策略1：从设备配置字段中获取 SN
+            effectiveDeviceSn = dev.snSerial || dev.sn || '';
+
+            // 策略2：从 slaveUrl 配置中解析 SN
+            if (!effectiveDeviceSn && dev.slaveUrl) {
+                try {
+                    var slaveJson = JSON.parse(decodeURIComponent(dev.slaveUrl));
+                    if (slaveJson && slaveJson.sn) {
+                        effectiveDeviceSn = slaveJson.sn;
+                    } else if (slaveJson && slaveJson.snSerial) {
+                        effectiveDeviceSn = slaveJson.snSerial;
+                    }
+                } catch (e) { /* slaveUrl 解析失败，继续下一个策略 */ }
+            }
+
+            if (effectiveDeviceSn) {
+                console.log('[正则绑定-修复] 从设备配置获取 SN:', effectiveDeviceSn);
+            }
+        }
+
+        if (!pointKey && effectiveDeviceSn && hasDataType && hasAddress) {
+            pointKey = `t_${effectiveDeviceSn}_${point.dataType}${point.address}`;
+        } else if (!pointKey && effectiveDeviceSn && hasAddress) {
+            pointKey = `t_${effectiveDeviceSn}_${point.address}`;
+        }
+
+        // 策略3（终极 fallback）：从 lastPointData 中已有的 MQTT key 反向匹配
+        // 利用 dataType + address 作为后缀，在已知的 MQTT key 中搜索匹配项
+        // [修复] 当多个 key 匹配同一后缀时（如 t_nz001_MX1 和 t_sy001_MX1），
+        // 优先选择非零/非默认值的 key，因为零值通常是 SxDevice-WS 的初始占位数据
+        if (!pointKey && hasDataType && hasAddress && this.app.lastPointData) {
+            var suffix = '_' + point.dataType + point.address;
+            var lpKeys = Object.keys(this.app.lastPointData);
+            var bestMatch = '';
+            var bestVal = null;
+            for (var ki = 0; ki < lpKeys.length; ki++) {
+                if (lpKeys[ki].startsWith('t_') && lpKeys[ki].endsWith(suffix)) {
+                    var matchVal = this.app.lastPointData[lpKeys[ki]];
+                    if (matchVal !== undefined && matchVal !== null && matchVal !== 0 && matchVal !== '0' && matchVal !== '') {
+                        pointKey = lpKeys[ki];
+                        console.log('[正则绑定-修复] 从 lastPointData 反向匹配到 MQTT key(非零):', pointKey, 'suffix:', suffix, '值:', matchVal);
+                        break;
+                    }
+                    if (!bestMatch) { bestMatch = lpKeys[ki]; bestVal = matchVal; }
+                }
+            }
+            if (!pointKey && bestMatch) {
+                pointKey = bestMatch;
+                console.log('[正则绑定-修复] 从 lastPointData 反向匹配到 MQTT key(仅匹配):', pointKey, 'suffix:', suffix, '值:', bestVal);
+            }
+        }
+
+        // 策略3b：仅用 address 匹配（dataType 可能已包含在 address 中）
+        if (!pointKey && hasAddress && this.app.lastPointData) {
+            var suffixAddr = '_' + point.address;
+            var lpKeys2 = Object.keys(this.app.lastPointData);
+            var bestMatch2 = '';
+            for (var ki2 = 0; ki2 < lpKeys2.length; ki2++) {
+                if (lpKeys2[ki2].startsWith('t_') && lpKeys2[ki2].endsWith(suffixAddr)) {
+                    var matchVal2 = this.app.lastPointData[lpKeys2[ki2]];
+                    if (matchVal2 !== undefined && matchVal2 !== null && matchVal2 !== 0 && matchVal2 !== '0' && matchVal2 !== '') {
+                        pointKey = lpKeys2[ki2];
+                        console.log('[正则绑定-修复] 从 lastPointData 反向匹配(仅address,非零)到 MQTT key:', pointKey);
+                        break;
+                    }
+                    if (!bestMatch2) bestMatch2 = lpKeys2[ki2];
+                }
+            }
+            if (!pointKey && bestMatch2) {
+                pointKey = bestMatch2;
+                console.log('[正则绑定-修复] 从 lastPointData 反向匹配(仅address)到 MQTT key:', pointKey);
+            }
         }
 
         if (!pointKey) {
             pointKey = String(point.id);
-            console.warn('[正则绑定] 无法生成准确的 pointKey，使用点位 ID 兜底:', pointKey, point);
+        }
+
+        console.log('[正则绑定-诊断] getOrCreateVirvarFromPoint:', 
+            'point.id:', point.id, 
+            'point.name:', point.name,
+            'point.dwkey:', point.dwkey,
+            'point.deviceSn:', point.deviceSn,
+            'point.dataType:', point.dataType,
+            'point.address:', point.address,
+            'rcVar命中:', !!rcVar, 
+            '最终 pointKey:', pointKey,
+            'isUUID:', /^[0-9a-f]{20,}$/i.test(pointKey));
+
+        // ── 第四步：尝试从 virvarJson 中查找已存在的系统虚拟变量 ──
+        // 优先按 pointId 查找
+        let existingVirvar = virvarByPointId[String(point.id)];
+        
+        // 如果 pointId 查找未命中，尝试按 pointKey 查找
+        if (!existingVirvar) {
+            if (pointKey && isGoodPointKey(pointKey)) {
+                const byKey = virvarByPointKey[String(pointKey)];
+                if (byKey && hasGoodPoints(byKey)) {
+                    console.log('[正则绑定-兜底] pointId 查找未命中，通过 pointKey 找到:', byKey.id, 'points:', byKey.points);
+                    existingVirvar = byKey;
+                }
+            }
+        }
+        if (existingVirvar && existingVirvar.points && existingVirvar.points.length > 0) {
+            // [兼容性修复] 自动修复逻辑：如果旧版使用了错误的 point.id 作为 pointKey，或丢失了 sxDeviceId
+            if (!isGoodPointKey(existingVirvar.points[0]) && isGoodPointKey(pointKey)) {
+                console.warn('[正则绑定-兼容] 检测到旧虚拟变量的 pointKey 为 UUID，正在覆盖修复:', existingVirvar.id, '原:', existingVirvar.points[0], '新:', pointKey);
+                existingVirvar.points = [pointKey];
+                if (!existingVirvar.sxDeviceId && point.deviceId) {
+                    existingVirvar.sxDeviceId = point.deviceId;
+                }
+            } else if (isGoodPointKey(pointKey) && rcVar && existingVirvar.points[0] !== pointKey) {
+                // [修复] 已存在的 virvar 的 points 与当前设备 rcVariableList 的 dwkey 不一致
+                // 说明 virvarJson 中保存了旧设备的 SN 前缀，用当前设备的正确 key 覆盖
+                console.warn('[正则绑定-修正] 已存在虚拟变量的 points 与当前设备不一致:', existingVirvar.id, '旧:', existingVirvar.points[0], '→ 新:', pointKey);
+                existingVirvar.points = [pointKey];
+                existingVirvar.dwkey = pointKey;
+            } else {
+                console.log('[正则绑定-普通绑定] 找到已存在的系统虚拟变量, virvar.id:', existingVirvar.id, 'points:', existingVirvar.points);
+            }
+            return existingVirvar;
         }
 
         // ── 第五步：创建新虚拟变量（与 genDefaultVirvarList 格式一致）──
@@ -975,6 +1294,10 @@ return params[0];`
                     });
                     if (staticMatch && staticMatch.matched && staticMatch.rawPoint) {
                         matchedPoint = staticMatch.rawPoint;
+                        // 将编辑态预计算的 pointKey 附加到 rawPoint，确保 getOrCreateVirvarFromPoint 优先使用
+                        if (staticMatch.pointKey && !matchedPoint.dwkey) {
+                            matchedPoint._precomputedPointKey = staticMatch.pointKey;
+                        }
                         console.log('[正则绑定-静态命中] 找到预存的精准点位映射:', matchedPoint);
                     }
                 } else {
@@ -1029,6 +1352,10 @@ return params[0];`
                                 });
                                 if (fvStaticMatch && fvStaticMatch.matched && fvStaticMatch.rawPoint) {
                                     fvMatchedPoint = fvStaticMatch.rawPoint;
+                                    // 将编辑态预计算的 pointKey 附加到 rawPoint
+                                    if (fvStaticMatch.pointKey && !fvMatchedPoint.dwkey) {
+                                        fvMatchedPoint._precomputedPointKey = fvStaticMatch.pointKey;
+                                    }
                                 }
                             } else {
                                 fvMatchedPoint = allPoints.find(function (point) {
@@ -1234,12 +1561,70 @@ return params[0];`
         });
         matchedVirvars.forEach(item => {
             if (item && item.id != null) {
-                usedMap[String(item.id)] = item;
+                var existing = usedMap[String(item.id)];
+                // 如果 hasUsedPointJson 中已经存在该变量，且其点位是已经修复好的（非 UUID），则不要用未修复的版本覆盖它
+                var isUUID = item.points && item.points.length > 0 && /^[0-9a-f]{20,}$/i.test(item.points[0]);
+                if (existing && existing.points && existing.points.length > 0 && !/^[0-9a-f]{20,}$/i.test(existing.points[0]) && isUUID) {
+                    // 保留已修复的 existing
+                } else {
+                    usedMap[String(item.id)] = item;
+                }
             }
         });
 
         const mergedVirvars = Object.keys(virvarMap).map(key => virvarMap[key]);
         const mergedUsedVirvars = Object.keys(usedMap).map(key => usedMap[key]);
+
+        // [修复] 修正 hasUsedPointJson 中 UUID 格式的 points
+        // UUID 条目（id 为 UUID 格式）的 points 也是 UUID，后端无法解析为 MQTT 订阅主题。
+        // 正则绑定刚创建了对应的系统虚拟变量（id 为数字，points 为真实 MQTT key），
+        // 此处用系统变量的 MQTT key 覆盖同名的 UUID 条目 points，确保下次加载能正确订阅。
+        var _fixUUID = function(s) { return typeof s === 'string' && /^[0-9a-f]{20,}$/i.test(s); };
+        // 建立系统变量索引：name（去除括号后缀）→ { points, dwkey }
+        var sysEntryByName = {};
+        var sysEntryByDataType = {};
+        mergedUsedVirvars.forEach(function(entry) {
+            if (!entry || !entry.points || entry.points.length === 0) return;
+            if (_fixUUID(entry.points[0])) return; // 跳过 UUID 条目
+            var cleanName = (entry.name || '').replace(/\([^)]*\)$/, '').trim();
+            if (cleanName) sysEntryByName[cleanName] = entry;
+            if (entry.dataType) {
+                if (!sysEntryByDataType[entry.dataType]) sysEntryByDataType[entry.dataType] = [];
+                sysEntryByDataType[entry.dataType].push(entry);
+            }
+        });
+        var uuidFixed = 0;
+        mergedUsedVirvars.forEach(function(entry) {
+            if (!entry || !entry.points || entry.points.length === 0) return;
+            if (!_fixUUID(entry.points[0])) return;
+            var matched = null;
+            // 策略1：按 name 匹配（UUID 条目 name 与系统条目 name 去除括号后缀一致）
+            var entryName = (entry.name || '').replace(/\([^)]*\)$/, '').trim();
+            if (entryName) matched = sysEntryByName[entryName] || null;
+            // 策略2：按 name 前缀匹配（UUID name 是系统 name 的前缀）
+            if (!matched && entry.name) {
+                var keys = Object.keys(sysEntryByName);
+                for (var ki = 0; ki < keys.length; ki++) {
+                    if (keys[ki].indexOf(entry.name) === 0 || entry.name.indexOf(keys[ki]) === 0) {
+                        matched = sysEntryByName[keys[ki]]; break;
+                    }
+                }
+            }
+            if (matched && matched.points && matched.points.length > 0 && !_fixUUID(matched.points[0])) {
+                console.log('[正则绑定-UUID修正]', entry.name, '旧points:', entry.points[0], '→ 新key:', matched.points[0]);
+                entry.points = [matched.points[0]];
+                entry.dwkey = matched.points[0];
+                // [修复] UUID 格式的 pointId/sxDeviceId 后端无法识别，清空避免干扰 MQTT 订阅
+                if (_fixUUID(entry.pointId)) entry.pointId = null;
+                if (_fixUUID(entry.sxDeviceId)) entry.sxDeviceId = null;
+                if (_fixUUID(entry.deviceId)) entry.deviceId = null;
+                uuidFixed++;
+            }
+        });
+        if (uuidFixed > 0) {
+            console.log('[正则绑定-UUID修正] 共修正', uuidFixed, '个 UUID 条目的 points');
+        }
+
         this.app.GLOBAL_CONFIG.device.virvarJson = JSON.stringify(mergedVirvars);
         if (this.app.GLOBAL_CONFIG.device) {
             this.app.GLOBAL_CONFIG.device.hasUsedPointJson = JSON.stringify(mergedUsedVirvars);
@@ -1292,22 +1677,23 @@ return params[0];`
                             matchedPointValueMap[item.pointKey] = runtimeValue;
                             console.log('[正则绑定-API拉取] 成功获取值, pointKey:', item.pointKey, 'value:', runtimeValue);
                         } else {
-                            // [关键修复] 即使 API 返回的值为 undefined，也为该 pointKey 设置一个占位值
-                            // 确保 lastPointData 中存在该 key，后续 MQTT/WebSocket 推送数据时能正确触发虚拟变量重算
-                            matchedPointValueMap[item.pointKey] = '';
-                            console.log('[正则绑定-API拉取] API 返回空值, 设置占位空字符串, pointKey:', item.pointKey);
+                            // 仅当 lastPointData 中没有该数据时，才设置占位符，避免覆盖真实的 MQTT 数据
+                            if (!self.app.lastPointData || self.app.lastPointData[item.pointKey] === undefined) {
+                                matchedPointValueMap[item.pointKey] = '';
+                                console.log('[正则绑定-API拉取] API 返回空值, 设置占位空字符串, pointKey:', item.pointKey);
+                            }
                         }
                     } else {
-                        // [关键修复] API 请求失败时也要设置占位值，否则该 pointKey 永远不会出现在 lastPointData 中
-                        matchedPointValueMap[item.pointKey] = '';
-                        console.warn('[正则绑定-API拉取] 请求失败, 设置占位空字符串, pointKey:', item.pointKey, 'err:', item.err);
+                        if (!self.app.lastPointData || self.app.lastPointData[item.pointKey] === undefined) {
+                            matchedPointValueMap[item.pointKey] = '';
+                            console.warn('[正则绑定-API拉取] 请求失败, 设置占位空字符串, pointKey:', item.pointKey, 'err:', item.err);
+                        }
                     }
                 });
             } catch (e) {
                 console.error('[正则控制面板] 拉取点位当前值失败:', e);
-                // [关键修复] 批量请求异常时，为所有待拉取的 pointKey 设置占位值
                 uniquePointKeys.forEach(pk => {
-                    if (matchedPointValueMap[pk] === undefined) {
+                    if (matchedPointValueMap[pk] === undefined && (!self.app.lastPointData || self.app.lastPointData[pk] === undefined)) {
                         matchedPointValueMap[pk] = '';
                     }
                 });
@@ -1336,8 +1722,9 @@ return params[0];`
         }
 
         // 用合并后的 lastPointData 做单次全量重算虚拟变量值
+        // [修复] 使用标志位代替引用相等判断，确保强制全量重算
         if (typeof this.app.changeVirvarValueMap === 'function') {
-            // 传入 lastPointData 本身，在 changeVirvarValueMap 内部 next === this.lastPointData 时会强制全量重算
+            this.app._forceVirvarFullRecompute = true;
             this.app.changeVirvarValueMap(this.app.lastPointData || {});
             console.log('[正则绑定-重算] changeVirvarValueMap 全量重算完成, virvarValueMap keys:', Object.keys(this.app.virvarValueMap || {}));
         }
@@ -1345,45 +1732,38 @@ return params[0];`
         const mergedPointKeyMap = collectPointKeys(mergedUsedVirvars);
         const addedPointKeys = Object.keys(mergedPointKeyMap).filter(key => !existingPointKeyMap[key]);
 
-        if (addedPointKeys.length > 0) {
-            console.log('[正则控制面板] 检测到新增订阅点位，先持久化到后端再重连数据源:', addedPointKeys);
+        // 持久化 hasUsedPointJson 和 virvarJson 到后端
+        // 【优化】仅当确实存在新增的（未曾注册过订阅的）点位时，才发起持久化保存。
+        // 这极大地减少了首屏静默加载对后端数据库和带宽的高频无谓写请求。
+        if (matchedVirvars.length > 0 && addedPointKeys.length > 0) {
+            console.log('[正则控制面板] 检测到新匹配点位，持久化 hasUsedPointJson + virvarJson 到后端, 新增点位数:', addedPointKeys.length);
 
-            // 1. 将更新后的 hasUsedPointJson 持久化到后端数据库
-            //    后端根据该列表决定注册和推送哪些点位的真实数据
-            //    [关键修复] 必须携带 content 字段（保留原值），否则后端可能拒绝保存
-            //    或将 content 字段清空，导致组态内容丢失。与 save2Server 保持一致的字段格式。
             try {
                 var savePayload = {
                     id: this.app.GLOBAL_CONFIG.deviceId,
                     hasUsedPointJson: this.app.GLOBAL_CONFIG.device.hasUsedPointJson,
+                    virvarJson: this.app.GLOBAL_CONFIG.device.virvarJson,
                 };
-                // 保留原始 content 路径，防止后端将该字段置空
                 if (this.app.GLOBAL_CONFIG.device && this.app.GLOBAL_CONFIG.device.content) {
                     savePayload.content = this.app.GLOBAL_CONFIG.device.content;
                 }
-                console.log('[正则控制面板] 准备持久化 savePayload:', JSON.stringify({
-                    id: savePayload.id,
-                    hasContent: !!savePayload.content,
-                    hasUsedPointJsonLength: (savePayload.hasUsedPointJson || '').length,
-                }));
                 await api.saveConfigurationInfo(savePayload);
-                console.log('[正则控制面板] hasUsedPointJson 持久化成功，新增点位数:', addedPointKeys.length);
+                console.log('[正则控制面板] hasUsedPointJson + virvarJson 持久化成功');
             } catch (e) {
                 console.error('[正则控制面板] 持久化失败:', e);
             }
 
-            // 2. 先尝试在现有连接上立即通知后端更新订阅列表（无需断开重连）
-            if (typeof this.app.notifySubscriptionUpdate === 'function') {
-                this.app.notifySubscriptionUpdate();
-            }
-            // 3. 再执行完整的数据源重连，确保连接状态干净且后端完成订阅刷新
-            //    checkStartMqtt / checkStartWebsocket 已增强：连接消息中附带 hasUsedPointJson，
-            //    即使后端没有从数据库重新加载，也能从连接消息中获取最新订阅列表。
-            var dialogSelf = this;
-            if (typeof this.app.checkDataCenter === 'function') {
-                setTimeout(function () {
-                    dialogSelf.app.checkDataCenter();
-                }, 500);
+            // 有新增点位时才需要通知后端更新订阅并重连数据源
+            if (addedPointKeys.length > 0) {
+                if (typeof this.app.notifySubscriptionUpdate === 'function') {
+                    this.app.notifySubscriptionUpdate();
+                }
+                var dialogSelf = this;
+                if (typeof this.app.checkDataCenter === 'function') {
+                    setTimeout(function () {
+                        dialogSelf.app.checkDataCenter();
+                    }, 500);
+                }
             }
         }
 
@@ -1391,6 +1771,37 @@ return params[0];`
         console.log('[正则控制面板-调试] 合并后 virvarJson 条目数:', mergedVirvars.length);
         console.log('[正则控制面板-调试] 合并后 hasUsedPointJson 条目数:', mergedUsedVirvars.length);
         console.log('[正则控制面板-调试] virvarValueMap keys:', Object.keys(this.app.virvarValueMap || {}));
+
+        // ============================================================
+        // [诊断] 详细输出每个匹配虚拟变量的状态，方便排查回显问题
+        // ============================================================
+        matchedVirvars.forEach(function (vv) {
+            var vvId = vv ? vv.id : '(null)';
+            var vvPoints = vv && vv.points ? JSON.stringify(vv.points) : '[]';
+            var vvName = vv ? vv.name : '';
+            var inVirvarValueMap = vv && self.app.virvarValueMap ? (vv.id in self.app.virvarValueMap) : false;
+            var virvarValue = inVirvarValueMap ? self.app.virvarValueMap[vv.id] : '(未计算)';
+            var pointKeyInLastData = (vv && vv.points && vv.points.length > 0 && self.app.lastPointData) 
+                ? self.app.lastPointData[vv.points[0]] : '(无)';
+            console.log('[正则控制面板-诊断] virvar:', vvName, 
+                'id:', vvId, 
+                'points:', vvPoints,
+                '在virvarValueMap中:', inVirvarValueMap, 
+                '当前值:', virvarValue,
+                'lastPointData[points[0]]:', pointKeyInLastData);
+        });
+
+        // [诊断] 检查 hasUsedPointJson 中的实际内容
+        try {
+            var diagUsedArr = JSON.parse(self.app.GLOBAL_CONFIG.device.hasUsedPointJson || '[]');
+            console.log('[正则控制面板-诊断] hasUsedPointJson 实际条目数:', diagUsedArr.length);
+            diagUsedArr.forEach(function (item, idx) {
+                if (idx < 15) {
+                    console.log('[正则控制面板-诊断] hasUsedPointJson[' + idx + ']:', 
+                        'id:', item.id, 'name:', item.name, 'points:', JSON.stringify(item.points));
+                }
+            });
+        } catch(e) {}
     }
 };
 
@@ -1592,7 +2003,11 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
         container.style.background = '#0a1a3c';
     }
 
-    await this.applyRegexBindings(graph);
+    if (this.isBound) {
+        console.log('[控制面板] 面板数据在预加载时已完成绑定，跳过 applyRegexBindings 执行以加速秒开');
+    } else {
+        await this.applyRegexBindings(graph);
+    }
 
     // 5. 添加点击交互
     // 5. 添加点击交互
@@ -1951,6 +2366,18 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
         }
     });
     self.app.addListener('deviceDataUpdated', updateListener);
+
+    // 立即用当前 virvarValueMap 中的值渲染面板组件，无需等待下一条 MQTT 消息
+    // 解决关闭面板后再次打开时数据丢失的问题
+    var panelCells = graph.model.cells;
+    for (var pid in panelCells) {
+        var pCell = panelCells[pid];
+        if (!graph.getModel().isRoot(pCell)) {
+            try {
+                self.app.mappingCellDprop(graph, pCell);
+            } catch (e) { /* ignore */ }
+        }
+    }
 
     graph.view.revalidate();
 
