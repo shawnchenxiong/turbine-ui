@@ -352,16 +352,46 @@ const thresholdColor2 = ref('#00d4ff')
 const thresholdColor3 = ref('#fadb14')
 const thresholdColor4 = ref('#ff4d4f')
 
-const isSinglePointAnomalyMode = computed(() => {
-  return chartViewMode.value === 'heatmap' && selectedPoints.value.length === 1
-})
+/**
+ * 自动计算热力图阈值：遍历 multiDataMap 中所有变量的全部数据点，
+ * 取全局最小值和最大值，将值域均分为 4 段，得到 3 个阈值断点。
+ * 保留两位小数，方便用户微调。
+ */
+const autoCalcThresholds = () => {
+  // 收集所有数据点的数值
+  const allValues: number[] = []
+  for (const points of multiDataMap.value.values()) {
+    for (const p of points) {
+      if (typeof p.value === 'number' && !Number.isNaN(p.value)) {
+        allValues.push(p.value)
+      }
+    }
+  }
+
+  // 数据不足时不更新阈值，保留用户当前设置
+  if (allValues.length < 2) return
+
+  const minVal = Math.min(...allValues)
+  const maxVal = Math.max(...allValues)
+
+  // 最大最小值相同时（数据完全一致），做保护性处理
+  if (maxVal - minVal < 1e-6) {
+    thresholdBreak1.value = Number((minVal - 1).toFixed(2))
+    thresholdBreak2.value = Number(minVal.toFixed(2))
+    thresholdBreak3.value = Number((minVal + 1).toFixed(2))
+    return
+  }
+
+  // 将 [min, max] 均分为 4 段，产生 3 个分界点
+  const step = (maxVal - minVal) / 4
+  thresholdBreak1.value = Number((minVal + step).toFixed(2))
+  thresholdBreak2.value = Number((minVal + step * 2).toFixed(2))
+  thresholdBreak3.value = Number((minVal + step * 3).toFixed(2))
+}
 
 const chartModeTip = computed(() => {
   if (chartViewMode.value === 'line') {
     return '趋势曲线适合看连续变化、峰谷与交叉关系'
-  }
-  if (isSinglePointAnomalyMode.value) {
-    return '单点位自动切换为异常带状图，结合阈值区间查看异常越界与回落趋势'
   }
   return '时间热力图适合看秒级波动、异常跳变、周期条纹和多点位分布差异'
 })
@@ -585,12 +615,69 @@ const getAnomalyAxisBounds = (points: MonitorDataPoint[]) => {
   }
 }
 
+/**
+ * 将 HEX 颜色解析为 [r, g, b] 数组，用于插值计算
+ */
+const hexToRgb = (hex: string): [number, number, number] => {
+  const normalized = hex.replace('#', '')
+  const fullHex = normalized.length === 3
+    ? normalized.split('').map(c => `${c}${c}`).join('')
+    : normalized
+  return [
+    parseInt(fullHex.slice(0, 2), 16),
+    parseInt(fullHex.slice(2, 4), 16),
+    parseInt(fullHex.slice(4, 6), 16),
+  ]
+}
+
+/**
+ * 在两个 RGB 颜色之间做线性插值，t 取 [0, 1]
+ */
+const lerpColorRgb = (
+  c1: [number, number, number],
+  c2: [number, number, number],
+  t: number
+): string => {
+  const clamp = (v: number) => Math.round(Math.max(0, Math.min(255, v)))
+  const r = clamp(c1[0] + (c2[0] - c1[0]) * t)
+  const g = clamp(c1[1] + (c2[1] - c1[1]) * t)
+  const b = clamp(c1[2] + (c2[2] - c1[2]) * t)
+  return `rgb(${r},${g},${b})`
+}
+
+/**
+ * 根据数值在阈值区间中的位置返回渐变颜色。
+ * 以 4 个阈值颜色作为控制点（对应 ≤level1 / level1~level2 / level2~level3 / >level3），
+ * 在相邻控制点之间做线性 RGB 插值，实现平滑渐变效果。
+ * 超出范围则取边界颜色。
+ */
 const getThresholdColor = (value: number) => {
   const { level1, level2, level3, colors } = getThresholdConfig()
+
+  // 解析 4 个控制点颜色
+  const rgbs = colors.map(hexToRgb)
+
+  // 低于最低阈值 → 返回最低色
   if (value <= level1) return colors[0]
-  if (value <= level2) return colors[1]
-  if (value <= level3) return colors[2]
-  return colors[3]
+  // 高于最高阈值 → 返回最高色
+  if (value >= level3) return colors[3]
+
+  // 在相邻阈值之间线性插值
+  if (value <= level2) {
+    // level1 ~ level2 之间：颜色从 colors[0] 渐变到 colors[1]
+    const t = (value - level1) / (level2 - level1)
+    return lerpColorRgb(rgbs[0], rgbs[1], t)
+  }
+  // level2 ~ level3 之间：颜色从 colors[1] 渐变到 colors[2]
+  // 注意：colors[2] → colors[3] 的过渡在 level3 阈值处跳跃（>level3 → colors[3]）
+  // 为了更平滑，这里改为 level2→level3 使用 colors[1]→colors[3] 中间经过 colors[2]
+  const halfPoint = (level2 + level3) / 2
+  if (value <= halfPoint) {
+    const t = (value - level2) / (halfPoint - level2)
+    return lerpColorRgb(rgbs[1], rgbs[2], t)
+  }
+  const t = (value - halfPoint) / (level3 - halfPoint)
+  return lerpColorRgb(rgbs[2], rgbs[3], t)
 }
 
 const getTimeCellDuration = (points: MonitorDataPoint[], index: number) => {
@@ -648,6 +735,8 @@ const connectPointWebSocket = (pointValue: string, customTenantId?: string) => {
     (points, _monitorId) => {
       const existing = multiDataMap.value.get(pointValue) || []
       multiDataMap.value.set(pointValue, mergePointSeries(existing, points))
+      // 实时模式下也根据累积数据自动更新热力图阈值
+      autoCalcThresholds()
       scheduleChartUpdate()
     },
     // 状态回调
@@ -936,6 +1025,8 @@ const queryHistoryForPoints = async (pointIds: string[]) => {
     })
 
     await Promise.allSettled(promises)
+    // 根据所有变量的实际数据范围自动计算热力图阈值
+    autoCalcThresholds()
     scheduleChartUpdate(true)
 
     // 检查是否所有查询都无数据
@@ -1175,9 +1266,8 @@ const getAnomalyBandBaseOption = (minValue: number, maxValue: number) => ({
 
 const applyChartBaseOption = () => {
   if (!chartInstance) return
-  const activeOption = isSinglePointAnomalyMode.value
-    ? getAnomalyBandBaseOption(0, 100)
-    : (chartViewMode.value === 'line' ? getLineChartBaseOption() : getHeatmapBaseOption())
+  // 根据用户选择的视图模式决定基础配置（趋势曲线 / 时间热力图）
+  const activeOption = chartViewMode.value === 'line' ? getLineChartBaseOption() : getHeatmapBaseOption()
   chartInstance.setOption(
     activeOption,
     { notMerge: true, lazyUpdate: true, silent: true }
@@ -1376,11 +1466,7 @@ const flushAnomalyBandChartUpdate = () => {
 const flushChartUpdate = () => {
   if (!chartInstance) return
 
-  if (isSinglePointAnomalyMode.value) {
-    flushAnomalyBandChartUpdate()
-    return
-  }
-
+  // 根据用户选择的视图模式渲染图表（不再自动切换为异常带状图）
   if (chartViewMode.value === 'heatmap') {
     flushHeatmapChartUpdate()
     return

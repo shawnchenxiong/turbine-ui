@@ -23,6 +23,17 @@ function ChooseVirvarDialog(editorUi, config = {}) {
     BaseDialog.call(this, editorUi);
     this.config = config;
 
+    // ============ 多选模式配置 ============
+    this.multiSelect = !!config.multiSelect;
+    this.selectedIds = [];
+    this.selectedVirvars = [];
+    if (this.multiSelect && Array.isArray(config.currentValues)) {
+        // 复制一份当前已选择的ID列表
+        this.selectedIds = [...config.currentValues];
+        // 依据已选的变量ID解析出带有基本信息的虚拟变量对象，以保持列表在重新打开时具有一致性
+        this.selectedVirvars = this.selectedIds.map(id => this._resolveVirvarById(id));
+    }
+
     // ============ 分页与查询状态 ============
     this.queryParams = {
         deviceId: '',       // 设备ID筛选
@@ -39,6 +50,7 @@ function ChooseVirvarDialog(editorUi, config = {}) {
     this.selectedDeviceId = '';  // 选中的设备ID（用于自定义搜索下拉框）
     this._hasAutoNavigated = false; // 标记"选择虚拟变量"页是否已自动定位
     this._hasSelectedTabNavigated = false; // 标记"已绑定变量"页是否已自动定位
+    this._tabPageMemory = { all: 1, selected: 1 }; // 记忆每个标签页的页码
 
     // 本地缓存，用于解决后端 API 缺失检索/过滤功能的问题。
     // 在相同设备下，获取一次全量点位后在前端进行极速检索过滤与分页，保证过滤检索功能 100% 正常工作。
@@ -193,6 +205,43 @@ ChooseVirvarDialog.prototype.init = function () {
     this._loadDeviceList();
     // 取消这行：让设备列表加载完再自动调 _loadMonitorList，避免在无设备ID时请求两次
     // this._loadMonitorList();
+    
+    // ====== 多选模式底部确定取消区 ======
+    if (this.multiSelect) {
+        const dialogEl = div.querySelector('.rcui-layer-dialog');
+        const footer = document.createElement('div');
+        footer.className = 'cv-footer';
+        footer.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:12px 20px;border-top:1px solid #ebeef5;background:#fafafa;flex-shrink:0;';
+        footer.innerHTML = `
+            <span class="cv-selected-count" style="font-size:13px;color:#606266;font-weight:500;">已选择 ${this.selectedIds.length} 个变量</span>
+            <div style="display:flex;gap:10px;">
+                <button class="cv-cancel-btn rcui-btn" style="background:#fff;color:#606266;border:1px solid #dcdfe6;padding:0 16px;height:32px;line-height:30px;border-radius:4px;cursor:pointer;font-size:13px;">取消</button>
+                <button class="cv-ok-btn rcui-btn" style="background:#1890ff;color:#fff;border:none;padding:0 16px;height:32px;line-height:32px;border-radius:4px;cursor:pointer;font-size:13px;font-weight:500;">确定</button>
+            </div>
+        `;
+        dialogEl.appendChild(footer);
+
+        // 绑定底部取消按钮事件
+        mxEvent.addListener(footer.querySelector('.cv-cancel-btn'), 'click', mxUtils.bind(this, function () {
+            this.editorUi.hideDialog(true, false);
+            if (this.config.cancelFn) this.config.cancelFn();
+        }));
+
+        // 绑定底部确定按钮事件
+        mxEvent.addListener(footer.querySelector('.cv-ok-btn'), 'click', mxUtils.bind(this, function () {
+            // 自动保存所有选中的虚拟变量至全局的 virvarJson 缓存中，以便在其他位置能直接检索映射
+            if (this.editorUi.autoSaveVirvarIfNeeded) {
+                this.selectedVirvars.forEach(v => {
+                    this.editorUi.autoSaveVirvarIfNeeded(v);
+                });
+            }
+            if (this._escHandler) document.removeEventListener('keydown', this._escHandler);
+            this.editorUi.hideDialog(true, false);
+            if (this.config.sureFn) {
+                this.config.sureFn(null, this, this.selectedVirvars);
+            }
+        }));
+    }
 };
 
 // =============================================
@@ -210,7 +259,10 @@ ChooseVirvarDialog.prototype._bindEvents = function (div) {
         mxEvent.addListener(tab, 'click', function () {
             const activeTab = tab.getAttribute('data-tab');
             if (self.currentTab === activeTab) return;
-            
+
+            // 保存离开标签的页码
+            self._tabPageMemory[self.currentTab] = self.queryParams.page;
+
             self.currentTab = activeTab;
             
             // 更新 tab 样式
@@ -228,9 +280,9 @@ ChooseVirvarDialog.prototype._bindEvents = function (div) {
             } else {
                 if (self.deviceWrapper) self.deviceWrapper.style.display = 'flex';
             }
-            
-            // 重置页码和清空输入，方便重新检索
-            self.queryParams.page = 1;
+
+            // 恢复进入标签的页码
+            self.queryParams.page = self._tabPageMemory[activeTab] || 1;
             self.searchValueInput.value = '';
             self.queryParams.searchValue = '';
             
@@ -407,7 +459,11 @@ ChooseVirvarDialog.prototype._bindEvents = function (div) {
             let rowIdx = parseInt(selectBtn.getAttribute('data-idx'));
             let monitor = this.monitorList[rowIdx];
             if (monitor) {
-                this._onSelectMonitor(monitor);
+                if (this.multiSelect) {
+                    this._onToggleMonitor(monitor, selectBtn);
+                } else {
+                    this._onSelectMonitor(monitor);
+                }
             }
             return;
         }
@@ -482,55 +538,100 @@ ChooseVirvarDialog.prototype._syncQueryFromInputs = function () {
 };
 
 // =============================================
-// 加载设备下拉列表
+// 加载设备下拉列表 (优先使用包含英文序列号与代码的完整设备列表)
 // =============================================
 ChooseVirvarDialog.prototype._loadDeviceList = function () {
+    // 优先调用 /device/list 以获取包含 code, snSerial, sn 等完整字段的设备字典
+    api.getDeviceList({ page: 1, pageNo: 1, pageSize: 9999 }).then(mxUtils.bind(this, function (res) {
+        console.log('[点位筛选器] getDeviceList 返回:', res);
+        var list = [];
+        if (res.code === 200) {
+            if (res.result && Array.isArray(res.result.records)) {
+                // 适配标准 Jeecg 分页返回格式
+                list = res.result.records;
+            } else if (Array.isArray(res.data)) {
+                // 适配后端自定义 MuleResult 格式。由于设备列表接口直接返回 MuleResult
+                // 其中 data 属性存放设备 Dto 数组，此处从 res.data 中提取设备列表
+                list = res.data;
+            } else if (res.result && Array.isArray(res.result)) {
+                // 适配不带 records 分页的常规列表返回格式
+                list = res.result;
+            }
+        }
+
+        // 如果未拉取到设备列表，则执行降级方案，调用 getDeviceNameList
+        if (list.length === 0) {
+            this._loadDeviceListFallback();
+            return;
+        }
+
+        this.deviceNameList = list;
+        this._populateDeviceDropdown();
+    })).catch(mxUtils.bind(this, function (e) {
+        console.error('[点位筛选器] 加载完整设备列表失败，降级使用名称列表:', e);
+        this._loadDeviceListFallback();
+    }));
+};
+
+// =============================================
+// 降级加载设备下拉列表 (使用简化的名称列表)
+// =============================================
+ChooseVirvarDialog.prototype._loadDeviceListFallback = function () {
     api.getDeviceNameList().then(mxUtils.bind(this, function (res) {
-        console.log('[点位筛选器] 设备列表返回:', res);
+        console.log('[点位筛选器] 降级设备列表返回:', res);
         if (res.code === 200 && Array.isArray(res.result)) {
             this.deviceNameList = res.result;
-            
-            // 清空下拉框，重新填充
-            this.deviceDropdown.innerHTML = '';
-            
-            const options = [{ key: '', title: '全部' }];
-            this.deviceNameList.forEach(function (item) {
-                const key = item.key != null ? item.key + '' : (item.id || '');
-                const title = item.title || item.name || '';
-                
-                // 跳过“全部”选项，后端必须传具体设备ID
-                if (key === '' || key === '-1' || title === '全部' || title === '全部设备') {
-                    return; 
-                }
-                options.push({ key: key, title: title });
-            });
-
-            // 动态生成下拉项
-            const self = this;
-            options.forEach(function (opt) {
-                const optDiv = document.createElement('div');
-                optDiv.className = 'cv-device-opt';
-                optDiv.textContent = opt.title;
-                optDiv.setAttribute('data-value', opt.key);
-                optDiv.style.cssText = 'padding:6px 12px;font-size:12px;color:#606266;cursor:pointer;transition:background .15s;user-select:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-                
-                optDiv.onmouseenter = function() { this.style.background = '#f5f7fa'; };
-                optDiv.onmouseleave = function() { this.style.background = ''; };
-                
-                optDiv.onclick = function() {
-                    self._selectDeviceOption(opt.key, opt.title);
-                };
-                self.deviceDropdown.appendChild(optDiv);
-            });
-
-            // 初始自动选中“全部”并加载数据
-            this._selectDeviceOption('', '全部');
+            this._populateDeviceDropdown();
         } else {
             this._selectDeviceOption('', '全部');
         }
-    })).catch(function (e) {
-        console.error('[点位筛选器] 加载设备列表失败:', e);
+    })).catch(mxUtils.bind(this, function (e) {
+        console.error('[点位筛选器] 降级设备列表加载失败:', e);
+        this._selectDeviceOption('', '全部');
+    }));
+};
+
+// =============================================
+// 渲染并填充设备下拉菜单的选择项
+// =============================================
+ChooseVirvarDialog.prototype._populateDeviceDropdown = function () {
+    if (!this.deviceNameList) return;
+
+    // 清空下拉框，重新填充
+    this.deviceDropdown.innerHTML = '';
+    
+    const options = [{ key: '', title: '全部' }];
+    this.deviceNameList.forEach(function (item) {
+        const key = item.key != null ? item.key + '' : (item.id || '');
+        const title = item.title || item.name || '';
+        
+        // 跳过“全部”选项，后端必须传具体设备ID
+        if (key === '' || key === '-1' || title === '全部' || title === '全部设备') {
+            return; 
+        }
+        options.push({ key: key, title: title });
     });
+
+    // 动态生成下拉项 DOM 结构
+    const self = this;
+    options.forEach(function (opt) {
+        const optDiv = document.createElement('div');
+        optDiv.className = 'cv-device-opt';
+        optDiv.textContent = opt.title;
+        optDiv.setAttribute('data-value', opt.key);
+        optDiv.style.cssText = 'padding:6px 12px;font-size:12px;color:#606266;cursor:pointer;transition:background .15s;user-select:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+        
+        optDiv.onmouseenter = function() { this.style.background = '#f5f7fa'; };
+        optDiv.onmouseleave = function() { this.style.background = ''; };
+        
+        optDiv.onclick = function() {
+            self._selectDeviceOption(opt.key, opt.title);
+        };
+        self.deviceDropdown.appendChild(optDiv);
+    });
+
+    // 初始自动选中“全部”并加载点位数据
+    this._selectDeviceOption('', '全部');
 };
 
 // =============================================
@@ -765,31 +866,18 @@ ChooseVirvarDialog.prototype._renderTable = function () {
     }
     this.emptyEl.style.display = 'none';
 
-    // 当前已绑定的变量ID（用于高亮）
-    const currentValue = this.config.currentValue || '';
-    const tempRcVarList = (this.editorUi.GLOBAL_CONFIG && this.editorUi.GLOBAL_CONFIG.templete && this.editorUi.GLOBAL_CONFIG.templete.rcVariableList) || [];
-
     const fragment = document.createDocumentFragment();
     for (let i = 0; i < this.monitorList.length; i++) {
         const m = this.monitorList[i];
         
-        let isSelected = false;
-        if (currentValue) {
-            if (currentValue === m.id + '' || currentValue === m.dwkey || (m._varId && currentValue === m._varId + '')) {
-                isSelected = true;
-            } else {
-                // currentValue 可能是模板变量索引（如 "2"），查找该模板变量映射的监控点位
-                var sysVar = tempRcVarList[parseInt(currentValue)];
-                if (sysVar && ((sysVar.pointId && String(sysVar.pointId) === String(m.id)) || (sysVar.id && String(sysVar.id) === String(m.id)) || (sysVar.dwkey && m.dwkey && sysVar.dwkey === m.dwkey))) {
-                    isSelected = true;
-                }
-            }
-        }
+        // 调用统一的选择状态判断逻辑，支持单选与多选的高亮识别
+        let isSelected = this._isMonitorSelected(m);
 
         const rwText = m.readAndWrite === 0 || m.readAndWrite === '0' ? '读&写' : '只读';
         const rwColor = m.readAndWrite === 0 || m.readAndWrite === '0' ? '#e6a23c' : '#909399';
 
         const row = document.createElement('div');
+        row.className = 'cv-table-row';
         row.style.cssText = `display:flex;align-items:center;min-width:100%;box-sizing:border-box;border-bottom:1px solid #ebeef5;font-size:12px;color:#606266;transition:background .15s;cursor:default;${isSelected ? 'background:#e6f7ff;' : ''}`;
 
         // 悬停效果
@@ -820,6 +908,8 @@ ChooseVirvarDialog.prototype._renderTable = function () {
             return `${flexStyle} text-align:center; padding:10px 4px; box-sizing:border-box; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:inline-block; vertical-align:middle; ${borderStyle}`;
         };
 
+        const btnText = isSelected ? (this.multiSelect ? '✓ 已选' : '✓ 已绑') : '选择';
+
         row.innerHTML = `
             <span class="cv-col-0" style="${colStyle(0)} color:#909399;">${m.id || '-'}</span>
             <span class="cv-col-1" style="${colStyle(1)}" title="点击跳转至该设备节点信息页: ${displayDeviceName}">
@@ -835,8 +925,8 @@ ChooseVirvarDialog.prototype._renderTable = function () {
             <span class="cv-col-9" style="${colStyle(9)}" title="${m.regexSn || ''}">${m.regexSn || '-'}</span>
             <span class="cv-col-10" style="${colStyle(10)}" title="${m.regexFunction || ''}">${m.regexFunction || '-'}</span>
             <span class="cv-col-11" style="${colStyle(11)} display:inline-flex;justify-content:center;gap:6px;vertical-align:middle;">
-                <div class="cv-select-btn" data-idx="${i}" style="padding:4px 10px;border-radius:4px;cursor:pointer;font-size:12px;font-weight:500;${isSelected ? 'background:#52c41a;color:#fff;' : 'background:#1890ff;color:#fff;'}">${isSelected ? '✓ 已绑' : '选择'}</div>
-                <div class="cv-edit-node-btn" data-idx="${i}" data-device-id="${m.deviceId || ''}" data-point-id="${m.id || ''}" style="padding:4px 10px;border-radius:4px;cursor:pointer;font-size:12px;font-weight:500;background:#faad14;color:#fff;">修改</div>
+                <div class="cv-select-btn" data-idx="${i}" style="padding:4px 10px;border-radius:4px;cursor:pointer;font-size:12px;${isSelected ? 'background:#52c41a;color:#fff;border:2px solid #237804;font-weight:bold;box-sizing:border-box;' : 'background:#1890ff;color:#fff;border:1px solid #1890ff;font-weight:500;box-sizing:border-box;'}">${btnText}</div>
+                <div class="cv-edit-node-btn" data-idx="${i}" data-device-id="${m.deviceId || ''}" data-point-id="${m.id || ''}" style="padding:4px 10px;border-radius:4px;cursor:pointer;font-size:12px;font-weight:500;background:#faad14;color:#fff;border:1px solid #faad14;box-sizing:border-box;">修改</div>
             </span>`;
         fragment.appendChild(row);
 
@@ -856,9 +946,6 @@ ChooseVirvarDialog.prototype._renderTable = function () {
     }
 };
 
-// =============================================
-// 渲染分页
-// =============================================
 ChooseVirvarDialog.prototype._renderPagination = function () {
     const total = this.total;
     const pageSize = this.queryParams.pageSize;
@@ -906,7 +993,12 @@ ChooseVirvarDialog.prototype._renderPagination = function () {
 // =============================================
 // 选择监控点位 → 生成虚拟变量 → 回调
 // =============================================
-ChooseVirvarDialog.prototype._onSelectMonitor = function (monitor) {
+// =============================================
+// 将后端监控点位解析并转换为系统级虚拟变量格式
+// =============================================
+ChooseVirvarDialog.prototype._createVirvarFromMonitor = function (monitor) {
+    if (!monitor) return null;
+    console.log('[ChooseVirvarDialog DEBUG] User selected monitor object:', JSON.stringify(monitor));
     // 1. 优先尝试从全局模板配置中的变量列表 (rcVariableList) 匹配该点位，获取正确的 dwkey 和模板索引 ID
     var tempRcVarList = (this.editorUi.GLOBAL_CONFIG && this.editorUi.GLOBAL_CONFIG.templete && this.editorUi.GLOBAL_CONFIG.templete.rcVariableList) || [];
     var pointKey = '';
@@ -919,6 +1011,7 @@ ChooseVirvarDialog.prototype._onSelectMonitor = function (monitor) {
         // - v.pointId: 来自 virvarJson 中已保存变量的 pointId 字段（指向监控点位 DB ID）
         // - v.id: 来自原始模板 rcVariableList，就是监控点位 DB ID（不是数组索引）
         // - v.dwkey: 点位 key，用于 MQTT 数据匹配
+        // - 增强级匹配（解决物理 UUID 在模板列表中不存在的根本原因）：使用稳定的“设备ID + 寄存器地址”或“设备ID + 节点名称”匹配
         var matched = false;
         if (v.pointId && String(v.pointId) === String(monitor.id)) {
             matched = true;
@@ -926,6 +1019,15 @@ ChooseVirvarDialog.prototype._onSelectMonitor = function (monitor) {
             matched = true;
         } else if (v.dwkey && monitor.dwkey && v.dwkey === monitor.dwkey) {
             matched = true;
+        } else if (v.deviceId && monitor.deviceId && String(v.deviceId) === String(monitor.deviceId)) {
+            // 通过 设备ID + 寄存器地址 匹配（在同一设备内寄存器地址具有绝对物理唯一性）
+            if (v.address && monitor.address && String(v.address) === String(monitor.address)) {
+                matched = true;
+            }
+            // 通过 设备ID + 节点名称 匹配（兜底策略）
+            else if (v.name && monitor.name && String(v.name) === String(monitor.name)) {
+                matched = true;
+            }
         }
         
         if (matched) {
@@ -945,15 +1047,55 @@ ChooseVirvarDialog.prototype._onSelectMonitor = function (monitor) {
             pointKey = '';
         }
     }
-    // 3. 终极兜底：使用点位自增 ID 作为 key (不再基于 dataType 和 address 合成，因为这与 MQTT 报文通常使用的点位 ID Key 不符)
+
+    // 3. 兜底合成：基于 deviceSn/deviceName、dataType 和 address 进行合成，以便匹配 MQTT 实时的推送键格式
+    if (!pointKey) {
+        var deviceSn = '';
+        
+        // 优先在本地缓存的设备列表中寻找当前点位的设备，尝试获取更准确的英文标识（code/snSerial/sn）
+        if (this.deviceNameList && monitor.deviceId) {
+            var dev = this.deviceNameList.find(function (d) {
+                return (d.key != null ? String(d.key) : String(d.id)) === String(monitor.deviceId);
+            });
+            if (dev) {
+                deviceSn = dev.code || dev.snSerial || dev.sn || '';
+            }
+        }
+        
+        // 降级方案：若设备列表匹配未获取到英文序列号/代码，则使用 monitor 自身的属性
+        if (!deviceSn) {
+            deviceSn = monitor.deviceSn || monitor.deviceName || '';
+        }
+        
+        // 安全防范：过滤掉非法的中文字符。若得到的设备前缀中包含中文，说明并非合规的 MQTT Key 英文前缀，清除掉以触发后续 ID 兜底
+        if (deviceSn && /[\u4e00-\u9fa5]/.test(deviceSn)) {
+            console.warn('[点位筛选器] 检测到设备 SN/Name 包含中文字符，已忽略该前缀以免生成非 ASCII MQTT Key:', deviceSn);
+            deviceSn = '';
+        }
+
+        var hasDataType = monitor.dataType !== undefined && monitor.dataType !== null && monitor.dataType !== '';
+        var hasAddress = monitor.address !== undefined && monitor.address !== null && monitor.address !== '';
+        if (deviceSn && hasDataType && hasAddress) {
+            pointKey = 't_' + deviceSn + '_' + monitor.dataType + monitor.address;
+        } else if (deviceSn && hasAddress) {
+            pointKey = 't_' + deviceSn + '_' + monitor.address;
+        }
+    }
+
+    // 4. 终极兜底：使用点位自增 ID 作为 key
     if (!pointKey) {
         pointKey = String(monitor.id);
     }
 
-    // 确定虚拟变量 ID：若是模板内的系统变量，必须使用其模板索引字符串作为变量 ID（如 "2"），以契合 legacy mapping 逻辑；否则使用 monitor.id 作为 ID
+    // Google 编程规范：增加对 dwkey/pointKey 的有效校验
+    if (!pointKey) {
+        return null;
+    }
+
+    // 确定虚拟变量 ID：优先采用 stable 且唯一的 dwkey 作为系统虚拟变量唯一标识符 id；若 dwkey 不存在则降级为模板索引
     var virvarId = monitor.id + '';
     if (matchedIndex !== -1) {
-        virvarId = String(matchedIndex);
+        virvarId = pointKey || String(matchedIndex);
     }
 
     // 将后端监控点位转为虚拟变量格式，保留 dwkey 和 points 以便运行时数据接收匹配
@@ -968,7 +1110,7 @@ ChooseVirvarDialog.prototype._onSelectMonitor = function (monitor) {
         defaultValue: '',
         points: [pointKey],
         sys: true,
-        customFunc: `const params = arguments[0];\nconst defaultValue = arguments[1];\nif(!params || params.length <= 0) return defaultValue;\nreturn params[0];`,
+        customFunc: 'const params = arguments[0];\nconst defaultValue = arguments[1];\nif(!params || params.length <= 0) return defaultValue;\nreturn params[0];',
         // 保存完整元数据字段以供“已选择”分页展示
         dataType: monitor.dataType || monitor.identifier || monitor.logicName || '-',
         identifier: monitor.dataType || monitor.identifier || monitor.logicName || '-',
@@ -980,6 +1122,20 @@ ChooseVirvarDialog.prototype._onSelectMonitor = function (monitor) {
         regexSn: monitor.regexSn || '',
         regexFunction: monitor.regexFunction || '',
     };
+
+    return virvar;
+};
+
+// =============================================
+// 选择监控点位 → 生成虚拟变量 → 回调 (单选模式)
+// =============================================
+ChooseVirvarDialog.prototype._onSelectMonitor = function (monitor) {
+    if (!monitor) return;
+    const virvar = this._createVirvarFromMonitor(monitor);
+    if (!virvar) {
+        mxUtils.alert('未找到或生成有效的数据键(dwkey)，绑定已终止。');
+        return;
+    }
 
     // 自动保存到 virvarJson
     if (this.editorUi.autoSaveVirvarIfNeeded) {
@@ -997,8 +1153,100 @@ ChooseVirvarDialog.prototype._onSelectMonitor = function (monitor) {
 };
 
 // =============================================
-// 加载状态控制
+// 多选模式下：切换选中点位
 // =============================================
+ChooseVirvarDialog.prototype._onToggleMonitor = function (monitor, selectBtn) {
+    const virvar = this._createVirvarFromMonitor(monitor);
+    if (!virvar) {
+        mxUtils.alert('未找到或生成有效的数据键(dwkey)，选择已终止。');
+        return;
+    }
+
+    const idx = this.selectedIds.indexOf(virvar.id);
+    const row = selectBtn.closest('.cv-table-row');
+    if (idx > -1) {
+        // 已选中，执行取消选择
+        this.selectedIds.splice(idx, 1);
+        const vIdx = this.selectedVirvars.findIndex(v => v.id === virvar.id);
+        if (vIdx > -1) this.selectedVirvars.splice(vIdx, 1);
+
+        // 修改按钮样式为未选择状态
+        selectBtn.style.background = '#1890ff';
+        selectBtn.style.color = '#fff';
+        selectBtn.style.border = '1px solid #1890ff';
+        selectBtn.style.fontWeight = '500';
+        selectBtn.textContent = '选择';
+        if (row) {
+            row.style.background = '';
+            row.onmouseenter = function () { this.style.background = '#f5f7fa'; };
+            row.onmouseleave = function () { this.style.background = ''; };
+        }
+    } else {
+        // 未选中，执行选中
+        this.selectedIds.push(virvar.id);
+        this.selectedVirvars.push(virvar);
+
+        // 修改按钮样式为已选择状态
+        selectBtn.style.background = '#52c41a';
+        selectBtn.style.color = '#fff';
+        selectBtn.style.border = '2px solid #237804';
+        selectBtn.style.fontWeight = 'bold';
+        selectBtn.textContent = '✓ 已选';
+        if (row) {
+            row.style.background = '#e6f7ff';
+            row.onmouseenter = null;
+            row.onmouseleave = null;
+        }
+    }
+
+    // 更新底部计数器
+    const footer = this.container.querySelector('.cv-footer');
+    if (footer) {
+        const countEl = footer.querySelector('.cv-selected-count');
+        if (countEl) countEl.textContent = `已选择 ${this.selectedIds.length} 个变量`;
+    }
+};
+
+// =============================================
+// 统一的已选择状态判定函数
+// =============================================
+ChooseVirvarDialog.prototype._isMonitorSelected = function (monitor) {
+    if (!monitor) return false;
+    
+    // 生成/获取该 monitor 对应的 virtual variable ID
+    var virvar = this._createVirvarFromMonitor(monitor);
+    if (!virvar) return false;
+
+    if (this.multiSelect) {
+        return this.selectedIds.indexOf(virvar.id) > -1;
+    } else {
+        var currentValue = this.config.currentValue || '';
+        if (!currentValue) return false;
+
+        // 单选匹配逻辑
+        var boundTarget = this._resolveBoundTarget();
+        var resolvedMonitorId = boundTarget ? boundTarget.monitorId : null;
+        var resolvedDwkey = boundTarget ? boundTarget.dwkey : null;
+
+        if (currentValue === monitor.id + '' || currentValue === monitor.dwkey || (monitor._varId && currentValue === monitor._varId + '')) {
+            return true;
+        } else if (resolvedMonitorId && String(monitor.id) === String(resolvedMonitorId)) {
+            return true;
+        } else if (resolvedDwkey && monitor.dwkey && String(resolvedDwkey) === String(monitor.dwkey)) {
+            return true;
+        } else {
+            var tempRcVarList = (this.editorUi.GLOBAL_CONFIG && this.editorUi.GLOBAL_CONFIG.templete && this.editorUi.GLOBAL_CONFIG.templete.rcVariableList) || [];
+            if (/^\d+$/.test(String(currentValue))) {
+                var sysVar = tempRcVarList[parseInt(currentValue)];
+                if (sysVar && ((sysVar.pointId && String(sysVar.pointId) === String(monitor.id)) || (sysVar.id && String(sysVar.id) === String(monitor.id)) || (sysVar.dwkey && monitor.dwkey && sysVar.dwkey === monitor.dwkey))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+};
+
 ChooseVirvarDialog.prototype._showLoading = function (show) {
     this.loading = show;
     this.loadingEl.style.display = show ? 'block' : 'none';
@@ -1012,10 +1260,11 @@ ChooseVirvarDialog.prototype._showLoading = function (show) {
 // 扫描画板获取当前项目中所有已绑定的变量并进行数据结构适配
 // =============================================
 ChooseVirvarDialog.prototype._getBoundVariables = function () {
-    // 强制触发刷新以获取当前画板中最新的绑定状态
-    if (this.editorUi && typeof this.editorUi.refreshHasUsedPointJson === 'function') {
-        this.editorUi.refreshHasUsedPointJson();
-    }
+    // 编辑模式下不需要 refreshHasUsedPointJson，
+    // hasUsedPointJson 由 saveVirvarJson 维护，refresh 会用画布扫描结果覆盖已保存的正确数据
+    // if (this.editorUi && typeof this.editorUi.refreshHasUsedPointJson === 'function') {
+    //     this.editorUi.refreshHasUsedPointJson();
+    // }
     
     const usedJson = (this.editorUi && this.editorUi.GLOBAL_CONFIG && this.editorUi.GLOBAL_CONFIG.device) ? this.editorUi.GLOBAL_CONFIG.device.hasUsedPointJson : '';
     const virvarJsonStr = (this.editorUi && this.editorUi.GLOBAL_CONFIG && this.editorUi.GLOBAL_CONFIG.device) ? this.editorUi.GLOBAL_CONFIG.device.virvarJson : '';
@@ -1077,9 +1326,17 @@ ChooseVirvarDialog.prototype._getBoundVariables = function () {
     // 将变量对象适配为 monitor 点位结构以复用表格与过滤检索逻辑
     return mergedList.map(v => {
         // 优先在 tempRcVarList 中寻找原始点位以还原最完整的字段
+        // 匹配策略：先按 pointId/ID 精确匹配，再按非 UUID 的 dwkey 匹配（避免 UUID 占位符误匹配）
         let orig = tempRcVarList.find(p => {
-            return String(p.pointId || p.id) === String(v.pointId || v.id) || p.dwkey === v.dwkey;
+            return String(p.pointId || p.id) === String(v.pointId || v.id);
         });
+        if (!orig) {
+            const vDwkey = v.dwkey || (v.points && v.points[0]) || '';
+            const _isUUID = function (s) { return typeof s === 'string' && /^[0-9a-f]{20,}$/i.test(s); };
+            if (!_isUUID(vDwkey) && vDwkey) {
+                orig = tempRcVarList.find(p => p.dwkey === vDwkey);
+            }
+        }
 
         // 合并数据：优先使用原始点位的字段，其次使用 v 中保存的字段，最后进行兜底
         const targetId = v.pointId || v.id || (orig && (orig.pointId || orig.id));
@@ -1094,7 +1351,11 @@ ChooseVirvarDialog.prototype._getBoundVariables = function () {
         const targetUnit = (orig && orig.unit) != null ? orig.unit : (v.unit != null ? v.unit : '');
         const targetRegexSn = (orig && orig.regexSn) != null ? orig.regexSn : (v.regexSn != null ? v.regexSn : '');
         const targetRegexFunction = (orig && orig.regexFunction) != null ? orig.regexFunction : (v.regexFunction != null ? v.regexFunction : '');
-        const targetDwkey = v.dwkey || (orig && orig.dwkey) || (v.points && v.points[0]) || '';
+        // UUID 检测：若 v.dwkey/v.points[0] 是 UUID 格式（后端保存的占位符），优先使用模板中的真实 MQTT key
+        const _isUUID = function (s) { return typeof s === 'string' && /^[0-9a-f]{20,}$/i.test(s); };
+        const vDwkey = v.dwkey || (v.points && v.points[0]) || '';
+        const origDwkey = (orig && orig.dwkey) || '';
+        const targetDwkey = (!_isUUID(origDwkey) && origDwkey) || (!_isUUID(vDwkey) && vDwkey) || vDwkey || '';
 
         return {
             id: targetId,
@@ -1161,19 +1422,31 @@ ChooseVirvarDialog.prototype._renderSelectedTabWithCache = function (boundList) 
                 targetIdx = i;
                 break;
             }
-            // 通过模板变量索引映射：模板项的 id 就是 monitor DB ID
-            var idx = parseInt(currentValue);
-            if (!isNaN(idx) && idx >= 0 && idx < tempRcVarList.length) {
-                var tv = tempRcVarList[idx];
-                if (tv && ((tv.pointId && String(tv.pointId) === String(item.id)) || (tv.id && String(tv.id) === String(item.id)))) {
-                    targetIdx = i;
-                    break;
+            // 通过模板变量索引或 dwkey 映射
+            if (currentValue) {
+                if (/^\d+$/.test(String(currentValue))) {
+                    var idx = parseInt(currentValue);
+                    if (idx >= 0 && idx < tempRcVarList.length) {
+                        var tv = tempRcVarList[idx];
+                        if (tv && ((tv.pointId && String(tv.pointId) === String(item.id)) || (tv.id && String(tv.id) === String(item.id)))) {
+                            targetIdx = i;
+                            break;
+                        }
+                    }
+                } else {
+                    // dwkey 映射支持
+                    var tv = tempRcVarList.find(function (x) { return x && x.dwkey === currentValue; });
+                    if (tv && ((tv.pointId && String(tv.pointId) === String(item.id)) || (tv.id && String(tv.id) === String(item.id)))) {
+                        targetIdx = i;
+                        break;
+                    }
                 }
             }
         }
 
         if (targetIdx !== -1) {
             this.queryParams.page = Math.floor(targetIdx / pageSize) + 1;
+            this._tabPageMemory.selected = this.queryParams.page;
         }
     }
 
@@ -1277,9 +1550,17 @@ ChooseVirvarDialog.prototype._autoNavigateToCurrentValue = function () {
         if (currentValue === m.id + '' || currentValue === m.dwkey) {
             return; // 已在当前页，无需跳转
         }
-        var idx = parseInt(currentValue);
-        if (!isNaN(idx) && idx >= 0 && idx < tempRcVarList.length) {
-            var v = tempRcVarList[idx];
+        if (/^\d+$/.test(String(currentValue))) {
+            var idx = parseInt(currentValue);
+            if (idx >= 0 && idx < tempRcVarList.length) {
+                var v = tempRcVarList[idx];
+                if (v && ((v.pointId && String(v.pointId) === String(m.id)) || (v.id && String(v.id) === String(m.id)) || (v.dwkey && m.dwkey && v.dwkey === m.dwkey))) {
+                    return; // 已在当前页
+                }
+            }
+        } else {
+            // 通过 dwkey 匹配检查是否在当前页
+            var v = tempRcVarList.find(function (x) { return x && x.dwkey === currentValue; });
             if (v && ((v.pointId && String(v.pointId) === String(m.id)) || (v.id && String(v.id) === String(m.id)) || (v.dwkey && m.dwkey && v.dwkey === m.dwkey))) {
                 return; // 已在当前页
             }
@@ -1291,13 +1572,22 @@ ChooseVirvarDialog.prototype._autoNavigateToCurrentValue = function () {
     var targetDeviceId = null;
     var targetDwkey = null;
 
-    // 尝试1：currentValue 可能是模板变量索引（如 "2"），模板项的 id 就是 monitor DB ID
-    var vidx = parseInt(currentValue);
-    if (!isNaN(vidx) && vidx >= 0 && vidx < tempRcVarList.length && tempRcVarList[vidx]) {
-        var tv = tempRcVarList[vidx];
-        targetMonitorId = tv.pointId || tv.id;
-        targetDeviceId = tv.sxDeviceId || tv.deviceId;
-        targetDwkey = tv.dwkey;
+    // 尝试1：currentValue 可能是模板变量索引（如 "2"，纯数字），或者是稳定的 dwkey 主键
+    if (/^\d+$/.test(String(currentValue))) {
+        var vidx = parseInt(currentValue);
+        if (vidx >= 0 && vidx < tempRcVarList.length && tempRcVarList[vidx]) {
+            var tv = tempRcVarList[vidx];
+            targetMonitorId = tv.pointId || tv.id;
+            targetDeviceId = tv.sxDeviceId || tv.deviceId;
+            targetDwkey = tv.dwkey;
+        }
+    } else if (currentValue) {
+        var tv = tempRcVarList.find(function (x) { return x && x.dwkey === currentValue; });
+        if (tv) {
+            targetMonitorId = tv.pointId || tv.id;
+            targetDeviceId = tv.sxDeviceId || tv.deviceId;
+            targetDwkey = tv.dwkey;
+        }
     }
 
     // 尝试2：从 virvarJson 中查找
@@ -1328,17 +1618,17 @@ ChooseVirvarDialog.prototype._autoNavigateToCurrentValue = function () {
         targetMonitorId = currentValue;
     }
 
-    console.log('[点位筛选器] 自动跳转到已绑定变量: currentValue=', currentValue, 'monitorId=', targetMonitorId, 'deviceId=', targetDeviceId);
+    console.log('[点位筛选器] 自动跳转到已绑定变量: currentValue=', currentValue, 'monitorId=', targetMonitorId, 'deviceId=', targetDeviceId, 'address=', targetAddress, 'name=', targetName);
 
     // 执行定位跳转
-    this._navigateToPoint(targetDeviceId, targetMonitorId, targetDwkey);
+    this._navigateToPoint(targetDeviceId, targetMonitorId, targetDwkey, targetAddress, targetName);
 };
 
 // =============================================
 // 跳转到指定设备的指定点位所在页（通用方法）
 // 流程：切换设备 → 加载该设备全量数据（page=0）→ 查找目标点位位置 → 计算目标页码 → 加载目标页
 // =============================================
-ChooseVirvarDialog.prototype._navigateToPoint = function (deviceId, monitorId, dwkey) {
+ChooseVirvarDialog.prototype._navigateToPoint = function (deviceId, monitorId, dwkey, address, name) {
     var self = this;
 
     // 1. 如果指定了设备，切换设备下拉框（不自动触发 _loadMonitorList）
@@ -1374,8 +1664,18 @@ ChooseVirvarDialog.prototype._navigateToPoint = function (deviceId, monitorId, d
 
         for (var i = 0; i < allRecords.length; i++) {
             var r = allRecords[i];
-            if ((monitorId && String(r.id) === String(monitorId)) ||
-                (dwkey && r.dwkey && r.dwkey === dwkey)) {
+            
+            // 多维稳健匹配策略优先级：
+            // 1. 点位 UUID 匹配
+            // 2. Stable dwkey 匹配
+            // 3. 寄存器地址匹配
+            // 4. 节点名称匹配
+            var isIdMatch = monitorId && String(r.id) === String(monitorId);
+            var isDwkeyMatch = dwkey && r.dwkey && r.dwkey === dwkey;
+            var isAddrMatch = address && r.address && String(r.address) === String(address);
+            var isNameMatch = name && r.name && String(r.name) === String(name);
+            
+            if (isIdMatch || isDwkeyMatch || isAddrMatch || isNameMatch) {
                 position = i;
                 break;
             }
@@ -1384,6 +1684,7 @@ ChooseVirvarDialog.prototype._navigateToPoint = function (deviceId, monitorId, d
         if (position !== -1) {
             var targetPage = Math.floor(position / this.queryParams.pageSize) + 1;
             this.queryParams.page = targetPage;
+            this._tabPageMemory.all = targetPage;
             console.log('[点位筛选器] 定位到目标点位: position=', position, 'targetPage=', targetPage);
         } else {
             this.queryParams.page = 1;
@@ -1417,15 +1718,30 @@ ChooseVirvarDialog.prototype._resolveBoundTarget = function () {
 
     var tempRcVarList = (this.editorUi.GLOBAL_CONFIG && this.editorUi.GLOBAL_CONFIG.templete && this.editorUi.GLOBAL_CONFIG.templete.rcVariableList) || [];
 
-    // 尝试1：currentValue 是模板变量索引（如 "2"），模板项的 id 就是 monitor DB ID
-    var vidx = parseInt(currentValue);
-    if (!isNaN(vidx) && vidx >= 0 && vidx < tempRcVarList.length && tempRcVarList[vidx]) {
-        var tv = tempRcVarList[vidx];
-        return {
-            monitorId: tv.pointId || tv.id,
-            deviceId: tv.sxDeviceId || tv.deviceId,
-            dwkey: tv.dwkey
-        };
+    // 尝试1：currentValue 是模板变量索引（如 "2"，纯数字），或者是稳定的 dwkey 主键
+    if (/^\d+$/.test(String(currentValue))) {
+        var vidx = parseInt(currentValue);
+        if (vidx >= 0 && vidx < tempRcVarList.length && tempRcVarList[vidx]) {
+            var tv = tempRcVarList[vidx];
+            return {
+                monitorId: tv.pointId || tv.id,
+                deviceId: tv.sxDeviceId || tv.deviceId,
+                dwkey: tv.dwkey,
+                address: tv.address,
+                name: tv.name
+            };
+        }
+    } else if (currentValue) {
+        var tv = tempRcVarList.find(function (x) { return x && x.dwkey === currentValue; });
+        if (tv) {
+            return {
+                monitorId: tv.pointId || tv.id,
+                deviceId: tv.sxDeviceId || tv.deviceId,
+                dwkey: tv.dwkey,
+                address: tv.address,
+                name: tv.name
+            };
+        }
     }
 
     // 尝试2：从 virvarJson 中查找
@@ -1441,7 +1757,9 @@ ChooseVirvarDialog.prototype._resolveBoundTarget = function () {
                     return {
                         monitorId: virvarList[j].pointId,
                         deviceId: virvarList[j].sxDeviceId || virvarList[j].deviceId,
-                        dwkey: virvarList[j].dwkey
+                        dwkey: virvarList[j].dwkey,
+                        address: virvarList[j].address,
+                        name: virvarList[j].name
                     };
                 }
             }
@@ -1449,7 +1767,7 @@ ChooseVirvarDialog.prototype._resolveBoundTarget = function () {
     } catch (e) { /* ignore */ }
 
     // 尝试3：currentValue 可能直接是 monitor ID
-    return { monitorId: currentValue, deviceId: null, dwkey: null };
+    return { monitorId: currentValue, deviceId: null, dwkey: null, address: null, name: null };
 };
 
 // =============================================
@@ -1462,5 +1780,81 @@ ChooseVirvarDialog.prototype._locateBoundVariable = function () {
         this._loadMonitorList();
         return;
     }
-    this._navigateToPoint(target.deviceId, target.monitorId, target.dwkey);
+    this._navigateToPoint(target.deviceId, target.monitorId, target.dwkey, target.address, target.name);
+};
+
+// =============================================
+// 根据虚拟变量 ID 解析虚拟变量的详细信息 (多选初始化时使用)
+// =============================================
+ChooseVirvarDialog.prototype._resolveVirvarById = function (id) {
+    var tempRcVarList = (this.editorUi.GLOBAL_CONFIG && this.editorUi.GLOBAL_CONFIG.templete && this.editorUi.GLOBAL_CONFIG.templete.rcVariableList) || [];
+    
+    // 尝试1：从模板变量中查找
+    if (/^\d+$/.test(String(id))) {
+        var idx = parseInt(id);
+        if (idx >= 0 && idx < tempRcVarList.length && tempRcVarList[idx]) {
+            var tv = tempRcVarList[idx];
+            return {
+                id: id,
+                name: tv.name || id,
+                pointId: tv.pointId || tv.id,
+                sxDeviceId: tv.sxDeviceId || tv.deviceId,
+                dwkey: tv.dwkey,
+                address: tv.address || '',
+                valueType: 0,
+                defaultValue: '',
+                points: [tv.dwkey || id],
+                sys: true,
+                customFunc: 'const params = arguments[0];\nconst defaultValue = arguments[1];\nif(!params || params.length <= 0) return defaultValue;\nreturn params[0];'
+            };
+        }
+    } else {
+        var tv = tempRcVarList.find(function (x) { return x && x.dwkey === id; });
+        if (tv) {
+            return {
+                id: id,
+                name: tv.name || id,
+                pointId: tv.pointId || tv.id,
+                sxDeviceId: tv.sxDeviceId || tv.deviceId,
+                dwkey: tv.dwkey,
+                address: tv.address || '',
+                valueType: 0,
+                defaultValue: '',
+                points: [id],
+                sys: true,
+                customFunc: 'const params = arguments[0];\nconst defaultValue = arguments[1];\nif(!params || params.length <= 0) return defaultValue;\nreturn params[0];'
+            };
+        }
+    }
+
+    // 尝试2：从 virvarJson 中查找
+    try {
+        var virvarJsonStr = '';
+        if (this.editorUi.GLOBAL_CONFIG && this.editorUi.GLOBAL_CONFIG.device) {
+            virvarJsonStr = this.editorUi.GLOBAL_CONFIG.device.virvarJson || '';
+        }
+        if (virvarJsonStr) {
+            var virvarList = JSON.parse(virvarJsonStr);
+            for (var j = 0; j < virvarList.length; j++) {
+                if (virvarList[j] && String(virvarList[j].id) === String(id)) {
+                    return virvarList[j];
+                }
+            }
+        }
+    } catch (e) { /* ignore */ }
+
+    // 尝试3：直接降级生成基础对象
+    return {
+        id: id,
+        name: id,
+        pointId: id,
+        sxDeviceId: null,
+        dwkey: id,
+        address: '',
+        valueType: 0,
+        defaultValue: '',
+        points: [id],
+        sys: true,
+        customFunc: 'const params = arguments[0];\nconst defaultValue = arguments[1];\nif(!params || params.length <= 0) return defaultValue;\nreturn params[0];'
+    };
 };

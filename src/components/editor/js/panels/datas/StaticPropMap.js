@@ -564,12 +564,23 @@ export const StaticPointPropMap = {
         virvarId: null,
         name: '多变量配置',
         outputType: 0,
-        key: 'style:monitorConfig',
+        // 将 key 改为 'attr:value'，使 runtime 能够直接写入 cell value 进行渲染
+        key: 'attr:value',
         consType: 4,
         prefix: null,
         suffix: null,
-        props: ['monitorVarList'],
+        // 隐藏旧的 monitorVarList 手动文本域，改为在属性面板中多选与编辑别名
+        props: [],
         category: 'data',
+        // 样式与主题模式配置默认值
+        themeMode: 'normal',
+        nameFontSize: 12,
+        nameColor: '',
+        valueFontSize: 12,
+        valueColor: '',
+        unitFontSize: 10,
+        unitColor: '',
+        lineSpacing: 2,
     },
     'singleDataBindValues': {
         hasSaveClear: true,

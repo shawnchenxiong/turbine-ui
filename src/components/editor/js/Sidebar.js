@@ -439,7 +439,9 @@ Sidebar.prototype.addUsrErchenchiPaletteWithConfig = function () {
 
 Sidebar.prototype.addUsrTextMonitorPalette = function (expand) {
     var sb = this;
-    var s = 'shape=label;rounded=1;fillColor=rgba(0,0,255,0.3);strokeColor=none;fontColor=#FFFFFF;align=left;verticalAlign=top;spacing=10;html=1;whiteSpace=wrap;overflow=hidden;rcDprop=textMonitorValues;rcSprop=fillOpacity;';
+    // 将默认的 align 改为 center 且 overflow 改为 fill，以便 mxGraph 在渲染 HTML 标签时，
+    // 将底层 box 与 text DOM 的宽度强行撑开为单元格实际几何宽度，从而使行内的 Flex 两端对齐布局生效，数据可贴右边框对齐。
+    var s = 'shape=label;rounded=0;fillColor=rgba(0,25,50,0.85);strokeColor=#00a2ff;fontColor=#FFFFFF;align=center;verticalAlign=top;spacing=10;html=1;whiteSpace=wrap;overflow=fill;rcDprop=textMonitorValues;rcSprop=fillOpacity;textMonitorValues=%7B%22themeMode%22%3A%22dark%22%2C%22nameFontSize%22%3A12%2C%22nameColor%22%3A%22%22%2C%22valueFontSize%22%3A12%2C%22valueColor%22%3A%22%22%2C%22variables%22%3A%5B%5D%2C%22virvarIds%22%3A%5B%5D%7D;';
     var w = 240;
     var h = 150;
     var content = '回流污泥流量: 0.00 m³/h\n剩余污泥流量: 0.00 m³/h\n剩余污泥流量累计: 0.00 m³/h\n污泥泵池液位: 0.00 m';

@@ -19,7 +19,8 @@ mxUtils.extend(CustomDynamicDataPanel, BaseFormatPanel);
 
 // 自动保存方法（带防抖，不触发 styleChanged 事件避免面板重新初始化）
 // propToSave: 可选参数，如果提供则保存指定的 prop，否则保存 this.prop
-CustomDynamicDataPanel.prototype.autoSave = function (propToSave) {
+// immediate: 新增参数，为 true 时表示跳过延迟定时器立即同步保存属性
+CustomDynamicDataPanel.prototype.autoSave = function (propToSave, immediate) {
     // 在调用时立即保存选中的单元格引用，避免在延迟期间选中状态丢失
     const ss = this.editorUi.getSelectionState();
     const savedCells = ss.cells && ss.cells.length > 0 ? ss.cells.slice() : null;
@@ -27,13 +28,13 @@ CustomDynamicDataPanel.prototype.autoSave = function (propToSave) {
     // 清除之前的定时器
     if (this.autoSaveTimer) {
         clearTimeout(this.autoSaveTimer);
+        this.autoSaveTimer = null;
     }
 
     // 保存要使用的 prop（如果提供了 propToSave 则使用它，否则使用 this.prop）
     const propToUse = propToSave || this.prop;
 
-    // 设置新的定时器，延迟 500ms 后保存（增加延迟时间，确保用户输入完成）
-    this.autoSaveTimer = setTimeout(mxUtils.bind(this, function () {
+    const doSave = mxUtils.bind(this, function () {
         const graph = this.editorUi.editor.graph;
         const prop = propToUse;
 
@@ -42,31 +43,51 @@ CustomDynamicDataPanel.prototype.autoSave = function (propToSave) {
             return;
         }
 
-        console.log('autoSave', JSON.stringify(prop));
         const propSnapshot = JSON.stringify(prop);
         let dropValues = encodeURIComponent(propSnapshot);
         graph.getModel().beginUpdate();
         try {
-            // 直接设置样式，不触发 styleChanged 事件，避免面板重新初始化
+            // 直接设置组件配置属性值，避免触发独立的 styleChanged 事件引发重复的面板初始化
             graph.setCellStyles(prop.dpropKey, dropValues, savedCells);
-            // 注意：不触发 styleChanged 事件，避免面板重新初始化导致输入框被重置
-            // this.editorUi.fireEvent(new mxEventObject('styleChanged', 'keys', [this.prop.dpropKey], 'values', [dropValues], 'cells', savedCells));
+
+            // 如果当前是多变量文本配置，则在同一个事务中联动更新单元格背景色、边框色与直角样式
+            // 这种设计可以保证在重绘广播触发前，单元格已被正确存入最新的 themeMode 属性值
+            // 从而彻底解决右侧下拉框因读取旧属性数据发生“自己跳动重置”的竞争条件问题
+            if (prop.dpropKey === 'textMonitorValues') {
+                if (prop.themeMode === 'dark') {
+                    // 深色模式：设置为半透明深蓝背景、青色线条边框（#00a2ff）、直角（rounded=0）、对齐方式强制垂直靠顶（verticalAlign=top）、水平靠左（align=left）
+                    graph.setCellStyles('fillColor', 'rgba(0,25,50,0.85)', savedCells);
+                    graph.setCellStyles('strokeColor', '#00a2ff', savedCells);
+                    graph.setCellStyles('rounded', '0', savedCells);
+                    graph.setCellStyles('verticalAlign', 'top', savedCells);
+                    graph.setCellStyles('align', 'left', savedCells);
+                } else {
+                    // 普通模式：设置为浅蓝色半透明填充、无边框、圆角（rounded=1）、对齐方式强制垂直靠顶（verticalAlign=top）、水平靠左（align=left）
+                    graph.setCellStyles('fillColor', 'rgba(0,0,255,0.3)', savedCells);
+                    graph.setCellStyles('strokeColor', 'none', savedCells);
+                    graph.setCellStyles('rounded', '1', savedCells);
+                    graph.setCellStyles('verticalAlign', 'top', savedCells);
+                    graph.setCellStyles('align', 'left', savedCells);
+                }
+            }
         } finally {
             graph.getModel().endUpdate();
         }
         if (this.editorUi && this.editorUi.updateHasUsedPointJson) {
             this.editorUi.updateHasUsedPointJson();
         }
-        try {
-            console.log('CustomDynamicDataPanel 自动保存后 hasUsedPointJson 内容=', this.editorUi.GLOBAL_CONFIG.device.hasUsedPointJson);
-            console.log('CustomDynamicDataPanel 自动保存后 hasUsedPointJson 解析=', JSON.parse(this.editorUi.GLOBAL_CONFIG.device.hasUsedPointJson));
-        } catch (e) { }
-        console.log('CustomDynamicDataPanel 自动保存后触发全局点位刷新');
         // 将编辑器修改状态重置为已保存，避免刷新提示未保存
         if (this.editorUi && this.editorUi.editor && typeof this.editorUi.editor.setModified === 'function') {
             this.editorUi.editor.setModified(false);
         }
-    }), 500);
+    });
+
+    if (immediate) {
+        doSave();
+    } else {
+        // 设置新的定时器，延迟 500ms 后保存（增加延迟时间，确保用户输入完成）
+        this.autoSaveTimer = setTimeout(doSave, 500);
+    }
 };
 
 CustomDynamicDataPanel.prototype.init = function () {
@@ -93,6 +114,12 @@ CustomDynamicDataPanel.prototype.init = function () {
     // 多变量状态图片特殊面板
     if (prop.dpropKey === 'multiVarStateImageValues') {
         this.initMultiVarStatePanel();
+        return;
+    }
+
+    // 多变量文本特殊面板
+    if (prop.dpropKey === 'textMonitorValues') {
+        this.initTextMonitorPanel();
         return;
     }
 
@@ -130,156 +157,33 @@ ${(prop.hasVirvar || prop.dpropKey === 'singleDataBindValues') ? `<div class="rc
     </div>` : ''}
 `;
     if (prop.hasVirvar || prop.dpropKey === 'singleDataBindValues') {
-        if (prop.dpropKey === 'textMonitorValues') {
-            // 多变量文本组件，使用穿梭框选择多个变量（弹窗模式）
-            let afterDiv = this.container.querySelector('div.rcui-dynamic-data-panel-row-after.datapoint');
-            if (afterDiv) {
-                // 创建一个显示框和按钮
-                const row = document.createElement('div');
-                row.className = 'rcui-line-row';
-                row.style.display = 'flex';
-                row.style.alignItems = 'center';
-                row.style.marginBottom = '10px';
+        let afterDiv = this.container.querySelector('div.rcui-dynamic-data-panel-row-after.datapoint');
+        if (afterDiv) {
+            afterDiv.appendChild(this.createOnlyChooseVirvarCell({
+                placeholder: '请选择变量',
+                getPropRegexFunction: mxUtils.bind(this, function () { return this.prop.regexFunction || ''; })
+            }, mxUtils.bind(this, function () {
+                return this.prop.virvarId;
+            }), mxUtils.bind(this, function (virvarId, virvar, regexFunction) {
+                if (virvarId !== undefined && virvarId !== null) {
+                    this.prop.virvarId = virvarId;
+                }
+                if (regexFunction !== undefined) {
+                    this.prop.regexFunction = regexFunction;
+                }
 
-                const input = document.createElement('input');
-                input.className = 'rcui-input';
-                input.readOnly = true;
-                input.style.flex = '1';
-                input.style.marginRight = '5px';
-                input.style.cursor = 'pointer';
-                input.placeholder = '点击选择变量';
+                // 联动：如果开启了回写控制，同步更新 ClickEvent
+                if (this.prop.isControl === true) {
+                    this.syncReverseControlConfig(this.prop);
+                }
 
-                // 计算显示文本
-                const updateDisplayText = () => {
-                    const ids = this.prop.virvarIds || [];
-                    const names = ids.map(id => {
-                        const item = this.virvarList.find(v => v.id === id);
-                        return item ? (item.name || item.title || item.id) : id;
-                    });
-                    input.value = names.join(', ');
-                    input.title = input.value; // tooltip
-                };
-                updateDisplayText();
+                if (this.editorUi && this.editorUi.updateHasUsedPointJson) {
+                    this.editorUi.updateHasUsedPointJson();
+                }
 
-                const btn = document.createElement('button');
-                btn.className = 'rcui-btn rcui-btn-sm rcui-btn-primary';
-                btn.innerText = '选择';
-                btn.style.cursor = 'pointer';
-
-                const showTransferDialog = () => {
-                    const dialogDiv = document.createElement('div');
-                    dialogDiv.style.padding = '20px';
-                    dialogDiv.style.backgroundColor = '#fff';
-
-                    const title = document.createElement('h3');
-                    title.innerText = '选择变量';
-                    title.style.marginBottom = '15px';
-                    title.style.fontSize = '16px';
-                    title.style.fontWeight = 'bold';
-                    title.style.color = '#333';
-                    dialogDiv.appendChild(title);
-
-                    // 准备数据
-                    let tempIds = (this.prop.virvarIds || []).slice();
-
-                    const options = this.virvarList.map(item => ({
-                        key: item.id,
-                        title: item.name || item.title || item.id
-                    }));
-
-                    // 实例化 TransferBox
-                    const transferBoxRow = this.createLabelRowRCTransferBoxCell('', {
-                        options: options,
-                        onChange: mxUtils.bind(this, function (checkedItems) {
-                            if (checkedItems) {
-                                tempIds = checkedItems.map(i => i.key);
-                            }
-                        })
-                    }, mxUtils.bind(this, function () {
-                        return tempIds;
-                    }), mxUtils.bind(this, function (checkedItems) {
-                        if (checkedItems) {
-                            tempIds = checkedItems.map(i => i.key);
-                        }
-                    }));
-
-                    // 隐藏 label
-                    const labelDiv = transferBoxRow.root.querySelector('.rcui-line-row-label');
-                    if (labelDiv) labelDiv.style.display = 'none';
-
-                    dialogDiv.appendChild(transferBoxRow.root);
-
-                    const btnRow = document.createElement('div');
-                    btnRow.style.marginTop = '20px';
-                    btnRow.style.textAlign = 'right';
-                    btnRow.style.borderTop = '1px solid #eee';
-                    btnRow.style.paddingTop = '10px';
-
-                    const okBtn = document.createElement('button');
-                    okBtn.className = 'rcui-btn rcui-btn-primary';
-                    okBtn.innerText = '确定';
-                    okBtn.onclick = () => {
-                        this.prop.virvarIds = tempIds;
-                        updateDisplayText();
-                        this.autoSave();
-                        this.editorUi.hideDialog();
-                    };
-
-                    const cancelBtn = document.createElement('button');
-                    cancelBtn.className = 'rcui-btn';
-                    cancelBtn.innerText = '取消';
-                    cancelBtn.style.marginLeft = '10px';
-                    cancelBtn.onclick = () => {
-                        this.editorUi.hideDialog();
-                    };
-
-                    btnRow.appendChild(okBtn);
-                    btnRow.appendChild(cancelBtn);
-                    dialogDiv.appendChild(btnRow);
-
-                    this.editorUi.showDialog(dialogDiv, 620, 480, true, true);
-                };
-
-                input.onclick = showTransferDialog;
-                btn.onclick = showTransferDialog;
-
-                row.appendChild(input);
-                row.appendChild(btn);
-                afterDiv.appendChild(row);
-            }
-        } else {
-            let afterDiv = this.container.querySelector('div.rcui-dynamic-data-panel-row-after.datapoint');
-            if (afterDiv) {
-                afterDiv.appendChild(this.createOnlyChooseVirvarCell({
-                    placeholder: '请选择变量',
-                    getPropRegexFunction: mxUtils.bind(this, function () { return this.prop.regexFunction || ''; })
-                }, mxUtils.bind(this, function () {
-                    return this.prop.virvarId;
-                }), mxUtils.bind(this, function (virvarId, virvar, regexFunction) {
-                    console.log('virvarId', virvarId)
-                    console.log('virvar', virvar)
-                    console.log('regexFunction', regexFunction)
-                    
-                    if (virvarId !== undefined && virvarId !== null) {
-                        this.prop.virvarId = virvarId;
-                    }
-                    if (regexFunction !== undefined) {
-                        this.prop.regexFunction = regexFunction;
-                    }
-
-                    // 联动：如果开启了回写控制，同步更新 ClickEvent
-                    if (this.prop.isControl === true) {
-                        this.syncReverseControlConfig(this.prop);
-                    }
-
-                    if (this.editorUi && this.editorUi.updateHasUsedPointJson) {
-                        this.editorUi.updateHasUsedPointJson();
-                    }
-
-                    // 数据变化时自动保存
-                    this.autoSave();
-                })).root);
-            }
+                // 数据变化时自动保存
+                this.autoSave();
+            })).root);
         }
     }
 
@@ -364,11 +268,6 @@ ${(prop.hasVirvar || prop.dpropKey === 'singleDataBindValues') ? `<div class="rc
                         if (this.editorUi && this.editorUi.updateHasUsedPointJson) {
                             this.editorUi.updateHasUsedPointJson();
                         }
-                        try {
-                            console.log('CustomDynamicDataPanel 清空后 hasUsedPointJson 内容=', this.editorUi.GLOBAL_CONFIG.device.hasUsedPointJson);
-                            console.log('CustomDynamicDataPanel 清空后 hasUsedPointJson 解析=', JSON.parse(this.editorUi.GLOBAL_CONFIG.device.hasUsedPointJson));
-                        } catch (e) { }
-                        console.log('CustomDynamicDataPanel 清空后触发全局点位刷新');
                         if (this.editorUi && this.editorUi.editor && typeof this.editorUi.editor.setModified === 'function') {
                             this.editorUi.editor.setModified(false);
                         }
@@ -2207,4 +2106,534 @@ CustomDynamicDataPanel.prototype.initMultiVarStatePanel = function () {
             }));
         }));
     }
+};
+
+
+// =============================================
+// 初始化多变量文本配置面板 (全宽垂直弹性布局，解决内嵌表格造成的样式重叠乱码)
+// =============================================
+CustomDynamicDataPanel.prototype.initTextMonitorPanel = function () {
+    const prop = this.prop;
+    const graph = this.editorUi.editor.graph;
+    const ss = this.editorUi.getSelectionState();
+    const cell = ss.cells && ss.cells.length > 0 ? ss.cells[0] : null;
+    
+    // 安全初始化 variables 数组与 virvarIds 数组
+    if (!Array.isArray(prop.variables)) {
+        prop.variables = [];
+        if (Array.isArray(prop.virvarIds) && prop.virvarIds.length > 0) {
+            prop.variables = prop.virvarIds.map(id => {
+                const item = this.virvarList.find(v => v.id === id);
+                return {
+                    id: id,
+                    name: item ? (item.name || item.id) : id,
+                    alias: ''
+                };
+            });
+        }
+    }
+    if (!Array.isArray(prop.virvarIds)) {
+        prop.virvarIds = prop.variables.map(v => v.id);
+    }
+    
+    // 【新增】安全初始化 virvarId 主键，取选中点位列表中的第一个 ID，与其它单点位组件保持一致
+    if (prop.virvarId === undefined || prop.virvarId === null) {
+        prop.virvarId = prop.virvarIds.length > 0 ? prop.virvarIds[0] : null;
+    }
+
+    // 【新增】安全初始化主题与自定义样式字段
+    if (prop.themeMode === undefined || prop.themeMode === null) {
+        prop.themeMode = 'normal';
+    }
+    if (prop.nameFontSize === undefined || prop.nameFontSize === null) {
+        prop.nameFontSize = 12;
+    }
+    if (prop.lineSpacing === undefined || prop.lineSpacing === null) {
+        prop.lineSpacing = 2;
+    }
+    if (prop.nameColor === undefined || prop.nameColor === null) {
+        prop.nameColor = '';
+    }
+    if (prop.valueFontSize === undefined || prop.valueFontSize === null) {
+        prop.valueFontSize = 12;
+    }
+    if (prop.valueColor === undefined || prop.valueColor === null) {
+        prop.valueColor = '';
+    }
+
+    // HTML 安全转义函数，防范 XSS 注入到 mxGraph 的 HTML 标签中
+    const escapeHtml = (str) => {
+        if (typeof str !== 'string') return '';
+        return str.replace(/&/g, '&amp;')
+                  .replace(/</g, '&lt;')
+                  .replace(/>/g, '&gt;')
+                  .replace(/"/g, '&quot;')
+                  .replace(/'/g, '&#039;');
+    };
+
+    // 更新画布中的 Cell 占位显示文本 (设计态)
+    const updateGraphCellLabel = () => {
+        const graph = this.editorUi.editor.graph;
+        const ss = this.editorUi.getSelectionState();
+        if (ss.cells && ss.cells.length > 0) {
+            const cell = ss.cells[0];
+            
+            const mode = prop.themeMode || 'normal';
+            const nameSize = prop.nameFontSize || 12;
+            const valueSize = prop.valueFontSize || 12;
+            const spacing = prop.lineSpacing !== undefined ? prop.lineSpacing : 2;
+
+            const htmlRows = prop.variables.map((v, index) => {
+                const displayName = escapeHtml(v.alias || v.name || v.id);
+
+                // 根据主题模式动态控制前景色样式
+                // 普通模式下，若未配置颜色，则不加内联 color 属性以完美继承外层文字前景色 (实现与一开始的白字效果一样)
+                let nameStyleStr = `font-size: ${nameSize}px; font-family: inherit; font-weight: normal; line-height: 1; white-space: nowrap;`;
+                if (prop.nameColor) {
+                    nameStyleStr += ` color: ${prop.nameColor};`;
+                } else if (mode === 'dark') {
+                    nameStyleStr += ` color: #00a2ff;`;
+                }
+
+                let valueStyleStr = `font-size: ${valueSize}px; font-family: inherit; font-weight: normal; line-height: 1; white-space: nowrap; text-align: right;`;
+                if (prop.valueColor) {
+                    valueStyleStr += ` color: ${prop.valueColor};`;
+                } else if (mode === 'dark') {
+                    valueStyleStr += ` color: #ffffff;`;
+                }
+
+                // 精准设置行间距
+                const rowMarginStr = index > 0 ? `padding-top: ${spacing}px !important;` : `padding-top: 0 !important;`;
+
+                const unitSize = prop.unitFontSize !== undefined ? prop.unitFontSize : 10;
+                const unitColor = prop.unitColor || '#aaaaaa';
+                const unitStyleStr = `font-size: ${unitSize}px; color: ${unitColor}; font-family: inherit; font-weight: normal;`;
+                const unitStr = v.unit ? `<span style="${unitStyleStr}"> ${escapeHtml(v.unit)}</span>` : '';
+                // 弃用 CSS Table（因为在宽度被缩放时会将内容直接截断）。改用极致的 Flex 布局：
+                // 1. 父容器为 Flex Column，强行继承外宽。
+                // 2. 左侧名称占用 `flex: 1 1 0%`，并在宽度不足时自动截断显示为省略号 (`text-overflow: ellipsis`)。
+                // 3. 右侧数值占用 `flex: 0 0 auto`，永远保持完整可见，永远贴紧右边缘。
+                return `<div style="display: flex !important; flex-direction: row !important; justify-content: space-between !important; align-items: center !important; width: 100% !important; box-sizing: border-box !important; padding: 0 !important; ${rowMarginStr}">` +
+                       `<div style="flex: 1 1 0% !important; text-align: left !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; padding-right: 4px !important;"><span style="${nameStyleStr}">${displayName}:</span></div>` +
+                       `<div style="flex: 0 0 auto !important; text-align: right !important; white-space: nowrap !important;"><span style="${valueStyleStr}">0.00</span>${unitStr}</div>` +
+                       `</div>`;
+            }).join('');
+
+            // 【优化】采用 Flex Column 结构，增加 box-sizing: border-box 并添加 10px 内边距
+            const displayContent = `<div style="display: flex !important; flex-direction: column !important; align-items: stretch !important; width: 100% !important; box-sizing: border-box !important; height: auto !important; border: none !important; margin: 0 !important; padding: 10px !important; overflow: hidden !important;">${htmlRows}</div>`;
+
+            graph.getModel().beginUpdate();
+            try {
+                graph.model.setValue(cell, displayContent);
+                // 确保 cell 样式包含 html=1，并同步强力注入顶格对齐与居中对齐样式，
+                // 同时将 overflow 设为 fill，强制 label 内部容器宽度扩展至 100% 单元格宽度，解决两端对齐无法贴紧右边框的问题。
+                graph.setCellStyles('html', '1', [cell]);
+                graph.setCellStyles('verticalAlign', 'top', [cell]);
+                graph.setCellStyles('align', 'center', [cell]);
+                graph.setCellStyles('overflow', 'fill', [cell]);
+
+                // 【优化】自适应高度计算：精准计算单行高度与行距，并加入 mxGraph 内置的 padding (spacing) 避免内容被截断
+                const cellStyle = graph.getCellStyle(cell) || {};
+                const spacingTop = parseInt(cellStyle['spacingTop'] || cellStyle['spacing'] || 0) || 0;
+                const spacingBottom = parseInt(cellStyle['spacingBottom'] || cellStyle['spacing'] || 0) || 0;
+                const paddingTopBottom = spacingTop + spacingBottom;
+
+                const lineCount = prop.variables.length;
+                let calculatedHeight = 20;
+                if (lineCount > 0) {
+                    const maxFontSize = Math.max(nameSize, valueSize);
+                    // 1 倍行高的单行高度 (由于设置了 line-height: 1)
+                    const perLineHeight = maxFontSize;
+                    // 总高度 = 行数 * 单行高度 + (行数 - 1) * 行间距 + 上下 Padding + 16px (mxGraph 内置 padding 与边界缓冲，防止末行被裁切)
+                    calculatedHeight = Math.max(30, Math.round(lineCount * perLineHeight + (lineCount - 1) * spacing + paddingTopBottom + 16));
+                }
+                
+                // 【新增】适应性的自适应缩放（宽度）
+                let minRequiredWidth = 80;
+                const charW = nameSize > 0 ? nameSize : 12;
+                const valW = valueSize > 0 ? valueSize : 12;
+                const unitW = prop.unitFontSize !== undefined ? prop.unitFontSize : 10;
+                prop.variables.forEach(v => {
+                    let text = (v.alias || v.name || v.id || '') + ':';
+                    let w = 0;
+                    for (let i = 0; i < text.length; i++) {
+                        w += text.charCodeAt(i) > 255 ? charW : charW * 0.6;
+                    }
+                    w += 6 * (valW * 0.6); // 预留 0.00 数据位
+                    if (v.unit) {
+                        w += unitW * 0.6; // 默认有空格，增加空格的宽度
+                        for (let i = 0; i < v.unit.length; i++) {
+                            w += v.unit.charCodeAt(i) > 255 ? unitW : unitW * 0.6;
+                        }
+                    }
+                    w += 20; // 内边距等安全余量
+                    if (w > minRequiredWidth) {
+                        minRequiredWidth = w;
+                    }
+                });
+
+                const geo = graph.getCellGeometry(cell);
+                if (geo) {
+                    let geoChanged = false;
+                    const nextGeo = geo.clone();
+                    
+                    if (nextGeo.height !== calculatedHeight) {
+                        nextGeo.height = calculatedHeight;
+                        geoChanged = true;
+                    }
+                    
+                    // 当所需宽度大于当前宽度时，自适应扩充宽度以完整显示文本 (满足初始状态适应性)
+                    if (nextGeo.width < minRequiredWidth) {
+                        nextGeo.width = minRequiredWidth;
+                        geoChanged = true;
+                    }
+
+                    if (geoChanged) {
+                        graph.getModel().setGeometry(cell, nextGeo);
+                    }
+                }
+            } finally {
+                graph.getModel().endUpdate();
+            }
+        }
+    };
+
+    this.container.innerHTML = `
+    <div style="display: flex; flex-direction: column; width: 100%; box-sizing: border-box; padding: 12px; font-family: sans-serif; gap: 12px;">
+        <!-- 头部标题与操作 -->
+        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e8e8e8; padding-bottom: 8px;">
+            <span style="font-size: 13px; font-weight: bold; color: #333;">多变量配置</span>
+            <div style="display: flex; gap: 8px;">
+                <button class="rcui-btn btnClear" style="padding: 0 8px; height: 26px; line-height: 24px; font-size: 12px; cursor: pointer; border: 1px solid #dcdfe6; background: #fff; color: #606266; border-radius: 4px;">清空</button>
+                <button class="rcui-btn btnSelect" style="padding: 0 8px; height: 26px; line-height: 26px; font-size: 12px; cursor: pointer; border: none; background: #1890ff; color: #fff; border-radius: 4px; font-weight: 500;">选择点位</button>
+            </div>
+        </div>
+        <!-- 变量列表 -->
+        <div class="cv-vars-list" style="display: flex; flex-direction: column; gap: 8px; width: 100%;"></div>
+    </div>
+    `;
+
+    const listContainer = this.container.querySelector('.cv-vars-list');
+    const selectBtn = this.container.querySelector('.btnSelect');
+    const clearBtn = this.container.querySelector('.btnClear');
+
+    const renderList = () => {
+        listContainer.innerHTML = '';
+        if (prop.variables.length === 0) {
+            const emptyTip = document.createElement('div');
+            emptyTip.style.cssText = 'text-align:center;padding:24px 15px;color:#999;font-size:12px;border:1px dashed #e8e8e8;border-radius:4px;background:#fafafa;width:100%;box-sizing:border-box;line-height:1.5;';
+            emptyTip.textContent = '暂无选中点位，请点击右上角“选择点位”按钮';
+            listContainer.appendChild(emptyTip);
+            return;
+        }
+
+        prop.variables.forEach((v, index) => {
+            const itemDiv = document.createElement('div');
+            itemDiv.className = 'rcui-var-list-item';
+            itemDiv.style.cssText = 'display:flex;align-items:center;background:#fff;border:1px solid #e8e8e8;border-radius:4px;padding:6px 8px;gap:6px;box-sizing:border-box;width:100%;justify-content:space-between;transition:background 0.2s;';
+            itemDiv.onmouseenter = () => { itemDiv.style.background = '#f5f7fa'; };
+            itemDiv.onmouseleave = () => { itemDiv.style.background = '#fff'; };
+
+            // 变量名称显示
+            const nameSpan = document.createElement('span');
+            nameSpan.style.cssText = 'flex:1;font-size:12px;color:#333;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2;font-weight:500;';
+            nameSpan.textContent = v.name || v.id;
+            nameSpan.title = `${v.name || v.id}\n(ID: ${v.id})`;
+
+            // 别名输入框
+            const aliasInput = document.createElement('input');
+            aliasInput.className = 'rcui-input';
+            aliasInput.type = 'text';
+            aliasInput.placeholder = '显示别名';
+            aliasInput.value = v.alias || '';
+            aliasInput.style.cssText = 'width:80px;height:24px;padding:0 4px;font-size:11px;border:1px solid #dcdfe6;border-radius:3px;outline:none;box-sizing:border-box;background:#fff;';
+            
+            aliasInput.addEventListener('change', (e) => {
+                v.alias = e.target.value.trim();
+                // 立即同步落盘并刷新渲染，防止竞态冲突
+                this.autoSave(null, true);
+                updateGraphCellLabel();
+            });
+
+            // 单位输入框
+            const unitInput = document.createElement('input');
+            unitInput.className = 'rcui-input';
+            unitInput.type = 'text';
+            unitInput.placeholder = '单位';
+            unitInput.value = v.unit || '';
+            unitInput.style.cssText = 'width:40px;height:24px;padding:0 4px;font-size:11px;border:1px solid #dcdfe6;border-radius:3px;outline:none;box-sizing:border-box;background:#fff;';
+            
+            unitInput.addEventListener('change', (e) => {
+                v.unit = e.target.value.trim();
+                // 立即同步落盘并刷新渲染，防止竞态冲突
+                this.autoSave(null, true);
+                updateGraphCellLabel();
+            });
+
+            // 按钮组容器
+            const actionGroup = document.createElement('div');
+            actionGroup.style.cssText = 'display:flex;gap:2px;flex-shrink:0;';
+
+            // 上移按钮
+            const upBtn = document.createElement('button');
+            upBtn.className = 'rcui-btn rcui-btn-sm';
+            upBtn.style.cssText = 'padding:0 4px;height:20px;line-height:18px;min-width:20px;font-size:10px;cursor:pointer;border:1px solid #dcdfe6;background:#fff;border-radius:3px;color:#555;';
+            upBtn.innerText = '↑';
+            upBtn.title = '上移';
+            if (index === 0) {
+                upBtn.disabled = true;
+                upBtn.style.opacity = '0.4';
+                upBtn.style.cursor = 'not-allowed';
+            }
+            upBtn.onclick = () => {
+                if (index > 0) {
+                    const temp = prop.variables[index];
+                    prop.variables[index] = prop.variables[index - 1];
+                    prop.variables[index - 1] = temp;
+                    
+                    // 更新 ID 数组及主键并重新注册已用点位大盘
+                    prop.virvarIds = prop.variables.map(item => item.id);
+                    prop.virvarId = prop.virvarIds.length > 0 ? prop.virvarIds[0] : null;
+                    if (this.editorUi && this.editorUi.updateHasUsedPointJson) {
+                        this.editorUi.updateHasUsedPointJson();
+                    }
+                    
+                    renderList();
+                    this.autoSave(null, true);
+                    updateGraphCellLabel();
+                }
+            };
+
+            // 下移按钮
+            const downBtn = document.createElement('button');
+            downBtn.className = 'rcui-btn rcui-btn-sm';
+            downBtn.style.cssText = 'padding:0 4px;height:20px;line-height:18px;min-width:20px;font-size:10px;cursor:pointer;border:1px solid #dcdfe6;background:#fff;border-radius:3px;color:#555;';
+            downBtn.innerText = '↓';
+            downBtn.title = '下移';
+            if (index === prop.variables.length - 1) {
+                downBtn.disabled = true;
+                downBtn.style.opacity = '0.4';
+                downBtn.style.cursor = 'not-allowed';
+            }
+            downBtn.onclick = () => {
+                if (index < prop.variables.length - 1) {
+                    const temp = prop.variables[index];
+                    prop.variables[index] = prop.variables[index + 1];
+                    prop.variables[index + 1] = temp;
+                    
+                    // 更新 ID 数组及主键并重新注册已用点位大盘
+                    prop.virvarIds = prop.variables.map(item => item.id);
+                    prop.virvarId = prop.virvarIds.length > 0 ? prop.virvarIds[0] : null;
+                    if (this.editorUi && this.editorUi.updateHasUsedPointJson) {
+                        this.editorUi.updateHasUsedPointJson();
+                    }
+                    
+                    renderList();
+                    this.autoSave(null, true);
+                    updateGraphCellLabel();
+                }
+            };
+
+            // 删除按钮
+            const delBtn = document.createElement('button');
+            delBtn.className = 'rcui-btn rcui-btn-sm rcui-btn-danger';
+            delBtn.style.cssText = 'padding:0 4px;height:20px;line-height:18px;min-width:20px;font-size:10px;cursor:pointer;color:#ff4d4f;border:1px solid #ffccc7;background:#fff1f0;border-radius:3px;';
+            delBtn.innerText = '×';
+            delBtn.title = '删除变量';
+            delBtn.onclick = () => {
+                prop.variables.splice(index, 1);
+                
+                // 更新 ID 数组及主键并重新注册已用点位大盘
+                prop.virvarIds = prop.variables.map(item => item.id);
+                prop.virvarId = prop.virvarIds.length > 0 ? prop.virvarIds[0] : null;
+                if (this.editorUi && this.editorUi.updateHasUsedPointJson) {
+                    this.editorUi.updateHasUsedPointJson();
+                }
+                
+                renderList();
+                this.autoSave(null, true);
+                updateGraphCellLabel();
+            };
+
+            actionGroup.appendChild(upBtn);
+            actionGroup.appendChild(downBtn);
+            actionGroup.appendChild(delBtn);
+
+            itemDiv.appendChild(nameSpan);
+            itemDiv.appendChild(aliasInput);
+            itemDiv.appendChild(unitInput);
+            itemDiv.appendChild(actionGroup);
+            listContainer.appendChild(itemDiv);
+        });
+    };
+
+    // 初始化渲染
+    renderList();
+
+    // 绑定“选择点位”弹窗事件
+    selectBtn.onclick = () => {
+        this.editorUi.showChooseVirvarDialog({
+            title: '选择虚拟变量',
+            currentValues: prop.virvarIds,
+            multiSelect: true,
+            sureFn: mxUtils.bind(this, function (evt, dialog, selectedVirvars) {
+                const existingVarsMap = {};
+                prop.variables.forEach(v => {
+                    existingVarsMap[v.id] = v;
+                });
+
+                const newVariables = selectedVirvars.map(virvar => {
+                    const existing = existingVarsMap[virvar.id];
+                    return {
+                        id: virvar.id,
+                        name: virvar.name || virvar.id,
+                        alias: existing ? (existing.alias || '') : ''
+                    };
+                });
+
+                prop.variables = newVariables;
+                
+                // 更新 ID 数组及主键并重新注册已用点位大盘
+                prop.virvarIds = newVariables.map(v => v.id);
+                prop.virvarId = prop.virvarIds.length > 0 ? prop.virvarIds[0] : null;
+                if (this.editorUi && this.editorUi.updateHasUsedPointJson) {
+                    this.editorUi.updateHasUsedPointJson();
+                }
+
+                renderList();
+                this.autoSave(null, true);
+                updateGraphCellLabel();
+            })
+        });
+    };
+
+    // 绑定“清空”弹窗事件
+    clearBtn.onclick = () => {
+        this.editorUi.confirm("确定要清空吗？", mxUtils.bind(this, function () {
+            prop.variables = [];
+            
+            // 重置 ID 数组及主键并重新注册已用点位大盘
+            prop.virvarIds = [];
+            prop.virvarId = null;
+            if (this.editorUi && this.editorUi.updateHasUsedPointJson) {
+                this.editorUi.updateHasUsedPointJson();
+            }
+            
+            renderList();
+            this.autoSave(null, true);
+            updateGraphCellLabel();
+        }));
+    };
+
+    // --- 新增样式及主题配置区域 ---
+    const styleHeader = document.createElement('div');
+    styleHeader.style.cssText = 'border-top: 1px solid #e8e8e8; margin-top: 12px; padding-top: 12px; display: flex; align-items: center; justify-content: space-between; width: 100%; box-sizing: border-box;';
+    styleHeader.innerHTML = '<span style="font-size: 13px; font-weight: bold; color: #333;">样式与主题配置</span>';
+    this.container.querySelector('div').appendChild(styleHeader);
+
+    // 1. 显示主题选择
+    const modeRow = this.createLabelCellRowSelect('显示模式', {
+        options: [
+            { key: 'normal', title: '普通模式' },
+            { key: 'dark', title: '深色模式' }
+        ]
+    }, mxUtils.bind(this, function () {
+        return prop.themeMode;
+    }), mxUtils.bind(this, function (value) {
+        // 更新内存中的主题模式配置
+        prop.themeMode = value.key;
+
+        // 【优化】对于离散的选择器变更，立即同步写回单元格配置并应用样式
+        // 这从根本上避免了因为 updateGraphCellLabel() 里的修改触发的属性面板重绘，
+        // 在延迟保存定时器触发前读取老配置数据导致的“下拉框自动跳回”问题。
+        this.autoSave(null, true);
+
+        // 重新渲染画布中对应的占位文本
+        updateGraphCellLabel();
+    }));
+    this.container.querySelector('div').appendChild(modeRow.root);
+
+    // 2. 变量名称字号
+    const nameSizeRow = this.createLabelCellRowInput('名称字号', {
+        type: 'number',
+        placeholder: '默认 12'
+    }, mxUtils.bind(this, function () {
+        return prop.nameFontSize || 12;
+    }), mxUtils.bind(this, function (value) {
+        prop.nameFontSize = value ? parseInt(value) : 12;
+        this.autoSave(null, true);
+        updateGraphCellLabel();
+    }));
+    this.container.querySelector('div').appendChild(nameSizeRow.root);
+
+    // 3. 变量名称颜色
+    const nameColorRow = this.createLabelCellRowColor('名称颜色', {}, mxUtils.bind(this, function () {
+        return prop.nameColor || (prop.themeMode === 'dark' ? '#00a2ff' : '#333333');
+    }), mxUtils.bind(this, function (value) {
+        prop.nameColor = value || '';
+        // 离散配置颜色改变，立即同步保存落盘
+        this.autoSave(null, true);
+        updateGraphCellLabel();
+    }));
+    this.container.querySelector('div').appendChild(nameColorRow.root);
+
+    // 4. 数据数值字号
+    const valueSizeRow = this.createLabelCellRowInput('数据字号', {
+        type: 'number',
+        placeholder: '默认 12'
+    }, mxUtils.bind(this, function () {
+        return prop.valueFontSize || 12;
+    }), mxUtils.bind(this, function (value) {
+        prop.valueFontSize = value ? parseInt(value) : 12;
+        this.autoSave(null, true);
+        updateGraphCellLabel();
+    }));
+    this.container.querySelector('div').appendChild(valueSizeRow.root);
+
+    // 5. 数据数值颜色
+    const valueColorRow = this.createLabelCellRowColor('数据颜色', {}, mxUtils.bind(this, function () {
+        return prop.valueColor || (prop.themeMode === 'dark' ? '#ffffff' : '#333333');
+    }), mxUtils.bind(this, function (value) {
+        prop.valueColor = value || '';
+        // 离散配置颜色改变，立即同步保存落盘
+        this.autoSave(null, true);
+        updateGraphCellLabel();
+    }));
+    this.container.querySelector('div').appendChild(valueColorRow.root);
+
+    // 6. 单位字体大小
+    const unitSizeRow = this.createLabelCellRowInput('单位字体大小', {
+        type: 'number',
+        placeholder: '默认 10'
+    }, mxUtils.bind(this, function () {
+        return prop.unitFontSize !== undefined ? prop.unitFontSize : 10;
+    }), mxUtils.bind(this, function (value) {
+        prop.unitFontSize = value ? parseInt(value) : 10;
+        this.autoSave(null, true);
+        updateGraphCellLabel();
+    }));
+    this.container.querySelector('div').appendChild(unitSizeRow.root);
+
+    // 7. 单位字体颜色
+    const unitColorRow = this.createLabelCellRowColor('单位字体颜色', {}, mxUtils.bind(this, function () {
+        return prop.unitColor || '#aaaaaa';
+    }), mxUtils.bind(this, function (value) {
+        prop.unitColor = value || '';
+        this.autoSave(null, true);
+        updateGraphCellLabel();
+    }));
+    this.container.querySelector('div').appendChild(unitColorRow.root);
+
+    // 8. 行间距配置
+    const lineSpacingRow = this.createLabelCellRowInput('行间距', {
+        type: 'number',
+        placeholder: '默认 2'
+    }, mxUtils.bind(this, function () {
+        return prop.lineSpacing !== undefined ? prop.lineSpacing : 2;
+    }), mxUtils.bind(this, function (value) {
+        prop.lineSpacing = value !== '' ? parseInt(value) : 2;
+        this.autoSave(null, true);
+        updateGraphCellLabel();
+    }));
+    this.container.querySelector('div').appendChild(lineSpacingRow.root);
 };

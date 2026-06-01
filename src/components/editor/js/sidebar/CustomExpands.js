@@ -382,7 +382,9 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
         fns.push(this.createVertexTemplateEntry(s, 150, 150, '', '沸腾特效', true, '', '', mxUtils.staticImg(defaultImg), ''));
 
         // 【原「文本组件」】多变量文本
-        var textMonitorS = 'shape=label;rounded=1;fillColor=rgba(0,0,255,0.3);strokeColor=none;fontColor=#FFFFFF;align=left;verticalAlign=top;spacing=10;html=1;whiteSpace=wrap;overflow=hidden;rcDprop=textMonitorValues;rcSprop=fillOpacity;';
+        // 将默认的 align 改为 center 且 overflow 改为 fill，以便 mxGraph 在渲染 HTML 标签时，
+        // 将底层 box 与 text DOM 的宽度强行撑开为单元格实际几何宽度，从而使行内的 Flex 两端对齐布局生效，数据可贴右边框对齐。
+        var textMonitorS = 'shape=label;rounded=1;fillColor=rgba(0,0,255,0.3);strokeColor=none;fontColor=#FFFFFF;align=center;verticalAlign=top;spacing=10;html=1;whiteSpace=wrap;overflow=fill;rcDprop=textMonitorValues;rcSprop=fillOpacity;';
         var textMonitorContent = '回流污泥流量: 0.00 m³/h\n剩余污泥流量: 0.00 m³/h\n剩余污泥流量累计: 0.00 m³/h\n污泥泵池液位: 0.00 m';
         fns.push(this.addEntry('多变量文本', mxUtils.bind(this, function () {
             var cell = new mxCell(textMonitorContent, new mxGeometry(0, 0, 240, 150), textMonitorS);
