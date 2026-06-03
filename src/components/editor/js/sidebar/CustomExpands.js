@@ -320,13 +320,15 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
         s = 'text;rcDprop=textOutputValues;rcSprop=fillOpacity;html=1;strokeColor=#000000;fillColor=#FFFFFF;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=2;';
         fns.push(this.createVertexTemplateEntry(s, 200, 100, '文字', '变量文本', true, '', '', mxUtils.staticImg(defaultImg), ''));
 
+        // 统一保留为一个流动条组件，发光属性可在右侧样式面板中通过下拉菜单动态切换
         defaultImg = `/rcscada/menu/ic_menu_pip_flow.gif`;
         fns.push(this.createEdgeTemplateEntry(
             'html=1;endArrow=none;endFill=0;enableFlow=1;strokeWidth=10;strokeColor=#409eff;pipWidth=18;pipDash=20;strokeBgColor=#d3d3d3;flowDirection=1;pipRound=0;flowRound=0;',
             200, 200, '', '流动条', null, null, null, true, mxUtils.staticImg(defaultImg), ''));
-        fns.push(this.createEdgeTemplateEntry(
-            'html=1;endArrow=none;endFill=0;enableFlow=1;enableGlow=1;strokeWidth=10;strokeColor=#409eff;pipWidth=18;pipDash=20;strokeBgColor=#d3d3d3;flowDirection=1;pipRound=0;flowRound=0;glowSpeed=1;',
-            200, 200, '', '发光流动条', null, null, null, true, mxUtils.staticImg(defaultImg), ''));
+
+        defaultImg = `/rcscada/menu/ic_menu_pip_flow.gif`;
+        s = `html=1;endArrow=none;endFill=0;enableFlow=1;strokeWidth=10;strokeColor=#409eff;pipWidth=10;pipDash=20;strokeBgColor=#d3d3d3;flowDirection=1;pipRound=0;flowRound=0;flowType=normal;rcSprop=flowLineEditBtn;`;
+        fns.push(this.createEdgeTemplateEntry(s, 200, 200, '', '手绘流动条', null, null, null, true, mxUtils.staticImg(defaultImg), ''));
 
         defaultImg = `/rcscada/menu/ic_menu_trough.svg`;//troughMinScale=0;troughMaxScale=100;
         s = `shape=mxgraph.rc.mxRc_squareTrough;igBackground=1;igStroke=1;igRound=1;igDprop=commonRotateAnim,commonTwinkleAnim,commonStrokeColor,commonFontColor,singleClickEvent,doubleClickEvent;rcDprop=troughLiquidProgressValues;rcSprop=troughMinScale,troughMaxScale,troughBubbles,troughBorderWidth,troughBorderRadius,troughBorderColor,troughBackgroundColor,troughLiquidColor;troughMinScale=0;troughMaxScale=100;troughBorderWidth=5;troughBorderRadius=5;troughBorderColor=#000000;troughBackgroundColor=#FFFFFF38;troughLiquidColor=#00AAFF;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;stateValue=0;title=水槽;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
@@ -1055,5 +1057,14 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
             ;
     };
 
+
+    Sidebar.prototype.addSvgHotzonePalette = function () {
+        const fns = [];
+        let defaultImg = `/rcscada/menu/ic_menu_hotzone.svg`;
+        let s = `shape=mxgraph.rc.mxRcSvgHotzone;igStroke=1;igRound=1;igSprop=opacity;rcSprop=hotzoneFillColor,hotzoneHoverFillColor,hotzoneStrokeColor,hotzoneStrokeWidth,hotzoneOpacity,hotzoneHoverOpacity,hotzoneEditBtn;igDprop=doubleClickEvent;html=1;shadow=0;dashed=0;strokeWidth=2;strokeColor=#0078FF;hotzoneFillColor=#0078FF;hotzoneHoverFillColor=#0078FF;hotzoneStrokeColor=#0078FF;hotzoneStrokeWidth=2;hotzoneOpacity=30;hotzoneHoverOpacity=70;title=热区层;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+        fns.push(this.createVertexTemplateEntry(s, 200, 200, '', '热区层', true, '', '', mxUtils.staticImg(defaultImg), ''));
+
+        this.addPaletteFunctions('mxRc_hotzone', '热区层', false, fns);
+    };
 
 })();

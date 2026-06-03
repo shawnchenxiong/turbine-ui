@@ -2624,6 +2624,27 @@ td.mxPopupMenuIcon .geSprite-hSpacing {
   line-height: 16px;
   white-space: nowrap;
 }
+.geToolbarContainer .geToolbar .geSprite-fix-bindings {
+  background: none;
+  padding-top: 26px;
+  position: relative;
+}
+.geToolbarContainer .geToolbar .geSprite-fix-bindings::before {
+  content: "变量总览";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  font-weight: bold;
+  color: #fff;
+  background: #1890ff;
+  border-radius: 3px;
+  padding: 2px 5px;
+  letter-spacing: 0.5px;
+  line-height: 16px;
+  white-space: nowrap;
+}
 
 .geToolbarContainer .geLabel {
   width: auto;

@@ -18305,23 +18305,4 @@ var require_build = __commonJS({
 }
 });
 
-const d3 = require_build();
-export default d3;
-export const quantile = d3.quantile;
-export const scaleBand = d3.scaleBand;
-export const scaleLinear = d3.scaleLinear;
-export const min = d3.min;
-export const max = d3.max;
-export const select = d3.select;
-export const selectAll = d3.selectAll;
-export const axisBottom = d3.axisBottom;
-export const axisLeft = d3.axisLeft;
-export const event = d3.event;
-export const mouse = d3.mouse;
-export const arc = d3.arc;
-export const chord = d3.chord;
-export const descending = d3.descending;
-export const rgb = d3.rgb;
-export const ribbon = d3.ribbon;
-export const active = d3.active;
-export const zoom = d3.zoom;
+export default require_build();

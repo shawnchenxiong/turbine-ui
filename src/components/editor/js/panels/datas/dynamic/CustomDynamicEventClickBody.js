@@ -33,6 +33,7 @@ CustomDynamicEventClickBody.prototype.init = function () {
             { key: 3, title: '跳转外部网页' },
             { key: 4, title: '打开控制面板' },
             { key: 5, title: '跳转组态' },
+            { key: 6, title: '冒泡窗口' },
         ]
     }, mxUtils.bind(this, function () {
         return this.prop.clickType;
@@ -618,6 +619,60 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
         this.prop.controlPanelId = panel.id;
         this.prop.controlPanelName = panel.name;
         cpInput.value = panel.name;
+
+        // 从面板模板中提取所有已绑定的 virvarId，注册到 hasUsedPointJson
+        var panelVirvarIds = [];
+        if (panel.content) {
+            try {
+                var pContainer = document.createElement('div');
+                pContainer.style.cssText = 'position:absolute;left:-9999px;top:-9999px;width:1px;height:1px;overflow:hidden;';
+                document.body.appendChild(pContainer);
+                var pGraph = new Graph(pContainer, null, null, graph.getStylesheet(), graph.themes);
+                var pDoc = mxUtils.parseXml(panel.content);
+                var pCodec = new mxCodec(pDoc);
+                pCodec.decode(pDoc.documentElement, pGraph.getModel());
+                var pCells = pGraph.model.cells;
+                var dpropKeys = ['commonVisible','commonRotateAnim','commonTwinkleAnim','commonStrokeColor',
+                    'commonFontColor','commonValueFontColor','commonTextValues','commonScript',
+                    'openCloseValues','flowStateValues','commonFillColors'];
+                for (var pid in pCells) {
+                    var pCell = pCells[pid];
+                    if (pGraph.getModel().isRoot(pCell)) continue;
+                    var pStyle = pGraph.getCellStyle(pCell);
+                    var pRcDprop = mxUtils.getValue(pStyle, 'rcDprop', null);
+                    var pKeys = pRcDprop ? pRcDprop.split(',') : [];
+                    for (var di = 0; di < dpropKeys.length; di++) {
+                        if (pKeys.indexOf(dpropKeys[di]) === -1) pKeys.push(dpropKeys[di]);
+                    }
+                    for (var ki = 0; ki < pKeys.length; ki++) {
+                        var pVal = mxUtils.getValue(pStyle, pKeys[ki], null);
+                        if (!pVal) continue;
+                        try {
+                            var pObj = JSON.parse(decodeURIComponent(pVal));
+                            if (pObj && pObj.virvarId != null) {
+                                var vid = String(pObj.virvarId);
+                                if (panelVirvarIds.indexOf(vid) === -1) panelVirvarIds.push(vid);
+                            }
+                            if (pObj && Array.isArray(pObj.virvarIds)) {
+                                pObj.virvarIds.forEach(function(vid2) {
+                                    vid2 = String(vid2);
+                                    if (panelVirvarIds.indexOf(vid2) === -1) panelVirvarIds.push(vid2);
+                                });
+                            }
+                        } catch(e) {}
+                    }
+                }
+                pGraph.destroy();
+                document.body.removeChild(pContainer);
+            } catch(e) {
+                console.error('[普通面板] 解析面板XML提取virvarId失败:', e);
+            }
+        }
+        if (panelVirvarIds.length > 0) {
+            this.prop.controlPanelVirvarIds = panelVirvarIds;
+            console.log('[普通面板] 提取到已绑定变量ID:', panelVirvarIds.length, '个');
+        }
+
         if (this.format && this.format.autoSaveDynamicData) {
             this.format.autoSaveDynamicData(this.prop);
         }
@@ -749,11 +804,79 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
                 variableName: info.item.variableName || null
             };
         });
-        
+
         cpInput.value = panel.name;
-        if (this.format && this.format.autoSaveDynamicData) {
-            this.format.autoSaveDynamicData(this.prop);
+
+        // [修复] 同步写入 cell 样式，确保 controlPanelBindings 立即可被 getHasUsedPointJson 扫描到
+        var edUi = this.editorUi;
+        var graph = edUi.editor.graph;
+        var ss = edUi.getSelectionState();
+        if (ss.cells && ss.cells.length > 0) {
+            var propSnapshot = JSON.stringify(this.prop);
+            var dropValues = encodeURIComponent(propSnapshot);
+            graph.getModel().beginUpdate();
+            try {
+                graph.setCellStyles(this.prop.dpropKey, dropValues, ss.cells);
+            } finally {
+                graph.getModel().endUpdate();
+            }
         }
+
+        // 获取原有的 virvarJson 列表并合并此次匹配生成的系统虚拟变量
+        var oldVirvars = [];
+        try {
+            var virvarJsonStr = edUi.GLOBAL_CONFIG.device && edUi.GLOBAL_CONFIG.device.virvarJson;
+            if (virvarJsonStr) {
+                oldVirvars = JSON.parse(virvarJsonStr) || [];
+            }
+        } catch(e) {}
+
+        var virvarMap = {};
+        oldVirvars.forEach(function(vv) {
+            if (vv && vv.id) virvarMap[String(vv.id)] = vv;
+        });
+
+        // 将此次绑定的所有正则匹配点位生成对应的虚拟变量，并合并去重
+        bindingInfoList.forEach(function(info) {
+            if (info.matched && info.rawPoint) {
+                var vid = 'regex_' + String(info.rawPoint.id);
+                var newVv = {
+                    id: vid,
+                    name: info.rawPoint.name || info.targetRemark,
+                    remark: info.rawPoint.remark || info.targetRemark,
+                    templeteId: info.rawPoint.templeteId,
+                    valueType: info.rawPoint.valueType != null ? info.rawPoint.valueType : 2,
+                    defaultValue: info.rawPoint.defaultValue != null ? info.rawPoint.defaultValue : '',
+                    pointId: info.rawPoint.id,
+                    sxDeviceId: info.rawPoint.deviceId,
+                    points: [info.pointKey],
+                    sys: true,
+                    customFunc: 'const params = arguments[0];\nconst defaultValue = arguments[1];\nif(!params || params.length <= 0) return defaultValue;\nreturn params[0];'
+                };
+                virvarMap[vid] = newVv;
+            }
+        });
+
+        var mergedVirvars = Object.keys(virvarMap).map(function(key) { return virvarMap[key]; });
+        var newVirvarJson = JSON.stringify(mergedVirvars);
+        edUi.GLOBAL_CONFIG.device.virvarJson = newVirvarJson;
+
+        // 重新扫描画布以同步更新 hasUsedPointJson
+        if (typeof edUi.updateHasUsedPointJson === 'function') {
+            edUi.updateHasUsedPointJson();
+        }
+
+        // 调用后端接口，同时保存 hasUsedPointJson 和 virvarJson，确保运行时 MQTT 能够完成订阅注册
+        api.saveConfigurationInfo({
+            id: edUi.GLOBAL_CONFIG.deviceId,
+            hasUsedPointJson: edUi.GLOBAL_CONFIG.device.hasUsedPointJson,
+            virvarJson: edUi.GLOBAL_CONFIG.device.virvarJson,
+            content: edUi.GLOBAL_CONFIG.device.content || undefined,
+        }).then(function () {
+            console.log('[事件绑定控制面板] hasUsedPointJson 与 virvarJson 持久化成功');
+        }).catch(function (e) {
+            console.error('[事件绑定控制面板] 持久化失败:', e);
+        });
     }
 };
 
@@ -814,7 +937,7 @@ CustomDynamicEventClickBody.prototype.showBindingConfirmDialog = function (panel
         overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:99999;display:flex;align-items:center;justify-content:center;';
 
         var dialog = document.createElement('div');
-        dialog.style.cssText = 'background:#fff;border-radius:6px;box-shadow:0 4px 20px rgba(0,0,0,0.3);min-width:460px;max-width:680px;max-height:80vh;display:flex;flex-direction:column;font-family:Arial,sans-serif;';
+        dialog.style.cssText = 'background:#fff;border-radius:6px;box-shadow:0 4px 20px rgba(0,0,0,0.3);min-width:780px;max-width:1000px;width:80vw;max-height:85vh;display:flex;flex-direction:column;font-family:Arial,sans-serif;';
 
         // 标题
         var header = document.createElement('div');
@@ -857,18 +980,116 @@ CustomDynamicEventClickBody.prototype.showBindingConfirmDialog = function (panel
             tip.innerText = '运行时，面板组件将按以下规则匹配点位（共 ' + bindingInfoList.length + ' 项，匹配 ' + matchedCount + ' / 未匹配 ' + (bindingInfoList.length - matchedCount) + '）：';
             body.appendChild(tip);
 
+            // 读取本地记忆的列宽，确保进行严格的安全校验与非空防错
+            var defaultWidths = [120, 110, 120, 180, 140, 180];
+            var savedWidths = null;
+            try {
+                var savedWidthsStr = localStorage.getItem('rc_cp_binding_col_widths');
+                if (savedWidthsStr) {
+                    var parsed = JSON.parse(savedWidthsStr);
+                    // 严格校验：必须为包含6个有效数值的数组，且单列宽度在 50px 到 1000px 之间
+                    if (Array.isArray(parsed) && parsed.length === 6) {
+                        var isValid = true;
+                        for (var wIdx = 0; wIdx < parsed.length; wIdx++) {
+                            var wVal = Number(parsed[wIdx]);
+                            if (isNaN(wVal) || wVal < 50 || wVal > 1000) {
+                                isValid = false;
+                                break;
+                            }
+                        }
+                        if (isValid) {
+                            savedWidths = parsed.map(Number);
+                        }
+                    }
+                }
+            } catch(e) {
+                console.warn('[事件绑定预览] 读取本地列宽记忆失败，采用默认值:', e);
+            }
+            var colWidths = savedWidths || defaultWidths;
+
+            // 计算表格总宽度的辅助函数
+            var getTableTotalWidth = function (widths) {
+                var sum = 0;
+                for (var wIdx = 0; wIdx < widths.length; wIdx++) {
+                    sum += widths[wIdx];
+                }
+                return sum;
+            };
+
+            // 创建外层滚动包裹容器，避免大表格溢出或挤压中文列，隔绝提示文本与表格的滚动影响
+            var tableWrapper = document.createElement('div');
+            tableWrapper.style.cssText = 'width:100%;overflow-x:auto;margin-top:12px;border:1px solid #f0f0f0;border-radius:4px;box-sizing:border-box;';
+
+            // 创建表格，并根据列宽之和分配初始总像素宽度，开启固定布局
             var table = document.createElement('table');
-            table.style.cssText = 'width:100%;border-collapse:collapse;font-size:12px;';
+            table.style.cssText = 'width:' + getTableTotalWidth(colWidths) + 'px;border-collapse:collapse;font-size:12px;table-layout:fixed;word-break:break-all;';
 
             var thead = document.createElement('thead');
-            thead.innerHTML = '<tr style="background:#fafafa;">'
-                + '<th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e8e8e8;color:#666;width:100px;">所属控件</th>'
-                + '<th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e8e8e8;color:#666;width:100px;">数据栏属性</th>'
-                + '<th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e8e8e8;color:#666;width:120px;">正则功能字段</th>'
-                + '<th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e8e8e8;color:#666;">匹配规则 (SN / 功能)</th>'
-                + '<th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e8e8e8;color:#666;">匹配点位</th>'
-                + '<th style="padding:8px 10px;text-align:left;border-bottom:2px solid #e8e8e8;color:#666;">点位Key</th>'
-                + '</tr>';
+            var headerTr = document.createElement('tr');
+            headerTr.style.background = '#fafafa';
+
+            var headers = [
+                { name: '所属控件', key: 'col0' },
+                { name: '数据栏属性', key: 'col1' },
+                { name: '正则功能字段', key: 'col2' },
+                { name: '匹配规则 (SN / 功能)', key: 'col3' },
+                { name: '匹配点位', key: 'col4' },
+                { name: '点位Key', key: 'col5' }
+            ];
+
+            headers.forEach(function (h, index) {
+                var th = document.createElement('th');
+                th.style.cssText = 'padding:10px 8px;text-align:left;border-bottom:2px solid #e8e8e8;color:#666;position:relative;overflow:visible;box-sizing:border-box;font-weight:bold;';
+                th.style.width = colWidths[index] + 'px';
+                th.innerText = h.name;
+
+                // 拖拽手柄，增加易触及性且与单元格右边框对齐
+                var handle = document.createElement('div');
+                handle.style.cssText = 'position:absolute;top:0;right:0;width:6px;height:100%;cursor:col-resize;z-index:10;user-select:none;border-right:1px solid transparent;';
+                
+                // 悬浮高亮反馈，提示用户这是可拖拽区域
+                handle.onmouseover = function() { this.style.borderRight = '2px solid #1890ff'; };
+                handle.onmouseout = function() { this.style.borderRight = '1px solid transparent'; };
+
+                handle.addEventListener('mousedown', function (e) {
+                    e.preventDefault();
+                    var startX = e.clientX;
+                    var startWidth = th.offsetWidth;
+                    
+                    // 拖拽遮罩，防止拖拽过程中鼠标指针变乱或文字被意外选中
+                    var dragMask = document.createElement('div');
+                    dragMask.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;cursor:col-resize;z-index:999999;background:transparent;';
+                    document.body.appendChild(dragMask);
+
+                    var onMouseMove = function (moveEvent) {
+                        var diff = moveEvent.clientX - startX;
+                        var finalWidth = Math.max(50, startWidth + diff);
+                        th.style.width = finalWidth + 'px';
+                        colWidths[index] = finalWidth;
+                        // 动态更新表格的总宽度，确保当前列扩宽时不会挤压其他列
+                        table.style.width = getTableTotalWidth(colWidths) + 'px';
+                    };
+
+                    var onMouseUp = function () {
+                        document.removeEventListener('mousemove', onMouseMove);
+                        document.removeEventListener('mouseup', onMouseUp);
+                        if (dragMask.parentNode) {
+                            dragMask.parentNode.removeChild(dragMask);
+                        }
+                        // 记忆本地列宽到 localStorage
+                        try {
+                            localStorage.setItem('rc_cp_binding_col_widths', JSON.stringify(colWidths));
+                        } catch (err) {}
+                    };
+
+                    document.addEventListener('mousemove', onMouseMove);
+                    document.addEventListener('mouseup', onMouseUp);
+                });
+
+                th.appendChild(handle);
+                headerTr.appendChild(th);
+            });
+            thead.appendChild(headerTr);
             table.appendChild(thead);
 
             var tbody = document.createElement('tbody');
@@ -909,17 +1130,17 @@ CustomDynamicEventClickBody.prototype.showBindingConfirmDialog = function (panel
                     pointHtml = '<span style="color:' + statusColor + ';">未匹配</span>';
                 }
 
-                tr.innerHTML = '<td style="padding:7px 10px;color:#333;">' + cellNameHtml + '</td>'
-                    + '<td style="padding:7px 10px;color:#333;">' + propNameHtml + '</td>'
-                    + '<td style="padding:7px 10px;font-weight:bold;">' + regexFuncHtml + '</td>'
-                    + '<td style="padding:7px 10px;color:#666;">' + escapeHtml(info.targetRemark) + '</td>'
-                    + '<td style="padding:7px 10px;">' + pointHtml + '</td>'
-                    + '<td style="padding:7px 10px;color:#666;">' + escapeHtml(info.pointKey || '-') + '</td>';
+                tr.innerHTML = '<td style="padding:8px 6px;color:#333;vertical-align:middle;box-sizing:border-box;">' + cellNameHtml + '</td>'
+                    + '<td style="padding:8px 6px;color:#333;vertical-align:middle;box-sizing:border-box;">' + propNameHtml + '</td>'
+                    + '<td style="padding:8px 6px;font-weight:bold;vertical-align:middle;box-sizing:border-box;">' + regexFuncHtml + '</td>'
+                    + '<td style="padding:8px 6px;color:#666;vertical-align:middle;box-sizing:border-box;">' + escapeHtml(info.targetRemark) + '</td>'
+                    + '<td style="padding:8px 6px;vertical-align:middle;box-sizing:border-box;">' + pointHtml + '</td>'
+                    + '<td style="padding:8px 6px;color:#666;vertical-align:middle;box-sizing:border-box;">' + escapeHtml(info.pointKey || '-') + '</td>';
                 tbody.appendChild(tr);
             }
             table.appendChild(tbody);
             
-            // Attach click listeners for "jump" functionality
+            // 绑定跳转事件
             var jumpBtns = table.querySelectorAll('.jump-point-btn');
             for (var btnIndex = 0; btnIndex < jumpBtns.length; btnIndex++) {
                 jumpBtns[btnIndex].addEventListener('click', function (e) {
@@ -931,7 +1152,6 @@ CustomDynamicEventClickBody.prototype.showBindingConfirmDialog = function (panel
                     var jeecgBaseUrl = 'http://localhost:3000';
                     try {
                         if (window.opener && window.opener.location && window.opener.location.origin) {
-                            // If it's a valid origin string, use it (might be the same host but different port)
                             jeecgBaseUrl = window.opener.location.origin;
                         }
                     } catch (err) {}
@@ -943,7 +1163,8 @@ CustomDynamicEventClickBody.prototype.showBindingConfirmDialog = function (panel
                     window.open(targetUrl, '_blank');
                 });
             }
-            body.appendChild(table);
+            tableWrapper.appendChild(table);
+            body.appendChild(tableWrapper);
         }
         dialog.appendChild(body);
 
