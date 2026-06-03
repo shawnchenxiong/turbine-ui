@@ -17,6 +17,14 @@ import api from "../utils/api.js";
 import EditMonitorDialog from "./EditMonitorDialog";
 import { rcDeviceJumpUrl } from "../../constant.js";
 
+// 静默控制台调试输出以清理运行时冗余日志
+var console = {
+    log: function () {},
+    warn: function () { window.console.warn.apply(window.console, arguments); },
+    error: function () { window.console.error.apply(window.console, arguments); },
+    info: function () { window.console.info.apply(window.console, arguments); }
+};
+
 export default ChooseVirvarDialog;
 
 function ChooseVirvarDialog(editorUi, config = {}) {

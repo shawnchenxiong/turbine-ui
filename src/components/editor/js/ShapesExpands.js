@@ -115,6 +115,10 @@ import mxRc_miniGauge from "./expands/mxRc_miniGauge";
 import mxRc_sevenSegmentDisplay from "./expands/mxRc_sevenSegmentDisplay";
 // 三维七段数码管组件
 import mxRc_3dSevenSegmentDisplay from "./expands/mxRc_3dSevenSegmentDisplay";
+// SVG热区层组件 - 支持自定义形状热区、悬停高亮
+import mxRc_svgHotzone from "./expands/mxRc_svgHotzone";
+// 导入手绘流动条控制逻辑，确保 window.__svgFlowLineStartDraw 全局绘制函数加载并注册
+import './expands/mxRc_svgFlowLine';
 
 export { ShapesExpands };
 
@@ -7425,3 +7429,4 @@ mxFloorplanDoorDoubleAction.prototype.background = function (c, x, y, w, h) {
 };
 
 mxCellRenderer.registerShape(mxFloorplanDoorDoubleAction.prototype.cst.DOOR_DOUBLE_ACTION, mxFloorplanDoorDoubleAction);
+mxCellRenderer.registerShape(mxRc_svgHotzone.prototype.cst.SHAPE_NAME, mxRc_svgHotzone);

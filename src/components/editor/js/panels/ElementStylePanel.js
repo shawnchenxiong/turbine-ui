@@ -158,7 +158,7 @@ ElementStylePanel.prototype.addChangeToFlowPipView = function (ss){
 }
 ElementStylePanel.prototype.loadCustomViewStyle = function (ss, filter){
     if(ss.cells && ss.cells.length > 0){
-        let isLine = ss.edges.length > 0 && ss.vertices.length === 0 && ss.lineJumps;
+        let isLine = ss.edges.length > 0 && ss.vertices.length === 0;
         if(!isLine){
             let rcSprop = mxUtils.getValue(ss.style, 'rcSprop', null);
             if(mxUtils.isNullOrUndefined(rcSprop) || rcSprop.trim().length === 0) return;
@@ -1065,7 +1065,8 @@ ElementStylePanel.prototype.addFillView = function (ss) {
 };
 
 ElementStylePanel.prototype.addStrokeView = function (ss) {
-    const isFlowPip = ss.style['enableFlow'] == 1 && ss.cells && ss.cells.length === 1 && ss.edges && ss.edges.length === 1 && ss.lineJumps;
+    // 判定是否为流动条（单条启用流动的边）。移除对 ss.lineJumps 的依赖，以保持手绘和常规流动条在面板上样式对齐一致
+    const isFlowPip = ss.style['enableFlow'] == 1 && ss.cells && ss.cells.length === 1 && ss.edges && ss.edges.length === 1;
     const graph = this.editorUi.editor.graph;
     const ui = this.editorUi;
     const strokeKey = ss.style.shape === 'image' ? mxConstants.STYLE_IMAGE_BORDER : mxConstants.STYLE_STROKECOLOR;

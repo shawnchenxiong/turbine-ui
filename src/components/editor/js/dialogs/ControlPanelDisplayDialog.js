@@ -3,6 +3,14 @@ import { Graph } from "../Graph";
 import api from "../utils/api";
 import { StaticPointPropMap } from "../panels/datas/StaticPropMap";
 
+// 静默控制台调试输出以清理运行时冗余日志
+var console = {
+    log: function () {},
+    warn: function () { window.console.warn.apply(window.console, arguments); },
+    error: function () { window.console.error.apply(window.console, arguments); },
+    info: function () { window.console.info.apply(window.console, arguments); }
+};
+
 export default ControlPanelDisplayDialog;
 
 // 页面 session 级内存缓存：原始 XML 缓存和预载绑定后的 XML 缓存
@@ -744,8 +752,9 @@ ControlPanelDisplayDialog.prototype.applyRegexBindings = async function (graph) 
     // 补充系统虚拟变量：从 rcVariableList 生成与 genDefaultVirvarList 一致的系统虚拟变量
     // 确保即使 virvarJson 中没有保存过，也能通过 pointId/pointKey 找到正确的系统虚拟变量
     var sysVirvarFromRc = rcVarList.map(function (item, i) {
+        // Google 编程规范：优先采用 stable 且唯一的 dwkey 作为系统虚拟变量唯一标识符 id；若 dwkey 不存在则降级为数字索引
         return {
-            id: i + '',
+            id: item.dwkey || (i + ''),
             name: item.name,
             templeteId: item.templeteId,
             valueType: item.valueType,

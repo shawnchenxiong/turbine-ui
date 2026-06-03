@@ -40,7 +40,10 @@ CustomStaticStyleView.prototype.init = function () {
                 console.log('[CustomStaticStyleView] rcSprop数组:', rcSprop);
                 if (rcSprop.length > 0) {
                     for (let i = 0; i < rcSprop.length; i++) {
-                        let prop = JSON.parse(JSON.stringify(StaticStylePropMap[rcSprop[i]]));
+                        let origProp = StaticStylePropMap[rcSprop[i]];
+                        if (!origProp) continue;
+                        let prop = JSON.parse(JSON.stringify(origProp));
+                        if (origProp && origProp.onClick) prop.onClick = origProp.onClick;
                         console.log('[CustomStaticStyleView] 加载属性:', rcSprop[i], prop);
                         if (mxUtils.isNotNullOrUndefined(prop) && shouldRender(prop)) {
                             this.genCellWithProp(prop);
@@ -53,17 +56,26 @@ CustomStaticStyleView.prototype.init = function () {
         }
         showComm = false;
     }
-    if(ss.cells && ss.cells.length === 1 && ss.edges && ss.edges.length === 1 && ss.lineJumps){
+    if(ss.cells && ss.cells.length === 1 && ss.edges && ss.edges.length === 1){
         let cellStyle = graph.getCellStyle(ss.cells[0]);
         let rcCommonSprops = [];
         if(cellStyle.enableFlow == '1'){
+            // 常用流动条/管属性：首排加入“流动条类型”下拉，发光频率根据其选择动态展示
             rcCommonSprops.push(...[
-                'flowFluidWidth', 'flowFluidColor','flowPipWidth',
+                'flowType', 'flowFluidWidth', 'flowFluidColor','flowPipWidth',
                 'flowPipDashWidth','flowPipColor','flowDirection',
-                'pipRound', 'flowRound'
+                'pipRound', 'flowRound', 'glowSpeed',
+                'arrowTrailWidth', 'arrowTrailColor',
+                'arrowWidth', 'arrowLength', 'arrowColor'
             ]);
-            if(cellStyle.enableGlow == '1'){
-                rcCommonSprops.push('glowSpeed');
+        }
+        let rcSpropStr = mxUtils.getValue(cellStyle, 'rcSprop', null);
+        if (mxUtils.isNotNullOrUndefined(rcSpropStr) && rcSpropStr.trim().length > 0) {
+            let rcSpropArr = rcSpropStr.trim().split(',');
+            for (let i = 0; i < rcSpropArr.length; i++) {
+                if (rcCommonSprops.indexOf(rcSpropArr[i]) === -1) {
+                    rcCommonSprops.push(rcSpropArr[i]);
+                }
             }
         }
         if(mxUtils.isNotNullOrUndefined(cellStyle.igSprop)){
@@ -71,7 +83,10 @@ CustomStaticStyleView.prototype.init = function () {
             rcCommonSprops = rcCommonSprops.filter(item => ignoreArr.indexOf(item) ===-1);
         }
         for (let i = 0; i < rcCommonSprops.length; i++) {
-            let prop = JSON.parse(JSON.stringify(StaticStylePropMap[rcCommonSprops[i]]));
+            let origProp = StaticStylePropMap[rcCommonSprops[i]];
+            if (!origProp) continue;
+            let prop = JSON.parse(JSON.stringify(origProp));
+            if (origProp && origProp.onClick) prop.onClick = origProp.onClick;
             if (mxUtils.isNotNullOrUndefined(prop) && shouldRender(prop)) {
                 this.genCellWithProp(prop);
             }
@@ -88,7 +103,10 @@ CustomStaticStyleView.prototype.init = function () {
             rcCommonSprops = rcCommonSprops.filter(item => ignoreArr.indexOf(item) ===-1);
         }
         for (let i = 0; i < rcCommonSprops.length; i++) {
-            let prop = JSON.parse(JSON.stringify(StaticStylePropMap[rcCommonSprops[i]]));
+            let origProp = StaticStylePropMap[rcCommonSprops[i]];
+            if (!origProp) continue;
+            let prop = JSON.parse(JSON.stringify(origProp));
+            if (origProp && origProp.onClick) prop.onClick = origProp.onClick;
             if (mxUtils.isNotNullOrUndefined(prop) && shouldRender(prop)) {
                 this.genCellWithProp(prop);
             }
@@ -200,6 +218,17 @@ CustomStaticStyleView.prototype.genCellWithProp = function (prop) {
             }
         }));
         this.container.appendChild(setSwitchCellRow.root);
+    }else if (prop.type === 'button') {
+        let rowDiv = this.createTag('div', '');
+        rowDiv.style.cssText = 'padding:8px 12px;';
+        let btn = document.createElement('button');
+        btn.textContent = prop.name;
+        btn.style.cssText = 'width:100%;padding:6px 0;border:none;border-radius:4px;background:#409eff;color:#fff;font-size:12px;cursor:pointer;';
+        btn.addEventListener('click', mxUtils.bind(this, function() {
+            if (prop.onClick) prop.onClick(ss.cells[0], graph, this.editorUi);
+        }));
+        rowDiv.appendChild(btn);
+        this.container.appendChild(rowDiv);
     }else if (prop.type === 'virvar') {
         let row = this.createLabelCellRowChooseVirvarCell(prop.name, prop.config, mxUtils.bind(this, function () {
             let cellStyle = mxUtils.getCellStyleWithStr(graph.getModel().getStyle(ss.cells[0]));

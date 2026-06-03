@@ -25,6 +25,14 @@ import {mxUtils} from "../../core/mxgraph";
 import BaseDialog from "./BaseDialog";
 import api from "../utils/api.js";
 
+// 静默控制台调试输出以清理运行时冗余日志
+var console = {
+    log: function () {},
+    warn: function () { window.console.warn.apply(window.console, arguments); },
+    error: function () { window.console.error.apply(window.console, arguments); },
+    info: function () { window.console.info.apply(window.console, arguments); }
+};
+
 export default PointSetDialog;
 
 function PointSetDialog(editorUi, config) {
@@ -423,8 +431,9 @@ VirtualVariablePanel.prototype.genDefaultVirvarList = function () {
     let sysVirvarList = []
     if (this.pointList.length > 0) {
         sysVirvarList = this.pointList.map((item, i) => {
+            // Google 编程规范：优先采用 stable 且唯一的 dwkey 作为系统虚拟变量唯一标识符 id；若 dwkey 不存在则降级为数字索引
             return {
-                id: i + '',
+                id: item.dwkey || (i + ''),
                 name: `${item.name}`,
                 templeteId: item.templeteId,
                 valueType: item.valueType,
@@ -433,10 +442,7 @@ VirtualVariablePanel.prototype.genDefaultVirvarList = function () {
                 sxDeviceId: item.deviceId,
                 points: [item.dwkey],
                 sys: true,
-                customFunc: `const params = arguments[0];
-const defaultValue = arguments[1];
-if(!params || params.length <= 0) return defaultValue;
-return params[0];`,
+                customFunc: `const params = arguments[0];\nconst defaultValue = arguments[1];\nif(!params || params.length <= 0) return defaultValue;\nreturn params[0];`,
             }
         })
     }
@@ -633,6 +639,26 @@ VirtualVariablePanel.prototype.loadVirvarSettingPanel = function () {
         // 设置当前虚拟变量的 点位key 和 key对应的标签
         this.currentVirvar.points = options ? options.map(item => item.key) : null;
         this.currentVirvar.pointsLabel = options ? options.map(item => item.title) : null;
+
+        // Google 编程规范：基于所选择的第一个点位的 dwkey，在模板内置变量列表中检索对应的物理点位
+        // 从而完整回填虚拟变量的 pointId (物理点位 ID) 与 sxDeviceId (设备 ID)，避免保存时字段为 null 导致后端校验失败
+        if (options && options.length > 0) {
+            const firstKey = options[0].key;
+            const matchedPoint = this.pointList.find(function (p) {
+                return p.dwkey === firstKey;
+            });
+            if (matchedPoint) {
+                this.currentVirvar.pointId = matchedPoint.id;
+                this.currentVirvar.sxDeviceId = matchedPoint.deviceId;
+            } else {
+                this.currentVirvar.pointId = null;
+                this.currentVirvar.sxDeviceId = null;
+            }
+        } else {
+            this.currentVirvar.pointId = null;
+            this.currentVirvar.sxDeviceId = null;
+        }
+
         // 将图例和点位key存储到浏览器缓存里
         localStorage.setItem('echartsSeriesKey' + this.currentVirvar.id, this.currentVirvar.points);
         localStorage.setItem('echartsLegend' + this.currentVirvar.id, this.currentVirvar.pointsLabel);

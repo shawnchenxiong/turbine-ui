@@ -22,6 +22,15 @@ import ControlPanelDisplayDialog from './js/dialogs/ControlPanelDisplayDialog';
 import DataDetailPanelDialog from './js/dialogs/DataDetailPanelDialog';
 import ConfigurablePanelDialog from './js/dialogs/ConfigurablePanelDialog';
 import { StaticPointPropMap } from './js/panels/datas/StaticPropMap';
+
+// 静默控制台调试输出以清理运行时冗余日志
+var console = {
+    log: function () {},
+    warn: function () { window.console.warn.apply(window.console, arguments); },
+    error: function () { window.console.error.apply(window.console, arguments); },
+    info: function () { window.console.info.apply(window.console, arguments); }
+};
+
 //getStencil
 export default App;
 
@@ -128,12 +137,19 @@ App.main = function (root, options, callback) {
 App.prototype.init = function () {
     EditorUi.prototype.init.apply(this, arguments);
 
-    // 二沉池 (Erchenchi): 监听样式变化以触发展示状态、指示灯和其他动态属性的即时刷新
+    // 二沉池 (Erchenchi): 监听样式变化以触展示状态、指示灯和其他动态属性的即时刷新
     this.addListener('styleChanged', mxUtils.bind(this, function (sender, evt) {
+        if (this._isMappingDprops) {
+            return; // 正在进行动态属性映射，忽略内部的样式变更事件，防止死循环
+        }
         const cells = evt.getProperty('cells');
         const graph = this.editor.graph;
         if (cells && cells.length > 0) {
             cells.forEach(cell => {
+                // 如果是用户手动修改样式或外部非 mapping 逻辑导致的样式变化，清空缓存，确保下次映射时使用最新样式
+                if (cell._styleValueCache) {
+                    delete cell._styleValueCache;
+                }
                 this.mappingCellDprop(graph, cell);
             });
         }
@@ -2790,6 +2806,16 @@ App.prototype.doDeviceDatas = function (message) {
 };
 
 App.prototype.mappingCellDprop = function (graph, oneCell) {
+    if (this._isMappingDprops) return;
+    this._isMappingDprops = true;
+    try {
+        this._doMappingCellDprop(graph, oneCell);
+    } finally {
+        this._isMappingDprops = false;
+    }
+};
+
+App.prototype._doMappingCellDprop = function (graph, oneCell) {
     let cellStyle = graph.getCellStyle(oneCell);
     // console.log('mappingCellDprop---cellStyle', cellStyle, oneCell);
     let rcCommonDprops = [
@@ -2928,16 +2954,21 @@ App.prototype.mappingCellDprop = function (graph, oneCell) {
                         // 【优化】采用 Flex Column 结构，增加 box-sizing: border-box 并添加 10px 内边距
                         outputValue = `<div style="display: flex !important; flex-direction: column !important; align-items: stretch !important; width: 100% !important; box-sizing: border-box !important; height: auto !important; border: none !important; margin: 0 !important; padding: 10px !important; overflow: hidden !important;">${htmlRows}</div>`;
 
-                        // 运行期动态确保 Cell 样式包含 html=1，并同步强力注入顶格对齐 (verticalAlign=top)、居中对齐 (align=center) 以及拉伸对齐 (overflow=fill) 样式，
-                        // 彻底清除可能残留的 bottom/middle 样式导致文字沉底，同时解决 Flex 两端对齐无法贴紧右边框的问题。
-                        graph.getModel().beginUpdate();
-                        try {
-                            graph.setCellStyles('html', '1', [oneCell]);
-                            graph.setCellStyles('verticalAlign', 'top', [oneCell]);
-                            graph.setCellStyles('align', 'center', [oneCell]);
-                            graph.setCellStyles('overflow', 'fill', [oneCell]);
-                        } finally {
-                            graph.getModel().endUpdate();
+                        var curHtml = mxUtils.getValue(cellStyle, 'html', '');
+                        var curVerticalAlign = mxUtils.getValue(cellStyle, 'verticalAlign', '');
+                        var curAlign = mxUtils.getValue(cellStyle, 'align', '');
+                        var curOverflow = mxUtils.getValue(cellStyle, 'overflow', '');
+
+                        if (curHtml !== '1' || curVerticalAlign !== 'top' || curAlign !== 'center' || curOverflow !== 'fill') {
+                            graph.getModel().beginUpdate();
+                            try {
+                                if (curHtml !== '1') graph.setCellStyles('html', '1', [oneCell]);
+                                if (curVerticalAlign !== 'top') graph.setCellStyles('verticalAlign', 'top', [oneCell]);
+                                if (curAlign !== 'center') graph.setCellStyles('align', 'center', [oneCell]);
+                                if (curOverflow !== 'fill') graph.setCellStyles('overflow', 'fill', [oneCell]);
+                            } finally {
+                                graph.getModel().endUpdate();
+                            }
                         }
                     } else if (hasValidVirvar) {
                         outputValue = this.virvarValueMap[rcDpropValue.virvarId];
@@ -3481,25 +3512,36 @@ App.prototype.setDpropValueKeyData = function (graph, oneCell, cellStyle, rcDpro
             this.updateSwitchVisual(graph, oneCell, outputValue);
 
             // 根据是否开启了下发控制，设置鼠标悬浮时的 cursor 样式
-            if (rcDpropValue.isControl) {
-                graph.setCellStyles('cursor', 'pointer', [oneCell]);
-            } else {
-                graph.setCellStyles('cursor', 'default', [oneCell]);
+            var curCursor = mxUtils.getValue(cellStyle, 'cursor', '');
+            var targetCursor = rcDpropValue.isControl ? 'pointer' : 'default';
+            if (curCursor !== targetCursor) {
+                graph.setCellStyles('cursor', targetCursor, [oneCell]);
             }
         }
 
+        // Google 编程规范：引入本地缓存比对，解决 mxGraph 在样式字符串解析时遇到分号 (;) 或等号 (=) 导致的截断不匹配问题
+        oneCell._styleValueCache = oneCell._styleValueCache || {};
+        let cachedValue = oneCell._styleValueCache[key];
         let keyStyleValue = mxUtils.getValue(cellStyle, key, null);
-        if (keyStyleValue != outputValue) {
+
+        // 只有当缓存的值与当前输出值不一致，或者没有缓存且样式表中的值与输出值不一致时，才执行更新
+        if (cachedValue !== outputValue && keyStyleValue != outputValue) {
             graph.getModel().beginUpdate();
             try {
                 let cells = [oneCell];
                 graph.setCellStyles(key, outputValue, cells);
+
+                // 同步更新缓存
+                oneCell._styleValueCache[key] = outputValue;
+
                 // fontColor 动态变更时，同步更新 dataDisplay 组件的标题和单位颜色
                 if (key === 'fontColor') {
                     var erchenchiType = mxUtils.getValue(cellStyle, 'erchenchiType', null);
                     if (erchenchiType === 'dataDisplay' || erchenchiType === 'dataDetailDisplay') {
                         graph.setCellStyles('dataTitleFontColor', outputValue, cells);
                         graph.setCellStyles('dataUnitFontColor', outputValue, cells);
+                        oneCell._styleValueCache['dataTitleFontColor'] = outputValue;
+                        oneCell._styleValueCache['dataUnitFontColor'] = outputValue;
                     } else {
                         graph.updateLabelElements(cells, function (elt) {
                             elt.removeAttribute('color');
@@ -3512,6 +3554,9 @@ App.prototype.setDpropValueKeyData = function (graph, oneCell, cellStyle, rcDpro
                 graph.getModel().endUpdate();
             }
             console.log(`setDpropValueKeyData, style:${key}, value:${outputValue}`);
+        } else if (cachedValue !== outputValue) {
+            // 即使本次判定不需要更新 graph，也要同步更新内存缓存的值
+            oneCell._styleValueCache[key] = outputValue;
         }
     } else if (rcDpropValue.key.startsWith('script:')) {
         if (outputValue == null) {
@@ -3539,6 +3584,14 @@ App.prototype.updateSwitchVisual = function (graph, cell, value) {
     let closeStateImg = mxUtils.getValue(cellStyle, 'closeStateImg', '');
     let openLabel = mxUtils.getValue(cellStyle, 'switchOpenLabel', 'ON');
     let closeLabel = mxUtils.getValue(cellStyle, 'switchCloseLabel', 'OFF');
+
+    let targetStateVal = (value == 1 || value == '1' || value == true || value == 'true') ? '1' : '0';
+    let currentStateVal = mxUtils.getValue(cellStyle, 'stateValue', '');
+
+    // 性能优化：避免在状态未改变时触发频繁的样式更新导致的内存泄漏
+    if (currentStateVal === targetStateVal) {
+        return;
+    }
 
     // 图片模式：如果设置了图片，直接更新 stateValue
     if (openStateImg || closeStateImg) {

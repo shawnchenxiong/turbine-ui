@@ -492,7 +492,7 @@ Sidebar.prototype.categoryMenus = [
         checkedSrc: mxUtils.staticImg('/rcscada/menu/ic_menu_control_check.svg'),
         checked: false,
         // 注意：addCustomSpecialEffectsPalette 已是空函数（特效已合并到变量控制），不再需要调用
-        funcNames: ['addCustomStateImagePalette', 'addControlPanelPalette'],
+        funcNames: ['addCustomStateImagePalette', 'addSvgHotzonePalette', 'addControlPanelPalette'],
     },
 
     {

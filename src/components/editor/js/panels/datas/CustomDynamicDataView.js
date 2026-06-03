@@ -105,7 +105,7 @@ CustomDynamicDataView.prototype.init = function () {
         let rcCommonDprops = [
             'commonVisible', 'commonRotateAnim', 'commonTwinkleAnim',
             'commonStrokeColor', 'commonFontColor', 'commonValueFontColor', 'commonTextValues',
-            'singleClickEvent', 'doubleClickEvent'
+            'singleClickEvent', 'doubleClickEvent', 'hoverEvent'
         ];
         // 自定义组件 才注入脚本模块
         if (shape === 'mxgraph.rc.mxDynamicChart') {
@@ -113,7 +113,10 @@ CustomDynamicDataView.prototype.init = function () {
         }
 
         if (mxUtils.isNotNullOrUndefined(cellStyle.igDprop)) {
-            const ignoreArr = cellStyle.igDprop.split(',');
+            let ignoreArr = cellStyle.igDprop.split(',');
+            if (shape === 'mxgraph.rc.mxRcSvgHotzone') {
+                ignoreArr = ignoreArr.filter(item => item !== 'singleClickEvent');
+            }
             rcCommonDprops = rcCommonDprops.filter(item => ignoreArr.indexOf(item) === -1);
         }
         dpropArr.push(...rcCommonDprops);

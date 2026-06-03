@@ -101,6 +101,10 @@ Actions.prototype.init = function () {
     this.addAction('regexBind', function () {
         ui.showRegexBindDialog();
     });
+    var fixBindingsAction = this.addAction('fixBindings', function () {
+        ui.showVariableOverviewDialog();
+    });
+    fixBindingsAction.label = "变量总览";
     this.addAction(
         'saveContent',
         function () {
@@ -499,8 +503,10 @@ Actions.prototype.init = function () {
             var deleteOldPanel = function () {
                 return new Promise(function (resolve) {
                     if (!oldId) { resolve(); return; }
-                    // 检查来源是否匹配目标类型
-                    if (panelSource !== type) { resolve(); return; }
+                    // 将 style 中的 panelSource 值（'local'/'remote'）归一化为对话框使用的 type 值（'project'/'global'）
+                    var normalizedSource = panelSource === 'local' ? 'project' : panelSource === 'remote' ? 'global' : panelSource;
+                    // 仅当保存目标类型与原来源类型相同时才删除旧面板（避免跨类型误删）
+                    if (normalizedSource !== type) { resolve(); return; }
 
                     if (id && String(id) == String(oldId)) { resolve(); return; }
 

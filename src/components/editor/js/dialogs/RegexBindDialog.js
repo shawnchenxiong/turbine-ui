@@ -4,6 +4,14 @@ import BaseDialog from './BaseDialog';
 import api from '../utils/api';
 import { StaticPointPropMap } from '../panels/datas/StaticPropMap';
 
+// 静默控制台调试输出以清理运行时冗余日志
+var console = {
+    log: function () {},
+    warn: function () { window.console.warn.apply(window.console, arguments); },
+    error: function () { window.console.error.apply(window.console, arguments); },
+    info: function () { window.console.info.apply(window.console, arguments); }
+};
+
 export default RegexBindDialog;
 
 function RegexBindDialog(editorUi, config) {
@@ -464,8 +472,27 @@ RegexBindDialog.prototype.init = function () {
             var rcVarList = (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.templete && ui.GLOBAL_CONFIG.templete.rcVariableList) || [];
             var dwkeyById = {};
             rcVarList.forEach(function (v) { if (v && v.id != null && v.dwkey) dwkeyById[String(v.id)] = v.dwkey; });
-            allPoints.forEach(function (p) { if (p && !p.dwkey && dwkeyById[String(p.id)]) p.dwkey = dwkeyById[String(p.id)]; });
+            
+            // [修复] 从设备的独立虚拟变量中补充 dwkey
+            var virvarJsonStr = ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.device && ui.GLOBAL_CONFIG.device.virvarJson;
+            if (virvarJsonStr) {
+                try {
+                    var allVv = JSON.parse(virvarJsonStr) || [];
+                    allVv.forEach(function (v) {
+                        if (v && v.pointId != null && Array.isArray(v.points) && v.points.length > 0) {
+                            var pt = v.points[0];
+                            if (pt && !/^[0-9a-f]{20,}$/i.test(pt)) {
+                                dwkeyById[String(v.pointId)] = pt;
+                            }
+                        }
+                    });
+                } catch(e) {}
+            }
 
+            allPoints.forEach(function (p) {
+                if (p && !p.dwkey && dwkeyById[String(p.id)]) p.dwkey = dwkeyById[String(p.id)];
+            });
+            
             var rcVarByPointId = {};
             rcVarList.forEach(function (rv) { if (rv.pointId) rcVarByPointId[String(rv.pointId)] = rv; });
 
@@ -495,11 +522,40 @@ RegexBindDialog.prototype.init = function () {
                         var pk = '';
                         if (rcVar && rcVar.dwkey) pk = rcVar.dwkey;
                         if (!pk) pk = matched.pointKey || matched.dwkey || matched.key || matched.dataKey || '';
-                        if (!pk && matched.deviceSn) {
+                        if (!pk) {
+                            // [修复] 多级 fallback 获取正确的 MQTT key
+                            var effectiveSn = matched.deviceSn || '';
+                            if (!effectiveSn && ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.device) {
+                                effectiveSn = ui.GLOBAL_CONFIG.device.snSerial || ui.GLOBAL_CONFIG.device.sn || '';
+                                // 从 slaveUrl 配置中解析 SN
+                                if (!effectiveSn && ui.GLOBAL_CONFIG.device.slaveUrl) {
+                                    try {
+                                        var slvJ = JSON.parse(decodeURIComponent(ui.GLOBAL_CONFIG.device.slaveUrl));
+                                        if (slvJ && slvJ.sn) effectiveSn = slvJ.sn;
+                                        else if (slvJ && slvJ.snSerial) effectiveSn = slvJ.snSerial;
+                                    } catch (e) {}
+                                }
+                            }
                             var hasD = matched.dataType !== undefined && matched.dataType !== null && matched.dataType !== '';
                             var hasA = matched.address !== undefined && matched.address !== null && matched.address !== '';
-                            if (hasD && hasA) pk = 't_' + matched.deviceSn + '_' + matched.dataType + matched.address;
-                            else if (hasA) pk = 't_' + matched.deviceSn + '_' + matched.address;
+                            if (effectiveSn && hasD && hasA) pk = 't_' + effectiveSn + '_' + matched.dataType + matched.address;
+                            else if (effectiveSn && hasA) pk = 't_' + effectiveSn + '_' + matched.address;
+
+                            // 终极 fallback：从 lastPointData 反向匹配 MQTT key
+                            if (!pk && hasD && hasA && ui.lastPointData) {
+                                var sfx = '_' + matched.dataType + matched.address;
+                                var lpK = Object.keys(ui.lastPointData);
+                                for (var lki = 0; lki < lpK.length; lki++) {
+                                    if (lpK[lki].startsWith('t_') && lpK[lki].endsWith(sfx)) { pk = lpK[lki]; break; }
+                                }
+                            }
+                            if (!pk && hasA && ui.lastPointData) {
+                                var sfxA = '_' + matched.address;
+                                var lpK2 = Object.keys(ui.lastPointData);
+                                for (var lki2 = 0; lki2 < lpK2.length; lki2++) {
+                                    if (lpK2[lki2].startsWith('t_') && lpK2[lki2].endsWith(sfxA)) { pk = lpK2[lki2]; break; }
+                                }
+                            }
                         }
                         if (!pk) pk = String(matched.id);
                         item.matchedVirvar = {
@@ -764,8 +820,20 @@ RegexBindDialog.prototype.applyBindings = function (regexItems, panelRegexItems,
             rawPoint: {
                 id: item.matchedPoint.id,
                 name: item.matchedPoint.name || '',
-                address: item.matchedPoint.address || '',
+                remark: item.matchedPoint.remark || '',
+                valueType: item.matchedPoint.valueType != null ? item.matchedPoint.valueType : 2,
+                defaultValue: item.matchedPoint.defaultValue != null ? item.matchedPoint.defaultValue : '',
+                deviceId: item.matchedPoint.deviceId,
+                pointKey: pointKey,
+                dwkey: item.matchedPoint.dwkey,
+                key: item.matchedPoint.key,
+                dataKey: item.matchedPoint.dataKey,
                 deviceSn: item.matchedPoint.deviceSn || '',
+                dataType: item.matchedPoint.dataType,
+                address: item.matchedPoint.address || '',
+                pointType: item.matchedPoint.pointType,
+                rwType: item.matchedPoint.rwType,
+                readAndWrite: item.matchedPoint.readAndWrite,
                 regexSn: item.matchedPoint.regexSn || item.matchedPoint.regex_sn || '',
                 regexFunction: item.matchedPoint.regexFunction || item.matchedPoint.regex_function || '',
                 writable: item.matchedPoint.writable
@@ -803,11 +871,39 @@ RegexBindDialog.prototype.applyBindings = function (regexItems, panelRegexItems,
     }
 
     // 4. 更新 virvarJson + hasUsedPointJson
-    ui.GLOBAL_CONFIG.device.virvarJson = JSON.stringify(newVirvars);
+    var oldVirvars = [];
     try {
-        var usedPoints = [];
-        newVirvars.forEach(function (vv) { if (vv.points && vv.points.length > 0) usedPoints.push(vv); });
-        ui.GLOBAL_CONFIG.device.hasUsedPointJson = JSON.stringify(usedPoints);
+        if (ui.GLOBAL_CONFIG.device && ui.GLOBAL_CONFIG.device.virvarJson) {
+            oldVirvars = JSON.parse(ui.GLOBAL_CONFIG.device.virvarJson) || [];
+        }
+    } catch(e) {}
+    
+    var virvarMap = {};
+    oldVirvars.forEach(function(vv) {
+        if (vv && vv.id) virvarMap[String(vv.id)] = vv;
+    });
+    newVirvars.forEach(function(vv) {
+        if (vv && vv.id) virvarMap[String(vv.id)] = vv;
+    });
+    var mergedVirvars = Object.keys(virvarMap).map(function(key) { return virvarMap[key]; });
+    ui.GLOBAL_CONFIG.device.virvarJson = JSON.stringify(mergedVirvars);
+
+    try {
+        var oldUsedPoints = [];
+        if (ui.GLOBAL_CONFIG.device && ui.GLOBAL_CONFIG.device.hasUsedPointJson) {
+            oldUsedPoints = JSON.parse(ui.GLOBAL_CONFIG.device.hasUsedPointJson) || [];
+        }
+        var usedMap = {};
+        oldUsedPoints.forEach(function(vv) {
+            if (vv && vv.id) usedMap[String(vv.id)] = vv;
+        });
+        mergedVirvars.forEach(function (vv) {
+            if (vv && vv.id && vv.points && vv.points.length > 0) {
+                usedMap[String(vv.id)] = vv;
+            }
+        });
+        var mergedUsedPoints = Object.keys(usedMap).map(function(key) { return usedMap[key]; });
+        ui.GLOBAL_CONFIG.device.hasUsedPointJson = JSON.stringify(mergedUsedPoints);
     } catch (e) { }
     if (typeof ui.saveVirvarJson === 'function') ui.saveVirvarJson(ui.GLOBAL_CONFIG.device.virvarJson);
     if (typeof ui.updateHasUsedPointJson === 'function') ui.updateHasUsedPointJson();

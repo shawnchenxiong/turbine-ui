@@ -44,6 +44,7 @@ import ChooseVirvarDialog from './dialogs/ChooseVirvarDialog';
 import SetTablePropertiesDialog from './dialogs/SetTablePropertiesDialog';
 import ObjectFormDialog from './dialogs/ObjectFormDialog';
 import RegexBindDialog from './dialogs/RegexBindDialog';
+import VariableOverviewDialog from './dialogs/VariableOverviewDialog';
 import { submenuImage } from '../images/base64';
 import { Spinner } from './utils/spin';
 
@@ -265,6 +266,8 @@ function EditorUi(editor, container, config, lightbox) {
     window.editor = this.editor;
     window.graph = this.editor.graph;
     window.GLOBAL_CONFIG = config;
+    window._editorGraph = this.editor.graph;
+    window._editorUi = this;
     const graph = this.editor.graph;
     graph.lightbox = lightbox;
 
@@ -480,9 +483,9 @@ EditorUi.prototype.refreshCellPip = function (cell) {
         let pipWidth = mxUtils.getValue(state.style, 'pipWidth', 10);
         const pipColor = mxUtils.getValue(state.style, 'strokeBgColor', '#FFFFFF');
         let pipSpeed = mxUtils.getValue(state.style, 'pipSpeed', '');
-        // 如果未设置流速，默认为'1'（慢速）
+        // 如果未设置流速，默认为'2'（正常速度）
         if (pipSpeed === null || pipSpeed === undefined || pipSpeed === '') {
-            pipSpeed = '1';
+            pipSpeed = '2';
         }
         const pipDash = mxUtils.getValue(state.style, 'pipDash', '10');
         const flowDirection = mxUtils.getValue(state.style, 'flowDirection', '0');
@@ -503,80 +506,508 @@ EditorUi.prototype.refreshCellPip = function (cell) {
         state.shape.node.getElementsByTagName('path')[0].setAttribute('stroke', pipColor);
         let dash = pipDash ? parseInt(pipDash) : 0;
         dash = Math.floor(graph.getView().scale * dash);
-        let time = parseInt(pipSpeed);
-        if (isNaN(time) || time < 0 || time >= this.flowSpeedArr.length) {
-            time = 1;
-        }
-        // time = pipFlow == '1' ? this.flowSpeedArr[time] : '0.0';
-        let timeName = this.flowSpeedArr[time];
-        timeName = timeName.replaceAll('.', '');
         const linecap = flowRound == '1' ? 'round' : 'butt';
-		const styleId = `pipAnimation_${flowDirection}_${2 * dash}_t${timeName}_r${flowRound}`;
-        const duration = this.flowSpeedArr[time];
-        const el = document.getElementsByName(styleId);
-        if (!el || el.length <= 0) {
-            const keyframes = `${styleId}_keyframes`;
-            const animProp = (duration === '0.0' || duration === 0 || time === 0) ? 'none' : `${keyframes} ${duration}s linear infinite`;
-            const styleBody = `.${styleId} {
-		stroke-dasharray: ${dash};
-		stroke-linecap:${linecap};
-		animation: ${animProp};
-		}
-		@keyframes ${keyframes}{
-			to {
-				stroke-dashoffset: ${(flowDirection == '0' ? -1 : 1) * 2 * dash};
-			}
-		}`;
-            const style = document.createElement('style');
-            style.setAttribute('type', 'text/css');
-            style.setAttribute('name', styleId);
-            style.innerHTML = styleBody;
-            document.head.appendChild(style);
-        }
-        state.shape.node.getElementsByTagName('path')[1].setAttribute('class', styleId);
-
-        // 发光流动条：明暗闪烁发光
         const fluidPath = state.shape.node.getElementsByTagName('path')[1];
-        const enableGlow = mxUtils.getValue(state.style, 'enableGlow', null);
-        if (enableGlow == '1') {
-            const baseColor = mxUtils.getValue(state.style, 'strokeColor', '#409eff');
-            const glowSpeedVal = parseFloat(mxUtils.getValue(state.style, 'glowSpeed', '1')) || 1;
-            const glowPeriodMs = 1000 / Math.max(0.1, Math.min(10, glowSpeedVal));
+        
+        // 获取流动条类型，支持向后兼容（若无flowType则依据enableGlow决定）
+        let flowType = mxUtils.getValue(state.style, 'flowType', null);
+        if (!flowType) {
+            const enableGlow = mxUtils.getValue(state.style, 'enableGlow', null);
+            flowType = (enableGlow == '1') ? 'glow' : 'normal';
+        }
 
-            // 只在参数变化时重建动画，避免运行时数据刷新导致闪烁重置
-            if (fluidPath._glowAnim && fluidPath._glowParams === baseColor + '_' + glowPeriodMs) {
-                // 参数未变，保持动画运行
-            } else {
-                // 参数变化或首次创建：清理旧动画
-                if (fluidPath._glowAnim) {
-                    fluidPath._glowAnim.cancel();
-                    fluidPath._glowAnim = null;
-                    fluidPath.style.filter = '';
-                }
-                const oldGlow = state.shape.node.querySelector('.glow-edge');
-                if (oldGlow) oldGlow.parentNode.removeChild(oldGlow);
-
-                fluidPath.setAttribute('stroke', baseColor);
-                const glowFilter = `drop-shadow(0 0 3px ${baseColor}) drop-shadow(0 0 8px ${baseColor}) drop-shadow(0 0 14px ${baseColor})`;
-                fluidPath._glowParams = baseColor + '_' + glowPeriodMs;
-                fluidPath._glowAnim = fluidPath.animate([
-                    { filter: glowFilter },
-                    { filter: 'none' }
-                ], {
-                    duration: glowPeriodMs,
-                    iterations: Infinity,
-                    easing: 'ease-in-out',
-                    direction: 'alternate'
-                });
+        // 保存箭头动画位置，以便重绘时恢复（避免选中/取消选中时动画跳变）
+        var savedArrowPos = state.shape.node._arrowAnimPos || 0;
+        // 清理可能残留的箭头元素（支持多个箭头，同时取消 requestAnimationFrame）
+        state.shape.node.querySelectorAll('.flow-arrow-text').forEach(function (oldArrow) {
+            if (oldArrow._rafId) {
+                cancelAnimationFrame(oldArrow._rafId);
             }
-        } else {
-            // 发光被关闭：清理
+            oldArrow.parentNode.removeChild(oldArrow);
+        });
+        // 清理箭头模式的底色线、尾迹层、渐变定义
+        state.shape.node.querySelectorAll('.flow-arrow-base,.flow-arrow-tail,.flow-arrow-grad').forEach(el => {
+            el.parentNode.removeChild(el);
+        });
+        // 清理箭头渐变 <defs>
+        var oldDefs = state.shape.node.querySelector('defs.flow-arrow-defs');
+        if (oldDefs) oldDefs.parentNode.removeChild(oldDefs);
+
+        // 如果当前非粒子穿梭模式，则清理遗留的粒子元素
+        state.shape.node.querySelectorAll('.flow-light-particles,.flow-light-leader').forEach(function (el) {
+            if (el._rafId) cancelAnimationFrame(el._rafId);
+            el.parentNode.removeChild(el);
+        });
+        var oldHighlight = state.shape.node.querySelector('.flow-light-highlight');
+        if (oldHighlight) oldHighlight.parentNode.removeChild(oldHighlight);
+
+        // 清理发光动画与滤镜效果的辅助函数
+        const clearGlowAnim = () => {
             if (fluidPath._glowAnim) {
                 fluidPath._glowAnim.cancel();
                 fluidPath._glowAnim = null;
-                fluidPath._glowAnim = null;
                 fluidPath.style.filter = '';
                 fluidPath._glowParams = null;
+            }
+        };
+
+        if (flowType === 'arrow') {
+            // ── 箭头流动模式 (多箭头沿轨迹滑过，渐变尾迹 + 三角箭头，端点裁剪射进射出)
+            var bgPath = state.shape.node.getElementsByTagName('path')[0];
+            if (bgPath) bgPath.setAttribute('visibility', 'hidden');
+            fluidPath.setAttribute('visibility', 'hidden');
+            clearGlowAnim();
+
+            var baseColor = mxUtils.getValue(state.style, 'strokeColor', '#409eff');
+            var scale = graph.getView().scale;
+
+            // ── 读取自定义属性 ──
+            var trailColor = mxUtils.getValue(state.style, 'arrowTrailColor', null) || baseColor;
+            var trailWidthRaw = mxUtils.getValue(state.style, 'arrowTrailWidth', null);
+            var trailLineWidth = trailWidthRaw ? Math.max(1, Math.floor(scale * parseInt(trailWidthRaw, 10)))
+                                               : Math.max(1, Math.floor(pipWidth * 0.15));
+            var arrowColor = mxUtils.getValue(state.style, 'arrowColor', null) || baseColor;
+            var arrowLenRaw = mxUtils.getValue(state.style, 'arrowLength', null);
+            var arrowLen = arrowLenRaw ? Math.max(5, Math.floor(scale * parseInt(arrowLenRaw, 10)))
+                                       : Math.max(5, Math.floor(pipWidth * 1.2));
+            var arrowWidthRaw = mxUtils.getValue(state.style, 'arrowWidth', null);
+            var arrowW = arrowWidthRaw ? Math.max(2, Math.floor(scale * parseInt(arrowWidthRaw, 10)))
+                                       : Math.max(2, Math.floor(pipWidth * 0.5));
+
+            // 1. 细线底色（静态）
+            var basePath = fluidPath.cloneNode(true);
+            basePath.removeAttribute('id');
+            basePath.setAttribute('class', 'flow-arrow-base');
+            basePath.setAttribute('stroke', trailColor);
+            basePath.setAttribute('stroke-opacity', '0.3');
+            basePath.setAttribute('stroke-width', trailLineWidth);
+            basePath.setAttribute('fill', 'none');
+            basePath.removeAttribute('visibility');
+            fluidPath.parentNode.appendChild(basePath);
+
+            // 2. SVG <defs> 容器（放每个箭头独立的渐变）
+            var svgEl = state.shape.node.ownerSVGElement || state.shape.node;
+            var globalDefs = svgEl.querySelector('defs');
+            if (!globalDefs) {
+                globalDefs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+                svgEl.insertBefore(globalDefs, svgEl.firstChild);
+            }
+            var arrowDefs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+            arrowDefs.setAttribute('class', 'flow-arrow-defs');
+
+            // 3. 计算路径和箭头数量
+            var pathLen = (typeof fluidPath.getTotalLength === 'function') ? fluidPath.getTotalLength() : 500;
+            if (pathLen <= 0) return;
+            var tailLen = arrowLen * 3;
+            var arrowHeadH = Math.max(2, Math.floor(arrowW * 0.75));
+            var arrowCount = Math.max(2, Math.min(6, Math.floor(pathLen / (tailLen + arrowLen + 20))));
+
+            // 4. 为每个箭头创建独立的渐变 + 尾迹路径 + 三角形头部
+            var arrows = [];
+            for (var a = 0; a < arrowCount; a++) {
+                // 独立渐变
+                var aGradId = 'arrowGrad_' + cell.id + '_' + a;
+                var aGrad = document.createElementNS('http://www.w3.org/2000/svg', 'linearGradient');
+                aGrad.setAttribute('id', aGradId);
+                aGrad.setAttribute('gradientUnits', 'userSpaceOnUse');
+                var as1 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+                as1.setAttribute('offset', '0%');
+                as1.setAttribute('stop-color', arrowColor);
+                as1.setAttribute('stop-opacity', '0');
+                var as2 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+                as2.setAttribute('offset', '100%');
+                as2.setAttribute('stop-color', arrowColor);
+                as2.setAttribute('stop-opacity', '1');
+                aGrad.appendChild(as1);
+                aGrad.appendChild(as2);
+                arrowDefs.appendChild(aGrad);
+
+                // 尾迹路径
+                var tp = fluidPath.cloneNode(true);
+                tp.removeAttribute('id');
+                tp.setAttribute('class', 'flow-arrow-tail flow-arrow-grad');
+                tp.setAttribute('stroke', 'url(#' + aGradId + ')');
+                tp.setAttribute('stroke-width', String(Math.max(1, Math.floor(arrowW * 0.6))));
+                tp.setAttribute('stroke-linecap', 'butt');
+                tp.setAttribute('fill', 'none');
+                tp.removeAttribute('visibility');
+                fluidPath.parentNode.appendChild(tp);
+
+                // 三角形头部
+                var g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+                g.setAttribute('class', 'flow-arrow-text');
+                var t = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+                t.setAttribute('fill', arrowColor);
+                t.setAttribute('points',
+                    arrowLen + ',0 ' +
+                    '0,' + (-arrowHeadH) + ' ' +
+                    '0,' + (arrowHeadH));
+                g.appendChild(t);
+                state.shape.node.appendChild(g);
+
+                arrows.push({ tail: tp, group: g, tri: t, grad: aGrad });
+            }
+            state.shape.node.appendChild(arrowDefs);
+
+            // 5. requestAnimationFrame 驱动动画（多箭头）
+            var isReverse = (flowDirection == '1');
+            var pxPerSec = 60;
+            if (pipSpeed == '1') pxPerSec = 25;
+            else if (pipSpeed == '2') pxPerSec = 60;
+            else if (pipSpeed == '3') pxPerSec = 140;
+
+            var cycleLen = pathLen + tailLen * 2 + arrowLen;
+            var spacing = cycleLen / arrowCount;
+            var pos = savedArrowPos;
+            var lastTs = null;
+
+            if (pxPerSec > 0) {
+                var frame = function (ts) {
+                    if (!arrows[0] || !arrows[0].group.parentNode) return;
+                    if (lastTs === null) lastTs = ts;
+                    var dt = Math.min(ts - lastTs, 100) / 1000;
+                    lastTs = ts;
+
+                    // pos 单调递增/递减，永不跳变
+                    pos += pxPerSec * dt * (isReverse ? -1 : 1);
+                    // 保存位置到 shape node，重绘时可恢复
+                    state.shape.node._arrowAnimPos = pos;
+
+                    for (var a = 0; a < arrowCount; a++) {
+                        var rawPos = pos + a * spacing;
+                        // 取模归一化到 [0, cycleLen)，再偏移到 [-tailLen-arrowLen, pathLen+tailLen]
+                        var aPos = ((rawPos % cycleLen) + cycleLen) % cycleLen - tailLen - arrowLen;
+
+                        // ── 尾迹 ──
+                        arrows[a].tail.setAttribute('stroke-dasharray', tailLen + ' ' + (pathLen + tailLen * 2));
+                        if (isReverse) {
+                            arrows[a].tail.setAttribute('stroke-dashoffset', String(-aPos));
+                        } else {
+                            arrows[a].tail.setAttribute('stroke-dashoffset', String(tailLen - aPos));
+                        }
+
+                        // ── 渐变坐标 ──
+                        try {
+                            var gFrom, gTo;
+                            if (isReverse) {
+                                gTo = fluidPath.getPointAtLength(Math.max(0, Math.min(pathLen, aPos)));
+                                gFrom = fluidPath.getPointAtLength(Math.max(0, Math.min(pathLen, aPos + tailLen)));
+                            } else {
+                                gTo = fluidPath.getPointAtLength(Math.max(0, Math.min(pathLen, aPos)));
+                                gFrom = fluidPath.getPointAtLength(Math.max(0, Math.min(pathLen, aPos - tailLen)));
+                            }
+                            arrows[a].grad.setAttribute('x1', String(gFrom.x));
+                            arrows[a].grad.setAttribute('y1', String(gFrom.y));
+                            arrows[a].grad.setAttribute('x2', String(gTo.x));
+                            arrows[a].grad.setAttribute('y2', String(gTo.y));
+                        } catch (e) {}
+
+                        // ── 三角形：超出路径范围时隐藏，实现射进射出裁剪效果 ──
+                        if (aPos < 0 || aPos > pathLen) {
+                            arrows[a].group.setAttribute('visibility', 'hidden');
+                        } else {
+                            arrows[a].group.removeAttribute('visibility');
+                            try {
+                                var pt = fluidPath.getPointAtLength(aPos);
+                                var ptNear = fluidPath.getPointAtLength(Math.max(0, aPos - 2));
+                                var angle = Math.atan2(pt.y - ptNear.y, pt.x - ptNear.x) * 180 / Math.PI;
+                                if (isReverse) angle += 180;
+                                arrows[a].group.setAttribute('transform',
+                                    'translate(' + pt.x + ',' + pt.y + ') rotate(' + angle + ')');
+                            } catch (e) {}
+                        }
+                    }
+
+                    arrows[0].group._rafId = requestAnimationFrame(frame);
+                };
+                arrows[0].group._rafId = requestAnimationFrame(frame);
+            }
+
+        } else if (flowType === 'light') {
+            // ── 物理感粒子穿梭模式（径向渐变粒子 + 线性渐变拖尾） ──
+            var bgPath2 = state.shape.node.getElementsByTagName('path')[0];
+            if (bgPath2) bgPath2.setAttribute('visibility', 'hidden');
+            fluidPath.setAttribute('visibility', 'hidden');
+            clearGlowAnim();
+
+            var lightColor = mxUtils.getValue(state.style, 'strokeColor', '#409eff');
+            var lightPathLen = (typeof fluidPath.getTotalLength === 'function') ? fluidPath.getTotalLength() : 500;
+            if (lightPathLen <= 0) return;
+            var lightIsReverse = (flowDirection == '1');
+            var lightPxPerSec = 60;
+            if (pipSpeed == '1') lightPxPerSec = 25;
+            else if (pipSpeed == '2') lightPxPerSec = 60;
+            else if (pipSpeed == '3') lightPxPerSec = 140;
+
+            // 1. 创建半透明底色管道（底线）
+            var lightBasePath = fluidPath.cloneNode(true);
+            lightBasePath.removeAttribute('id');
+            lightBasePath.setAttribute('class', 'flow-light-particles');
+            lightBasePath.setAttribute('stroke', lightColor);
+            lightBasePath.setAttribute('stroke-opacity', '0.12');
+            lightBasePath.setAttribute('stroke-width', String(Math.max(2, Math.floor(pipWidth * 0.6))));
+            lightBasePath.setAttribute('fill', 'none');
+            lightBasePath.removeAttribute('visibility');
+            fluidPath.parentNode.appendChild(lightBasePath);
+
+            // 2. 创建独立的 SVG defs 容器存放每个穿梭体的专属渐变
+            var svgEl2 = state.shape.node.ownerSVGElement || state.shape.node;
+            var defs2 = svgEl2.querySelector('defs');
+            if (!defs2) {
+                defs2 = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+                svgEl2.insertBefore(defs2, svgEl2.firstChild);
+            }
+            var lightDefs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+            lightDefs.setAttribute('class', 'flow-light-particles');
+            state.shape.node.appendChild(lightDefs);
+
+            // 3. 计算穿梭体参数
+            var tailLen = Math.min(150, lightPathLen * 0.8); // 拖尾长度
+            var R_core = Math.max(2.0, pipWidth * 0.4);      // 白色核心粒子半径 (减小点大小)
+            var R_glow = R_core * 2.2;                       // 发光区域半径
+
+            // 根据路径长度自适应计算粒子穿梭数量
+            var shuttleCount = 1;
+            if (lightPathLen > 350) {
+                shuttleCount = Math.floor(lightPathLen / 250);
+            }
+
+            var shuttles = [];
+
+            // 循环创建每个粒子及其拖尾
+            for (var i = 0; i < shuttleCount; i++) {
+                var suffix = cell.id + '_' + i;
+
+                // A. 径向渐变：使核心粒子呈现从白到主题色，再迅速淡出至透明的紧凑光晕
+                var headGradId = 'headGlow_' + suffix;
+                var headGrad = document.createElementNS('http://www.w3.org/2000/svg', 'radialGradient');
+                headGrad.setAttribute('id', headGradId);
+                headGrad.setAttribute('gradientUnits', 'userSpaceOnUse');
+                
+                var hs1 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+                hs1.setAttribute('offset', '0%');
+                hs1.setAttribute('stop-color', '#ffffff');
+                hs1.setAttribute('stop-opacity', '1.0');
+                
+                var hs2 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+                hs2.setAttribute('offset', '15%'); // 减小白色核心范围
+                hs2.setAttribute('stop-color', '#ffffff');
+                hs2.setAttribute('stop-opacity', '1.0');
+                
+                var hs3 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+                hs3.setAttribute('offset', '45%'); // 紧缩发光外圈
+                hs3.setAttribute('stop-color', lightColor);
+                hs3.setAttribute('stop-opacity', '1.0');
+                
+                var hs4 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+                hs4.setAttribute('offset', '100%');
+                hs4.setAttribute('stop-color', lightColor);
+                hs4.setAttribute('stop-opacity', '0.0');
+                
+                headGrad.appendChild(hs1);
+                headGrad.appendChild(hs2);
+                headGrad.appendChild(hs3);
+                headGrad.appendChild(hs4);
+                lightDefs.appendChild(headGrad);
+
+                // B. 线性渐变：使拖尾呈现无段落感的自然衰减
+                var trailGradId = 'trailGlow_' + suffix;
+                var trailGrad = document.createElementNS('http://www.w3.org/2000/svg', 'linearGradient');
+                trailGrad.setAttribute('id', trailGradId);
+                trailGrad.setAttribute('gradientUnits', 'userSpaceOnUse');
+                
+                var ts1 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+                ts1.setAttribute('offset', '0%');
+                ts1.setAttribute('stop-color', lightColor);
+                ts1.setAttribute('stop-opacity', '0.0');
+                
+                var ts2 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+                ts2.setAttribute('offset', '50%'); // 提亮中后段拖尾
+                ts2.setAttribute('stop-color', lightColor);
+                ts2.setAttribute('stop-opacity', '0.35');
+                
+                var ts3 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+                ts3.setAttribute('offset', '100%');
+                ts3.setAttribute('stop-color', lightColor);
+                ts3.setAttribute('stop-opacity', '0.98');
+                
+                trailGrad.appendChild(ts1);
+                trailGrad.appendChild(ts2);
+                trailGrad.appendChild(ts3);
+                lightDefs.appendChild(trailGrad);
+
+                // C. 创建拖尾路径
+                var trailPath = fluidPath.cloneNode(true);
+                trailPath.removeAttribute('id');
+                trailPath.setAttribute('class', 'flow-light-particles');
+                trailPath.setAttribute('stroke', 'url(#' + trailGradId + ')');
+                trailPath.setAttribute('stroke-width', String(Math.max(3.0, pipWidth * 0.95))); // 调粗拖尾，使其明显
+                trailPath.setAttribute('stroke-linecap', 'round');
+                trailPath.setAttribute('fill', 'none');
+                trailPath.setAttribute('stroke-dasharray', tailLen + ' ' + (lightPathLen * 2));
+                fluidPath.parentNode.appendChild(trailPath);
+
+                // D. 创建头部发光粒子
+                var headCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                headCircle.setAttribute('class', 'flow-light-particles');
+                headCircle.setAttribute('fill', 'url(#' + headGradId + ')');
+                headCircle.setAttribute('r', String(R_glow));
+                fluidPath.parentNode.appendChild(headCircle);
+
+                shuttles.push({
+                    trailPath: trailPath,
+                    headCircle: headCircle,
+                    headGrad: headGrad,
+                    trailGrad: trailGrad
+                });
+            }
+
+            // 4. 初始化动画参数与帧循环
+            var lightPos = 0;
+            var lightLastTs = null;
+            var cycleRange = lightPathLen + tailLen + 20;
+
+            if (lightPxPerSec > 0) {
+                var lightFrame = function (ts) {
+                    // 安全性审查：若底色管道已被DOM移出，终止RAF，防止内存泄露
+                    if (!lightBasePath.parentNode) return;
+                    if (lightLastTs === null) lightLastTs = ts;
+                    var dt = Math.min(ts - lightLastTs, 100) / 1000;
+                    lightLastTs = ts;
+                    
+                    lightPos += lightPxPerSec * dt;
+                    if (lightPos > cycleRange) {
+                        lightPos -= cycleRange;
+                    }
+
+                    var spacing = cycleRange / shuttleCount;
+
+                    for (var i = 0; i < shuttleCount; i++) {
+                        var shuttle = shuttles[i];
+                        
+                        // 计算当前穿梭体的位置 pos_i
+                        var rawPos = lightPos + i * spacing;
+                        var pos_i;
+                        if (lightIsReverse) {
+                            pos_i = cycleRange - (rawPos % cycleRange) - tailLen;
+                        } else {
+                            pos_i = (rawPos % cycleRange) - tailLen;
+                        }
+
+                        // 出界裁剪：超出有效流动区间隐藏对应元素
+                        if (pos_i < -tailLen || pos_i > lightPathLen + tailLen) {
+                            shuttle.trailPath.setAttribute('visibility', 'hidden');
+                            shuttle.headCircle.setAttribute('visibility', 'hidden');
+                            continue;
+                        }
+
+                        // 更新拖尾路径 dashoffset 位移
+                        shuttle.trailPath.removeAttribute('visibility');
+                        if (lightIsReverse) {
+                            shuttle.trailPath.setAttribute('stroke-dashoffset', String(-pos_i));
+                        } else {
+                            shuttle.trailPath.setAttribute('stroke-dashoffset', String(tailLen - pos_i));
+                        }
+
+                        // 更新头部发光粒子坐标与渐变焦点
+                        if (pos_i >= 0 && pos_i <= lightPathLen) {
+                            shuttle.headCircle.removeAttribute('visibility');
+                            try {
+                                var pt = fluidPath.getPointAtLength(pos_i);
+                                shuttle.headCircle.setAttribute('cx', String(pt.x));
+                                shuttle.headCircle.setAttribute('cy', String(pt.y));
+                                
+                                // 同步更新径向渐变的原点，使之随粒子一同运动
+                                shuttle.headGrad.setAttribute('cx', String(pt.x));
+                                shuttle.headGrad.setAttribute('cy', String(pt.y));
+                                shuttle.headGrad.setAttribute('r', String(R_glow));
+                            } catch (e) {}
+                        } else {
+                            shuttle.headCircle.setAttribute('visibility', 'hidden');
+                        }
+
+                        // 动态更新拖尾的线性渐变坐标，保证渐变方向始终与轨迹正交对齐，完全消除断落感
+                        try {
+                            var lgTo = fluidPath.getPointAtLength(Math.max(0, Math.min(lightPathLen, pos_i)));
+                            var lgFrom;
+                            if (lightIsReverse) {
+                                lgFrom = fluidPath.getPointAtLength(Math.max(0, Math.min(lightPathLen, pos_i + tailLen)));
+                            } else {
+                                lgFrom = fluidPath.getPointAtLength(Math.max(0, Math.min(lightPathLen, pos_i - tailLen)));
+                            }
+                            shuttle.trailGrad.setAttribute('x1', String(lgFrom.x));
+                            shuttle.trailGrad.setAttribute('y1', String(lgFrom.y));
+                            shuttle.trailGrad.setAttribute('x2', String(lgTo.x));
+                            shuttle.trailGrad.setAttribute('y2', String(lgTo.y));
+                        } catch (e) {}
+                    }
+
+                    lightBasePath._rafId = requestAnimationFrame(lightFrame);
+                };
+                lightBasePath._rafId = requestAnimationFrame(lightFrame);
+            }
+
+        } else {
+            // ── 普通模式与发光模式 ──────────────────────────────────────────
+            fluidPath.removeAttribute('visibility');
+            
+            let time = parseInt(pipSpeed);
+            if (isNaN(time) || time < 0 || time >= this.flowSpeedArr.length) {
+                time = 1;
+            }
+            let timeName = this.flowSpeedArr[time];
+            timeName = timeName.replaceAll('.', '');
+            const styleId = `pipAnimation_${flowDirection}_${2 * dash}_t${timeName}_r${flowRound}`;
+            const duration = this.flowSpeedArr[time];
+            const el = document.getElementsByName(styleId);
+            if (!el || el.length <= 0) {
+                const keyframes = `${styleId}_keyframes`;
+                const animProp = (duration === '0.0' || duration === 0 || time === 0) ? 'none' : `${keyframes} ${duration}s linear infinite`;
+                const styleBody = `.${styleId} {
+                    stroke-dasharray: ${dash};
+                    stroke-linecap:${linecap};
+                    animation: ${animProp};
+                }
+                @keyframes ${keyframes}{
+                    to {
+                        stroke-dashoffset: ${(flowDirection == '0' ? -1 : 1) * 2 * dash};
+                    }
+                }`;
+                const style = document.createElement('style');
+                style.setAttribute('type', 'text/css');
+                style.setAttribute('name', styleId);
+                style.innerHTML = styleBody;
+                document.head.appendChild(style);
+            }
+            fluidPath.setAttribute('class', styleId);
+
+            if (flowType === 'glow') {
+                // 发光流动：明暗交替闪烁发光动画
+                const baseColor = mxUtils.getValue(state.style, 'strokeColor', '#409eff');
+                const glowSpeedVal = parseFloat(mxUtils.getValue(state.style, 'glowSpeed', '1')) || 1;
+                const glowPeriodMs = 1000 / Math.max(0.1, Math.min(10, glowSpeedVal));
+
+                if (fluidPath._glowAnim && fluidPath._glowParams === baseColor + '_' + glowPeriodMs) {
+                    // 无需重建
+                } else {
+                    clearGlowAnim();
+                    fluidPath.setAttribute('stroke', baseColor);
+                    const glowFilter = `drop-shadow(0 0 3px ${baseColor}) drop-shadow(0 0 8px ${baseColor}) drop-shadow(0 0 14px ${baseColor})`;
+                    fluidPath._glowParams = baseColor + '_' + glowPeriodMs;
+                    fluidPath._glowAnim = fluidPath.animate([
+                        { filter: glowFilter },
+                        { filter: 'none' }
+                    ], {
+                        duration: glowPeriodMs,
+                        iterations: Infinity,
+                        easing: 'ease-in-out',
+                        direction: 'alternate'
+                    });
+                }
+            } else {
+                // 普通虚线流动：仅保留常规颜色，移除任何发光滤镜和动画
+                clearGlowAnim();
+                fluidPath.setAttribute('stroke', mxUtils.getValue(state.style, 'strokeColor', '#409eff'));
             }
         }
     }
@@ -678,6 +1109,7 @@ EditorUi.prototype.init = function () {
     graph.addListener(mxEvent.EDITING_STARTED, this.selectionStateListener);
     graph.addListener(mxEvent.EDITING_STOPPED, this.selectionStateListener);
     graph.getView().addListener('unitChanged', this.selectionStateListener);
+
     if (this.editor.chromeless && !this.editor.editable) {
         this.footerHeight = 0;
         graph.isEnabled = function () {
@@ -4234,6 +4666,48 @@ EditorUi.prototype.altShiftActions = {
     88: 'copySize', // Alt+Shift+X
 };
 
+/**
+ * 显示航点坐标浮窗（WASD 微调时调用）
+ */
+EditorUi.prototype.showWaypointTooltip = function (cell, bendIdx, x, y) {
+    var graph = this.editor.graph;
+    var container = this.editor.graph.container;
+
+    // 移除旧浮窗
+    var old = document.getElementById('wasdWaypointTip');
+    if (old) old.parentNode.removeChild(old);
+
+    // 获取航点的屏幕坐标
+    var state = graph.getView().getState(cell);
+    var screenX = 0, screenY = 0;
+    if (state && state.shape && state.shape.node) {
+        var svgEl = state.shape.node.ownerSVGElement;
+        if (svgEl) {
+            var rect = svgEl.getBoundingClientRect();
+            var scale = graph.getView().scale;
+            var translate = graph.getView().translate;
+            screenX = rect.left + (x + translate.x) * scale;
+            screenY = rect.top + (y + translate.y) * scale;
+        }
+    }
+
+    // 创建浮窗
+    var tip = document.createElement('div');
+    tip.id = 'wasdWaypointTip';
+    tip.style.cssText = 'position:fixed;z-index:99999;background:rgba(0,0,0,0.78);color:#fff;' +
+        'font-size:12px;font-family:monospace;padding:4px 8px;border-radius:4px;pointer-events:none;' +
+        'white-space:nowrap;left:' + (screenX + 10) + 'px;top:' + (screenY - 24) + 'px;';
+    tip.textContent = '(' + x.toFixed(1) + ', ' + y.toFixed(1) + ')';
+    document.body.appendChild(tip);
+
+    // 1.5 秒后自动消失
+    if (this._wasdTipTimer) clearTimeout(this._wasdTipTimer);
+    this._wasdTipTimer = setTimeout(function () {
+        var el = document.getElementById('wasdWaypointTip');
+        if (el) el.parentNode.removeChild(el);
+    }, 1500);
+};
+
 EditorUi.prototype.createKeyHandler = function () {
     const editorUi = this;
     const graph = this.editor.graph;
@@ -4254,6 +4728,19 @@ EditorUi.prototype.createKeyHandler = function () {
     // Routes command-key to control-key on Mac
     keyHandler.isControlDown = function (evt) {
         return mxEvent.isControlDown(evt) || (mxClient.IS_MAC && evt.metaKey);
+    };
+
+    // ── 记录拖动的航点 bend 索引，供 WASD 微调用 ──
+    // 拖动开始时记录，持久保存在全局直到取消选中
+    var _wasdLastEdge = null;
+    var _wasdLastBendIdx = null;
+    var origEdgeHandlerStart = mxEdgeHandler.prototype.start;
+    mxEdgeHandler.prototype.start = function (x, y, index) {
+        origEdgeHandlerStart.apply(this, arguments);
+        if (index != null && index > 0 && this.bends && index < this.bends.length - 1) {
+            _wasdLastEdge = this.state.cell;
+            _wasdLastBendIdx = index;
+        }
     };
 
     let queue = [];
@@ -4446,6 +4933,56 @@ EditorUi.prototype.createKeyHandler = function () {
                         return function () {
                             nudge(evt.keyCode, mxEvent.isShiftDown(evt) ? graph.gridSize : null);
                         };
+                    }
+                }
+            }
+
+            // ── WASD 键微调航点位置（选中边时，鼠标悬停的航点可逐像素移动）──
+            var wasdKeys = {87: true, 65: true, 83: true, 68: true};
+            if (wasdKeys[evt.keyCode] && graph.isEnabled() && !graph.isSelectionEmpty()) {
+                var wasdCell = graph.getSelectionCell();
+                if (wasdCell && graph.getModel().isEdge(wasdCell)) {
+                    // 读取全局记录的最后一次拖动的航点索引
+                    var wasdBendIdx = (_wasdLastEdge === wasdCell && _wasdLastBendIdx != null) ? _wasdLastBendIdx : null;
+                    var wasdHandler = graph.selectionCellsHandler.getHandler(wasdCell);
+                    // 选中边时始终消费 WASD 事件，避免触发单元格编辑
+                    if (wasdBendIdx != null && wasdBendIdx > 0 && wasdHandler) {
+                        var wasdPtIdx = wasdBendIdx - 1;
+                        var wasdStep = 1 / graph.getView().scale;
+                        if (mxEvent.isShiftDown(evt)) wasdStep = graph.gridSize || 10;
+                        var wasdKeyCode = evt.keyCode;
+
+                        return function () {
+                            var model = graph.getModel();
+                            var curGeo = model.getGeometry(wasdCell);
+                            if (!curGeo) return;
+                            var curPts = (curGeo.points && curGeo.points.length > 0) ? curGeo.points.slice() : [];
+                            while (curPts.length <= wasdPtIdx) {
+                                var h = graph.selectionCellsHandler.getHandler(wasdCell);
+                                var ap = h && h.abspoints ? h.abspoints[wasdBendIdx] : null;
+                                curPts.push(ap ? new mxPoint(ap.x, ap.y) : new mxPoint(0, 0));
+                            }
+                            var dx = 0, dy = 0;
+                            if (wasdKeyCode == 87) dy = -wasdStep;
+                            if (wasdKeyCode == 83) dy = wasdStep;
+                            if (wasdKeyCode == 65) dx = -wasdStep;
+                            if (wasdKeyCode == 68) dx = wasdStep;
+                            curPts[wasdPtIdx] = new mxPoint(curPts[wasdPtIdx].x + dx, curPts[wasdPtIdx].y + dy);
+                            var newX = Math.round(curPts[wasdPtIdx].x * 10) / 10;
+                            var newY = Math.round(curPts[wasdPtIdx].y * 10) / 10;
+                            model.beginUpdate();
+                            try {
+                                var newGeo = curGeo.clone();
+                                newGeo.points = curPts;
+                                model.setGeometry(wasdCell, newGeo);
+                            } finally {
+                                model.endUpdate();
+                            }
+                            // 显示坐标浮窗
+                            editorUi.showWaypointTooltip(wasdCell, wasdBendIdx, newX, newY);
+                        };
+                    } else {
+                        return function () {};
                     }
                 }
             }
@@ -6488,6 +7025,590 @@ EditorUi.prototype.showRegexBindDialog = function () {
     let root = dlg.container.parentNode;
     root.style.padding = '0px';
 }
+/**
+ * 一键修复功能：遍历画板所有组件，找到之前绑定错位（即 virvarId 依然是 legacy 循环索引数字）的点位，
+ * 根据组件样式及名称特征进行智能匹配与重绑定，并将其替换为稳定的 dwkey。
+ */
+EditorUi.prototype.fixAllDataBindings = function () {
+    var graph = this.editor.graph;
+    if (!graph.isEnabled()) {
+        return;
+    }
+    
+    // 获取当前完整的模板（系统）变量列表
+    var tempRcVarList = (this.GLOBAL_CONFIG && this.GLOBAL_CONFIG.templete && this.GLOBAL_CONFIG.templete.rcVariableList) || [];
+    if (tempRcVarList.length === 0) {
+        mxUtils.alert('未找到可用模板变量列表，无法执行一键修复。');
+        return;
+    }
+    
+    var self = this;
+    
+    // 辅助方法：判断变量ID是否为需要修复的索引（纯数字）或数据库ID（32位十六进制字符串）
+    function shouldRepair(vidStr) {
+        if (!vidStr) return false;
+        return /^\d+$/.test(vidStr) || /^[0-9a-fA-F]{32}$/.test(vidStr);
+    }
+    
+    // 辅助方法：根据点位索引或数据库十六进制 ID 查找当前项目画纸中或环境配置里的原始系统变量
+    function findLegacyVar(vidStr) {
+        if (!vidStr) return null;
+
+        // 1. 优先从当前画纸/项目的已保存虚拟变量配置中精确查找，确保解析结果同右侧绑定面板显示的变量一致
+        try {
+            var virvarJsonStr = self.GLOBAL_CONFIG && self.GLOBAL_CONFIG.device && self.GLOBAL_CONFIG.device.virvarJson;
+            if (virvarJsonStr) {
+                var virvarList = JSON.parse(virvarJsonStr);
+                for (var j = 0; j < virvarList.length; j++) {
+                    var item = virvarList[j];
+                    if (item && (String(item.id) === String(vidStr) || String(item.pointId) === String(vidStr))) {
+                        // 构造出与 tempRcVarList 中元素一致的变量结构，方便后续统一进行特征匹配
+                        return {
+                            id: item.id,
+                            name: item.name,
+                            pointId: item.pointId,
+                            sxDeviceId: item.sxDeviceId || item.deviceId,
+                            dwkey: item.dwkey || (item.points && item.points[0]),
+                            valueType: item.valueType,
+                            defaultValue: item.defaultValue
+                        };
+                    }
+                }
+            }
+        } catch (e) {
+            // 屏蔽 JSON 解析错误等异常，降级处理
+        }
+
+        // 2. 降级逻辑：若当前已存变量中匹配未果，则在系统环境的点位变量列表中检索
+        if (/^\d+$/.test(vidStr)) {
+            var idx = parseInt(vidStr);
+            return (idx >= 0 && idx < tempRcVarList.length) ? tempRcVarList[idx] : null;
+        } else if (/^[0-9a-fA-F]{32}$/.test(vidStr)) {
+            for (var k = 0; k < tempRcVarList.length; k++) {
+                var v = tempRcVarList[k];
+                if (v && (v.pointId === vidStr || v.id === vidStr)) {
+                    return v;
+                }
+            }
+        }
+        return null;
+    }
+    
+    // 归一化字符串的辅助方法：清除冒号、空格，并将“砂”替换为“沙”，转小写
+    function normalizeStr(str) {
+        if (!str) return '';
+        return str.replace(/：/g, '').replace(/:/g, '').replace(/砂/g, '沙').trim().toLowerCase();
+    }
+    
+    /**
+     * 根据组件属性和元数据匹配最合适的变量
+     * Google 编程规范：逻辑需严密隔离，优先进行点位功能属性分类
+     */
+    function matchVariable(cellTitle, cellDataTitle, cellLabel, legacyVarName) {
+        var titleNorm = normalizeStr(cellTitle);
+        var dtNorm = normalizeStr(cellDataTitle);
+        var labelNorm = normalizeStr(cellLabel);
+        
+        var preferFine = legacyVarName ? (legacyVarName.indexOf('细') > -1) : false;
+        var preferCoarse = legacyVarName ? (legacyVarName.indexOf('粗') > -1) : false;
+        
+        // 1. 优先使用 dataTitle 进行匹配（针对数据显示组件，如数值文本）
+        if (dtNorm) {
+            var keywords = [];
+            if (dtNorm.indexOf('ph') > -1) keywords.push('ph');
+            if (dtNorm.indexOf('浊度') > -1) keywords.push('浊度');
+            if (dtNorm.indexOf('cod') > -1) keywords.push('cod');
+            if (dtNorm.indexOf('氨氮') > -1) keywords.push('氨氮');
+            if (dtNorm.indexOf('总磷') > -1) keywords.push('总磷');
+            if (dtNorm.indexOf('总氮') > -1) keywords.push('总氮');
+            if (dtNorm.indexOf('有毒气体') > -1) keywords.push('有毒气体');
+            if (dtNorm.indexOf('液位差') > -1) keywords.push('液位差');
+            if (dtNorm.indexOf('流量') > -1) keywords.push('流量');
+            
+            if (keywords.length > 0) {
+                if (dtNorm.indexOf('进水') > -1) keywords.push('进水');
+                if (dtNorm.indexOf('出水') > -1) keywords.push('出水');
+                if (dtNorm.indexOf('1#') > -1) keywords.push('1#');
+                if (dtNorm.indexOf('2#') > -1) keywords.push('2#');
+                if (dtNorm.indexOf('3#') > -1) keywords.push('3#');
+                if (dtNorm.indexOf('累计') > -1) keywords.push('累计');
+                
+                var candidates = tempRcVarList.filter(function (v) {
+                    var vNameNorm = normalizeStr(v.name);
+                    
+                    // 基于原绑定变量的粗细格栅属性进行分流过滤。仅在数据标签与格栅/液位相关时应用，避免无关组件错配
+                    var isGridRelated = (dtNorm.indexOf('格栅') > -1 || dtNorm.indexOf('液位') > -1);
+                    if (isGridRelated) {
+                        if (preferFine && vNameNorm.indexOf('细') === -1) return false;
+                        if (preferCoarse && vNameNorm.indexOf('粗') === -1) return false;
+                    }
+ 
+                    var matchAll = keywords.every(function (kw) {
+                        return vNameNorm.indexOf(kw) > -1;
+                    });
+                    if (matchAll) {
+                        // 累计流量与瞬时流量排他性匹配
+                        if (dtNorm.indexOf('累计') === -1 && vNameNorm.indexOf('累计') > -1) {
+                            return false;
+                        }
+                        // 模拟数值显示，排除报警、控制、时间、清零等干扰项
+                        var hasIgnored = false;
+                        var ignoredWords = ['报警', '高报', '低报', '故障', '清零', '时间', '手动', '自动'];
+                        for (var k = 0; k < ignoredWords.length; k++) {
+                            var iw = ignoredWords[k];
+                            if (vNameNorm.indexOf(iw) > -1) {
+                                if (iw === '报警' && vNameNorm.indexOf('检测报警仪') > -1) {
+                                    continue; // 例外情况
+                                }
+                                hasIgnored = true;
+                                break;
+                            }
+                        }
+                        if (hasIgnored) return false;
+                        return true;
+                    }
+                    return false;
+                });
+                if (candidates.length > 0) return candidates[0];
+            }
+        }
+        
+        // 2. 其次使用 title 或 label 进行匹配（针对开关、阀门、泵、风机等状态组件）
+        var targetStr = titleNorm || labelNorm;
+        if (targetStr) {
+            var numMatch = targetStr.match(/\d+#/);
+            var num = numMatch ? numMatch[0] : '';
+            
+            var devKeywords = [];
+            if (num) devKeywords.push(num);
+            
+            var deviceType = '';
+            if (targetStr.indexOf('冲洗') > -1 || targetStr.indexOf('水泵') > -1) {
+                devKeywords.push('冲洗水泵');
+                deviceType = '水泵';
+            } else if (targetStr.indexOf('细格栅') > -1) {
+                devKeywords.push('细格栅');
+                deviceType = '细格栅';
+            } else if (targetStr.indexOf('吸沙') > -1 || targetStr.indexOf('吸砂') > -1) {
+                devKeywords.push('吸沙泵');
+                deviceType = '吸沙泵';
+            } else if (targetStr.indexOf('圆闸门') > -1 || targetStr.indexOf('阀门') > -1) {
+                devKeywords.push('圆闸门');
+                deviceType = '圆闸门';
+            } else if (targetStr.indexOf('输送') > -1) {
+                devKeywords.push('输送机');
+                deviceType = '输送机';
+            } else if (targetStr.indexOf('风机') > -1 || targetStr.indexOf('罗茨') > -1) {
+                devKeywords.push('罗茨风机');
+                deviceType = '罗茨风机';
+            } else if (targetStr.indexOf('洗砂') > -1 || targetStr.indexOf('沉砂') > -1 || targetStr.indexOf('洗沙') > -1 || targetStr.indexOf('沉沙') > -1) {
+                devKeywords.push('洗砂');
+                deviceType = '洗砂';
+            }
+            
+            // 精细化的名词/设备特征提取，防止大类匹配时发生串位/错配 (符合 Google 编程规范高内聚原则)
+            if (targetStr.indexOf('泵') > -1) {
+                if (devKeywords.indexOf('泵') === -1) devKeywords.push('泵');
+                if (!deviceType) deviceType = '水泵';
+                if (targetStr.indexOf('回流') > -1 && devKeywords.indexOf('回流') === -1) devKeywords.push('回流');
+                if (targetStr.indexOf('提升') > -1 && devKeywords.indexOf('提升') === -1) devKeywords.push('提升');
+                if (targetStr.indexOf('加药') > -1 && devKeywords.indexOf('加药') === -1) devKeywords.push('加药');
+                if (targetStr.indexOf('排泥') > -1 && devKeywords.indexOf('排泥') === -1) devKeywords.push('排泥');
+                if (targetStr.indexOf('磁粉') > -1 && devKeywords.indexOf('磁粉') === -1) devKeywords.push('磁粉');
+                if (targetStr.indexOf('排污') > -1 && devKeywords.indexOf('排污') === -1) devKeywords.push('排污');
+                if (targetStr.indexOf('渣浆') > -1 && devKeywords.indexOf('渣浆') === -1) devKeywords.push('渣浆');
+                if (targetStr.indexOf('污泥') > -1 && devKeywords.indexOf('污泥') === -1) devKeywords.push('污泥');
+            }
+            if (targetStr.indexOf('阀') > -1 || targetStr.indexOf('闸') > -1) {
+                if (devKeywords.indexOf('阀') === -1) devKeywords.push('阀');
+                if (!deviceType) deviceType = '圆闸门';
+                if (targetStr.indexOf('电动') > -1 && devKeywords.indexOf('电动') === -1) devKeywords.push('电动');
+            }
+            if (targetStr.indexOf('格栅') > -1) {
+                if (devKeywords.indexOf('格栅') === -1) devKeywords.push('格栅');
+                if (!deviceType) deviceType = '细格栅';
+                if (targetStr.indexOf('粗') > -1 && devKeywords.indexOf('粗') === -1) devKeywords.push('粗');
+                if (targetStr.indexOf('细') > -1 && devKeywords.indexOf('细') === -1) devKeywords.push('细');
+            }
+            if (targetStr.indexOf('脱水') > -1) {
+                if (devKeywords.indexOf('脱水') === -1) devKeywords.push('脱水');
+                if (!deviceType) deviceType = '脱水机';
+                if (targetStr.indexOf('离心') > -1 && devKeywords.indexOf('离心') === -1) devKeywords.push('离心');
+            }
+            if (targetStr.indexOf('搅拌') > -1 || targetStr.indexOf('推进') > -1) {
+                if (targetStr.indexOf('搅拌') > -1 && devKeywords.indexOf('搅拌') === -1) devKeywords.push('搅拌');
+                if (targetStr.indexOf('推进') > -1 && devKeywords.indexOf('推进') === -1) devKeywords.push('推进');
+                if (!deviceType) deviceType = '搅拌机';
+            }
+            
+            if (devKeywords.length > 0) {
+                var candidates = tempRcVarList.filter(function (v) {
+                    var vNameNorm = normalizeStr(v.name);
+                    
+                    // 基于原绑定变量的粗细格栅属性进行分流过滤。仅在设备类型为格栅或名称匹配包含格栅/液位时生效，防止其它设备（如圆闸门、回流泵）被误杀
+                    var isGridRelated = (deviceType === '细格栅' || targetStr.indexOf('格栅') > -1 || targetStr.indexOf('液位') > -1);
+                    if (isGridRelated) {
+                        if (preferFine && vNameNorm.indexOf('细') === -1) return false;
+                        if (preferCoarse && vNameNorm.indexOf('粗') === -1) return false;
+                    }
+ 
+                    if (devKeywords.indexOf('洗砂') > -1) {
+                        var otherKws = devKeywords.filter(function (k) { return k !== '洗砂'; });
+                        var matchOthers = otherKws.every(function (kw) { return vNameNorm.indexOf(kw) > -1; });
+                        var matchSpecial = vNameNorm.indexOf('洗砂') > -1 || vNameNorm.indexOf('沉砂') > -1 || vNameNorm.indexOf('洗沙') > -1 || vNameNorm.indexOf('沉沙') > -1;
+                        return matchOthers && matchSpecial;
+                    } else {
+                        return devKeywords.every(function (kw) {
+                            return vNameNorm.indexOf(kw) > -1;
+                        });
+                    }
+                });
+                
+                if (candidates.length > 0) {
+                    // 判断点位的具体工作状态类型（就地远程、手动自动、故障报警、运行反馈）
+                    var preferRemote = false;
+                    var preferManual = false;
+                    var preferFault = false;
+                    var preferStatus = false;
+                    
+                    // 检查旧变量名称是否属于当前匹配的设备体系，以避免不相关的 cross-device 漂移数据产生误判干扰
+                    var isLegacyRelated = false;
+                    if (legacyVarName && deviceType) {
+                        var legacyNorm = normalizeStr(legacyVarName);
+                        if (deviceType === '水泵' && (legacyNorm.indexOf('泵') > -1 || legacyNorm.indexOf('冲洗') > -1)) {
+                            isLegacyRelated = true;
+                        } else if (deviceType === '细格栅' && legacyNorm.indexOf('格栅') > -1) {
+                            isLegacyRelated = true;
+                        } else if (deviceType === '吸沙泵' && legacyNorm.indexOf('沙') > -1) {
+                            isLegacyRelated = true;
+                        } else if (deviceType === '圆闸门' && legacyNorm.indexOf('闸') > -1) {
+                            isLegacyRelated = true;
+                        } else if (deviceType === '输送机' && legacyNorm.indexOf('输送') > -1) {
+                            isLegacyRelated = true;
+                        } else if (deviceType === '罗茨风机' && legacyNorm.indexOf('风机') > -1) {
+                            isLegacyRelated = true;
+                        }
+                    }
+                    
+                    if (isLegacyRelated) {
+                        if (legacyVarName.indexOf('就地') > -1 || legacyVarName.indexOf('远程') > -1) {
+                            preferRemote = true;
+                        } else if (legacyVarName.indexOf('手动') > -1 || legacyVarName.indexOf('自动') > -1) {
+                            preferManual = true;
+                        } else if (legacyVarName.indexOf('故障') > -1) {
+                            preferFault = true;
+                        } else if (legacyVarName.indexOf('运行') > -1 || legacyVarName.indexOf('反馈') > -1) {
+                            preferStatus = true;
+                        }
+                    } else {
+                        // 降级判断：根据单元格文本标签（Value/Label）属性进行分类识别
+                        var labelLower = labelNorm.toLowerCase();
+                        if (labelLower === 'l' || labelLower === 'r' || labelNorm.indexOf('就地') > -1 || labelNorm.indexOf('远程') > -1) {
+                            preferRemote = true;
+                        } else if (labelLower === 'm' || labelLower === 'a' || labelNorm.indexOf('手动') > -1 || labelNorm.indexOf('自动') > -1) {
+                            preferManual = true;
+                        } else if (labelNorm.indexOf('故障') > -1) {
+                            preferFault = true;
+                        } else {
+                            // 默认对于图形状态组件，若无其它分类特征，匹配为运行反馈/工作状态
+                            preferStatus = true;
+                        }
+                    }
+                    
+                    var categoryCandidates = [];
+                    if (preferRemote) {
+                        categoryCandidates = candidates.filter(function (v) {
+                            var vNameNorm = normalizeStr(v.name);
+                            return vNameNorm.indexOf('就地') > -1 || vNameNorm.indexOf('远程') > -1;
+                        });
+                    } else if (preferManual) {
+                        categoryCandidates = candidates.filter(function (v) {
+                            var vNameNorm = normalizeStr(v.name);
+                            return vNameNorm.indexOf('手动') > -1 || vNameNorm.indexOf('自动') > -1;
+                        });
+                    } else if (preferFault) {
+                        categoryCandidates = candidates.filter(function (v) {
+                            var vNameNorm = normalizeStr(v.name);
+                            return vNameNorm.indexOf('故障') > -1;
+                        });
+                    } else if (preferStatus) {
+                        categoryCandidates = candidates.filter(function (v) {
+                            var vNameNorm = normalizeStr(v.name);
+                            var isStatus = vNameNorm.indexOf('运行') > -1 || vNameNorm.indexOf('开反馈') > -1 || vNameNorm.indexOf('反馈') > -1;
+                            var hasIgnored = vNameNorm.indexOf('时间') > -1 || vNameNorm.indexOf('故障') > -1 || vNameNorm.indexOf('报警') > -1 || vNameNorm.indexOf('清零') > -1 || vNameNorm.indexOf('次数') > -1;
+                            return isStatus && !hasIgnored;
+                        });
+                    }
+                    
+                    if (categoryCandidates.length > 0) return categoryCandidates[0];
+                    return candidates[0];
+                }
+            }
+        }
+        
+        return null;
+    }
+    
+
+
+    // 获取当前画布所有组件单元格
+    var cells = graph.getModel().getDescendants(graph.getModel().getRoot());
+    var changes = [];
+    var cellUpdates = [];
+    
+    for (var i = 0; i < cells.length; i++) {
+        var cell = cells[i];
+        if (!cell.style) continue;
+        
+        var styleStr = cell.style;
+        var parts = styleStr.split(';');
+        var cellChanged = false;
+        
+        // 提取组件的元数据特征
+        var cellTitle = '';
+        var cellDataTitle = '';
+        // 获取 label 文本
+        var cellLabel = '';
+        if (cell.value && typeof cell.value === 'string') {
+            cellLabel = cell.value;
+        }
+        
+        // 1. 预解析 title 和 dataTitle
+        for (var p = 0; p < parts.length; p++) {
+            var part = parts[p];
+            if (part.indexOf('=') > -1) {
+                var splitIdx = part.indexOf('=');
+                var k = part.substring(0, splitIdx);
+                var v = decodeURIComponent(part.substring(splitIdx + 1));
+                if (k === 'title') {
+                    cellTitle = v;
+                } else if (k === 'dataTitle') {
+                    cellDataTitle = v;
+                }
+            }
+        }
+        
+        // 2. 扫描并修复属性中所有包含虚变量绑定（virvarId）的 JSON 配置
+        for (var p = 0; p < parts.length; p++) {
+            var part = parts[p];
+            if (part.indexOf('=') > -1) {
+                var splitIdx = part.indexOf('=');
+                var k = part.substring(0, splitIdx);
+                var v = part.substring(splitIdx + 1);
+                
+                try {
+                    var decoded = decodeURIComponent(v);
+                    if (decoded.indexOf('{') > -1 && decoded.indexOf('}') > -1) {
+                        var obj = JSON.parse(decoded);
+                        var objChanged = false;
+                        
+                        // 处理嵌套的 virvarId / virvarIds 或是单个变量对象
+                        function processObject(targetObj) {
+                            if (!targetObj || typeof targetObj !== 'object') return;
+                            
+                            // 处理 formulaCalculator 中的 variables 列表
+                            if (Array.isArray(targetObj.variables)) {
+                                for (var vi = 0; vi < targetObj.variables.length; vi++) {
+                                    var vItem = targetObj.variables[vi];
+                                    if (vItem && vItem.virvarId && shouldRepair(String(vItem.virvarId))) {
+                                        var vidStr = String(vItem.virvarId);
+                                        var legacyVar = findLegacyVar(vidStr);
+                                        var legacyVarName = legacyVar ? legacyVar.name : '';
+                                        // 智能匹配或按索引回退
+                                        var bestVar = matchVariable(cellTitle, cellDataTitle, vItem.name || cellLabel, legacyVarName);
+                                        if (!bestVar && legacyVar) {
+                                            bestVar = legacyVar;
+                                        }
+                                        if (bestVar && bestVar.dwkey) {
+                                            var oldVarName = legacyVarName || '未知变量';
+                                            if (oldVarName !== bestVar.name) {
+                                                changes.push({
+                                                    cellName: (cellTitle ? cellTitle : '') + (cellLabel ? ' (' + cellLabel + ')' : ''),
+                                                    oldName: oldVarName,
+                                                    oldVal: vidStr,
+                                                    newName: bestVar.name,
+                                                    newKey: bestVar.dwkey
+                                                });
+                                            }
+                                            
+                                            vItem.virvarId = bestVar.dwkey;
+                                            objChanged = true;
+                                        }
+                                    }
+                                }
+                            }
+                            
+                            // 处理单个 virvarId
+                            if (targetObj.virvarId !== undefined && targetObj.virvarId !== null) {
+                                var vidStr = String(targetObj.virvarId);
+                                if (shouldRepair(vidStr)) {
+                                    var legacyVar = findLegacyVar(vidStr);
+                                    var legacyVarName = legacyVar ? legacyVar.name : '';
+                                    var bestVar = matchVariable(cellTitle, cellDataTitle, cellLabel, legacyVarName);
+                                    if (!bestVar && legacyVar) {
+                                        bestVar = legacyVar;
+                                    }
+                                    if (bestVar && bestVar.dwkey) {
+                                        var oldVarName = legacyVarName || '未知变量';
+                                        if (oldVarName !== bestVar.name) {
+                                            changes.push({
+                                                cellName: (cellTitle ? cellTitle : '') + (cellLabel ? ' (' + cellLabel + ')' : ''),
+                                                oldName: oldVarName,
+                                                oldVal: vidStr,
+                                                newName: bestVar.name,
+                                                newKey: bestVar.dwkey
+                                            });
+                                        }
+
+                                        targetObj.virvarId = bestVar.dwkey;
+                                        objChanged = true;
+                                        
+                                        // 同步 points 列表保证一致性
+                                        if (Array.isArray(targetObj.points)) {
+                                            targetObj.points = [bestVar.dwkey];
+                                        }
+                                    }
+                                }
+                            }
+                            
+                            // 处理 virvarIds 数组
+                            if (Array.isArray(targetObj.virvarIds)) {
+                                for (var vj = 0; vj < targetObj.virvarIds.length; vj++) {
+                                    var vidStr = String(targetObj.virvarIds[vj]);
+                                    if (shouldRepair(vidStr)) {
+                                        var legacyVar = findLegacyVar(vidStr);
+                                        var legacyVarName = legacyVar ? legacyVar.name : '';
+                                        var bestVar = matchVariable(cellTitle, cellDataTitle, cellLabel, legacyVarName);
+                                        if (!bestVar && legacyVar) {
+                                            bestVar = legacyVar;
+                                        }
+                                        if (bestVar && bestVar.dwkey) {
+                                            var oldVarName = legacyVarName || '未知变量';
+                                            if (oldVarName !== bestVar.name) {
+                                                changes.push({
+                                                    cellName: (cellTitle ? cellTitle : '') + (cellLabel ? ' (' + cellLabel + ')' : ''),
+                                                    oldName: oldVarName,
+                                                    oldVal: vidStr,
+                                                    newName: bestVar.name,
+                                                    newKey: bestVar.dwkey
+                                                });
+                                            }
+
+                                            targetObj.virvarIds[vj] = bestVar.dwkey;
+                                            objChanged = true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        
+                        processObject(obj);
+                        
+                        if (objChanged) {
+                            parts[p] = k + '=' + encodeURIComponent(JSON.stringify(obj));
+                            cellChanged = true;
+                        }
+                    }
+                } catch (err) {
+                    // 忽略非 JSON 部分
+                }
+            }
+        }
+        
+        if (cellChanged) {
+            var newStyle = parts.join(';');
+            cellUpdates.push({ cell: cell, newStyle: newStyle });
+        }
+    }
+    
+    // 如果发现可修复的绑定，则显示确认预览弹窗
+    if (cellUpdates.length > 0) {
+        // 构建美观、易读的变更确认面板
+        var div = document.createElement('div');
+        div.style.cssText = 'padding: 20px; box-sizing: border-box; font-family: sans-serif; display: flex; flex-direction: column; height: 100%;';
+        
+        var header = document.createElement('div');
+        header.style.cssText = 'margin-bottom: 15px; border-bottom: 1px solid #eee; padding-bottom: 10px;';
+        header.innerHTML = '<h3 style="margin: 0; color: #1890ff; font-size: 16px;">一键修复点位绑定确认</h3>' +
+                           '<p style="margin: 5px 0 0 0; font-size: 13px; color: #666;">系统检测到以下错位绑定的旧索引点位，请确认是否执行修复并保存：</p>';
+        div.appendChild(header);
+        
+        var tableContainer = document.createElement('div');
+        tableContainer.style.cssText = 'flex: 1; overflow-y: auto; margin-bottom: 20px; border: 1px solid #e8e8e8; border-radius: 4px; max-height: 380px;';
+        
+        var table = document.createElement('table');
+        table.style.cssText = 'width: 100%; border-collapse: collapse; text-align: left; font-size: 12px;';
+        table.innerHTML = '<thead style="background: #fafafa; position: sticky; top: 0; box-shadow: inset 0 -1px 0 #e8e8e8;">' +
+                          '<tr>' +
+                          '<th style="padding: 10px; border-bottom: 1px solid #e8e8e8; color: #333; font-weight: 600; width: 30%;">组件名/标题</th>' +
+                          '<th style="padding: 10px; border-bottom: 1px solid #e8e8e8; color: #333; font-weight: 600; width: 30%;">修改前变量 (错位)</th>' +
+                          '<th style="padding: 10px; border-bottom: 1px solid #e8e8e8; color: #333; font-weight: 600; width: 30%;">修改后变量 (正确)</th>' +
+                          '<th style="padding: 10px; border-bottom: 1px solid #e8e8e8; color: #333; font-weight: 600; width: 10%;">数据键</th>' +
+                          '</tr>' +
+                          '</thead>';
+        
+        var tbody = document.createElement('tbody');
+        for (var k = 0; k < changes.length; k++) {
+            var item = changes[k];
+            var tr = document.createElement('tr');
+            tr.style.background = k % 2 === 0 ? '#fff' : '#f9f9f9';
+            tr.innerHTML = '<td style="padding: 10px; border-bottom: 1px solid #e8e8e8; color: #333;">' + mxUtils.htmlEntities(item.cellName) + '</td>' +
+                           '<td style="padding: 10px; border-bottom: 1px solid #e8e8e8; color: #ff4d4f; font-style: italic;">' + mxUtils.htmlEntities(item.oldName) + ' <span style="color:#999;font-size:10px;">(' + item.oldVal + ')</span></td>' +
+                           '<td style="padding: 10px; border-bottom: 1px solid #e8e8e8; color: #52c41a; font-weight: bold;">' + mxUtils.htmlEntities(item.newName) + '</td>' +
+                           '<td style="padding: 10px; border-bottom: 1px solid #e8e8e8; color: #1890ff; font-family: monospace;">' + mxUtils.htmlEntities(item.newKey) + '</td>';
+            tbody.appendChild(tr);
+        }
+        table.appendChild(tbody);
+        tableContainer.appendChild(table);
+        div.appendChild(tableContainer);
+        
+        var footer = document.createElement('div');
+        footer.style.cssText = 'text-align: right; border-top: 1px solid #eee; padding-top: 15px;';
+        
+        // 取消按钮：不进行任何修改，直接关闭
+        var cancelBtn = document.createElement('button');
+        cancelBtn.className = 'geBtn';
+        cancelBtn.innerHTML = '取消';
+        cancelBtn.style.padding = '6px 15px';
+        cancelBtn.style.marginRight = '10px';
+        cancelBtn.onclick = mxUtils.bind(this, function () {
+            this.hideDialog();
+        });
+        footer.appendChild(cancelBtn);
+        
+        // 确认修复按钮：在事务中应用更改，关闭弹窗并保存文件
+        var confirmBtn = document.createElement('button');
+        confirmBtn.className = 'geBtn gePrimaryBtn';
+        confirmBtn.innerHTML = '确认修复';
+        confirmBtn.style.padding = '6px 15px';
+        confirmBtn.onclick = mxUtils.bind(this, function () {
+            this.hideDialog();
+            
+            var graph = this.editor.graph;
+            graph.getModel().beginUpdate();
+            try {
+                for (var j = 0; j < cellUpdates.length; j++) {
+                    var updateItem = cellUpdates[j];
+                    graph.getModel().setStyle(updateItem.cell, updateItem.newStyle);
+                }
+            } finally {
+                graph.getModel().endUpdate();
+            }
+            
+            // 自动保存项目
+            this.saveFile(false, true);
+            mxUtils.alert('点位一键修复成功，项目已自动保存！');
+        });
+        footer.appendChild(confirmBtn);
+        
+        div.appendChild(footer);
+        
+        this.showDialog(div, 680, 500, true, true);
+    } else {
+        mxUtils.alert('未检测到需要修复的旧索引绑定点位（全部点位均已使用 stable dwkey 绑定）。');
+    }
+};
+
 EditorUi.prototype.layerConfirm = function (config) {
     let w = config.width ? config.width : 240;
     let h = config.height ? config.height : 180;
@@ -6505,6 +7626,15 @@ EditorUi.prototype.showChooseVirvarDialog = function (config) {
     config.width = w;
     config.height = h;
     let dlg = new ChooseVirvarDialog(this, config);
+    this.showDialog(dlg.container, w, h, true, false, (cancel, isEsc) => isEsc ? false : true, null, null, null, false);
+    let root = dlg.container.parentNode;
+    root.style.padding = '0px';
+}
+EditorUi.prototype.showVariableOverviewDialog = function (config) {
+    if (this.dialogs != null && this.dialogs.length > 0) return;
+    let w = 1100;
+    let h = 750;
+    let dlg = new VariableOverviewDialog(this, config);
     this.showDialog(dlg.container, w, h, true, false, (cancel, isEsc) => isEsc ? false : true, null, null, null, false);
     let root = dlg.container.parentNode;
     root.style.padding = '0px';
