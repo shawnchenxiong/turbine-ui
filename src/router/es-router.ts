@@ -133,16 +133,10 @@ export const esRouter = {
     },
     // ==================== 报表查询模块 ====================
     {
-      path: 'report/statistics',
-      name: 'EsReportStatistics',
-      component: () => import('@/pages/pv/report/statistics/index.vue'),
-      meta: { title: '统计报表', requiresAuth: true, breadcrumb: ['报表查询', '统计报表'] },
-    },
-    {
-      path: 'report/custom',
-      name: 'EsReportCustom',
+      path: 'report/:id',
+      name: 'EsReportDynamic',
       component: () => import('@/pages/pv/report/custom/index.vue'),
-      meta: { title: '自定义报表', requiresAuth: true, breadcrumb: ['报表查询', '自定义报表'] },
+      meta: { title: '报表查询', requiresAuth: true, breadcrumb: ['报表查询', '自定义报表'] },
     },
     // ==================== 用户管理 ====================
     {
@@ -190,4 +184,4 @@ export const esRouter = {
       meta: { title: '设备管理', requiresAuth: true, breadcrumb: ['设备管理'] },
     },
   ],
-}
+}

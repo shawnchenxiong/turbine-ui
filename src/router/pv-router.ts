@@ -129,16 +129,10 @@ export const pvRouter = {
     },
     // 报表查询模块
     {
-      path: 'report/statistics',
-      name: 'PvReportStatistics',
-      component: () => import('@/pages/pv/report/statistics/index.vue'),
-      meta: { title: '统计报表', requiresAuth: true, breadcrumb: ['报表查询', '统计报表'] },
-    },
-    {
-      path: 'report/custom',
-      name: 'PvReportCustom',
+      path: 'report/:id',
+      name: 'PvReportDynamic',
       component: () => import('@/pages/pv/report/custom/index.vue'),
-      meta: { title: '自定义报表', requiresAuth: true, breadcrumb: ['报表查询', '自定义报表'] },
+      meta: { title: '报表查询', requiresAuth: true, breadcrumb: ['报表查询', '自定义报表'] },
     },
     // 智能运维模块
     // 移动巡检
