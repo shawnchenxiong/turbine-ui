@@ -638,7 +638,28 @@ ChooseVirvarDialog.prototype._populateDeviceDropdown = function () {
         self.deviceDropdown.appendChild(optDiv);
     });
 
-    // 初始自动选中“全部”并加载点位数据
+    // 【修复】当组件已绑定变量时，直接跳转到该变量所在的设备并定位到精确分页位置
+    // 避免选择"全部"导致后端未传 deviceId 时返回空数据（暂无数据）
+    if (this.config.currentValue) {
+        var boundTarget = this._resolveBoundTarget();
+        if (boundTarget && boundTarget.deviceId) {
+            var targetDeviceName = '';
+            for (var i = 0; i < options.length; i++) {
+                if (options[i].key === String(boundTarget.deviceId)) {
+                    targetDeviceName = options[i].title;
+                    break;
+                }
+            }
+            this.selectedDeviceId = String(boundTarget.deviceId);
+            this.deviceInput.value = targetDeviceName || boundTarget.deviceId;
+            this.deviceDropdown.style.display = 'none';
+            this.queryParams.deviceId = String(boundTarget.deviceId);
+            this._hasAutoNavigated = true;
+            this._navigateToPoint(boundTarget.deviceId, boundTarget.monitorId, boundTarget.dwkey, boundTarget.address, boundTarget.name);
+            return;
+        }
+    }
+    // 无已绑定变量或无法解析设备ID时，回退为选择"全部"
     this._selectDeviceOption('', '全部');
 };
 
@@ -1100,11 +1121,11 @@ ChooseVirvarDialog.prototype._createVirvarFromMonitor = function (monitor) {
         return null;
     }
 
-    // 确定虚拟变量 ID：优先采用 stable 且唯一的 dwkey 作为系统虚拟变量唯一标识符 id；若 dwkey 不存在则降级为模板索引
-    var virvarId = monitor.id + '';
-    if (matchedIndex !== -1) {
-        virvarId = pointKey || String(matchedIndex);
-    }
+    // 【核心修复】统一 virvarId 生成策略：始终优先使用 dwkey 作为虚拟变量唯一标识符
+    // 优先级：dwkey > monitor DB ID (UUID)，绝不使用顺序索引（避免旧索引绑定问题）
+    // 修复原因：之前的逻辑在模板匹配失败时回退到 monitor.id（UUID），匹配成功但 dwkey 为空时
+    // 回退到顺序索引，导致同一物理点位在不同操作路径下产生不同格式的 id，引发下游去重全部失败
+    var virvarId = pointKey || (monitor.id + '');
 
     // 将后端监控点位转为虚拟变量格式，保留 dwkey 和 points 以便运行时数据接收匹配
     const virvar = {
@@ -1299,8 +1320,10 @@ ChooseVirvarDialog.prototype._getBoundVariables = function () {
 
     // 合并 list (已绑定到画板组件的变量) 和 virvarList (在配置虚拟变量界面中添加的所有变量)
     const mergedMap = {};
+    // 【去重修复】优先用 pointId 去重（物理点位 DB ID 唯一标识一个实际点位）
+    // 因为同一点位的 virvar.id 可能是 dwkey/index/UUID 等多种格式，仅按 id 去重会失败
     const getUniqueKey = (v) => {
-        return String(v.id || v.pointId || '');
+        return String(v.pointId || v.id || '');
     };
 
     // 先添加已配置的所有变量
@@ -1624,6 +1647,16 @@ ChooseVirvarDialog.prototype._autoNavigateToCurrentValue = function () {
     // 尝试3：currentValue 可能直接是 monitor ID
     if (!targetMonitorId && !targetDwkey) {
         targetMonitorId = currentValue;
+    }
+
+    // 【Bug修复】补充声明 targetAddress 和 targetName（之前未声明导致 undefined）
+    var targetAddress = null;
+    var targetName = null;
+    // 从已解析的变量中提取地址和名称，用于在全量数据中辅助匹配
+    var boundTarget = this._resolveBoundTarget();
+    if (boundTarget) {
+        targetAddress = boundTarget.address;
+        targetName = boundTarget.name;
     }
 
     console.log('[点位筛选器] 自动跳转到已绑定变量: currentValue=', currentValue, 'monitorId=', targetMonitorId, 'deviceId=', targetDeviceId, 'address=', targetAddress, 'name=', targetName);

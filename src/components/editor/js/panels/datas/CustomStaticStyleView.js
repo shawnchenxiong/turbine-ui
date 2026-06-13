@@ -4,7 +4,7 @@ import {mxEventObject, mxUtils, mxEvent} from "../../../core/mxgraph";
 import BaseFormatPanel from "../BaseFormatPanel";
 import api from '../../utils/api';
 
-import {StaticStylePropMap} from './StaticPropMap'
+import {StaticStylePropMap, StaticPointPropMap} from './StaticPropMap'
 
 export default CustomStaticStyleView;
 
@@ -233,14 +233,40 @@ CustomStaticStyleView.prototype.genCellWithProp = function (prop) {
         let row = this.createLabelCellRowChooseVirvarCell(prop.name, prop.config, mxUtils.bind(this, function () {
             let cellStyle = mxUtils.getCellStyleWithStr(graph.getModel().getStyle(ss.cells[0]));
             return mxUtils.getValue(cellStyle, prop.key, null);
-        }), mxUtils.bind(this, function (value) {
+        }), mxUtils.bind(this, function (virvarId, virvar) {
             if (graph.isEditing()) {
                 graph.stopEditing(true);
             }
             graph.getModel().beginUpdate();
             try {
-                graph.setCellStyles(prop.key, value, ss.cells);
-                this.editorUi.fireEvent(new mxEventObject('styleChanged', 'keys', [prop.key], 'values', [value], 'cells', ss.cells));
+                // 资深全栈架构师设计：在重新绑定变量时，为了防止由于写回纯 virvarId 字符串导致原有 JSON 配置结构破损，
+                // 我们每次都以默认模板或已存在配置为基底，重新全量写入完整的 JSON 变量绑定数据并进行编码，符合 Google 编程规范
+                let finalVal = virvarId;
+                if (StaticPointPropMap && StaticPointPropMap[prop.key]) {
+                    let currentStyle = mxUtils.getCellStyleWithStr(graph.getModel().getStyle(ss.cells[0]));
+                    let rawVal = mxUtils.getValue(currentStyle, prop.key, '');
+                    let fullConfig = {};
+                    if (rawVal) {
+                        try {
+                            fullConfig = JSON.parse(decodeURIComponent(rawVal));
+                        } catch (e) {
+                            fullConfig = JSON.parse(JSON.stringify(StaticPointPropMap[prop.key]));
+                        }
+                    } else {
+                        fullConfig = JSON.parse(JSON.stringify(StaticPointPropMap[prop.key]));
+                    }
+                    
+                    fullConfig.virvarId = virvarId;
+                    fullConfig.dpropKey = prop.key;
+                    fullConfig.consType = fullConfig.consType || 4;
+                    if (virvar && Array.isArray(virvar.points) && virvar.points.length > 0) {
+                        fullConfig.dwkey = virvar.points[0];
+                    }
+                    finalVal = encodeURIComponent(JSON.stringify(fullConfig));
+                }
+
+                graph.setCellStyles(prop.key, finalVal, ss.cells);
+                this.editorUi.fireEvent(new mxEventObject('styleChanged', 'keys', [prop.key], 'values', [finalVal], 'cells', ss.cells));
             } finally {
                 graph.getModel().endUpdate();
             }

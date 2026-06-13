@@ -17,6 +17,7 @@
 
 <script>
 import Start from "./Start";
+import App from "./App";
 import CustomWebSocket from "./js/utils/CustomWebSocket";
 export const websocketApi = import.meta.env.VITE_APP_WS_API_URL;
 export default {
@@ -99,6 +100,12 @@ export default {
 
     // 关闭WebSocket连接
     this.disconnectWebSocket();
+
+    // 销毁编辑器 App 实例（关闭 MQTT/WS/HTTP 等所有实时数据连接）
+    if (App._instance) {
+      try { App._instance.destroy(); } catch (e) { /* ignore */ }
+      App._instance = null;
+    }
   },
   methods: {
     // 连接WebSocket

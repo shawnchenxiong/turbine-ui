@@ -127,6 +127,11 @@ export default class CustomHttpHeartbeat {
     close() {
         console.log('手动关闭，无需重连')
         clearInterval(this.heartbeat_timer);
+        // 清空回调数组，释放闭包中引用的外部对象
+        this.onOpenCallbacks = [];
+        this.onMessageCallbacks = [];
+        this.onCloseCallbacks = [];
+        this.onErrorCallbacks = [];
     }
 
     onOpen(callback) {

@@ -41,6 +41,8 @@ mxRc_basicScatterChart.prototype.foreground = function (c, x, y, w, h) {
 
 mxRc_basicScatterChart.prototype.renderChart = function (divId, data) {
     let chartDom = document.getElementById(divId);
+    let existingChart = echarts.getInstanceByDom(chartDom);
+    if (existingChart) existingChart.dispose();
     let myChart = echarts.init(chartDom);
     const option = {
         xAxis: {},

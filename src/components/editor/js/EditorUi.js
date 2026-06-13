@@ -1618,7 +1618,7 @@ EditorUi.prototype.init = function () {
             'styleChanged',
             mxUtils.bind(this, function (sender, evt) {
                 // Checks if edges and/or vertices were modified
-                const cells = evt.getProperty('cells');
+                const cells = evt.getProperty('cells') || [];
                 let vertex = false;
                 let edge = false;
 
@@ -2712,7 +2712,6 @@ EditorUi.prototype.initCanvas = function () {
                 cy = cy != null ? cy : 0;
 
                 const bds = graph.pageVisible ? graph.view.getBackgroundPageBounds() : graph.getGraphBounds();
-                const scroll = mxUtils.hasScrollbars(graph.container);
                 const tr = graph.view.translate;
                 const s = graph.view.scale;
 
@@ -2731,19 +2730,41 @@ EditorUi.prototype.initCanvas = function () {
                     sb += 3;
                 }
 
+                // 【安全性与体验审计】如果配置了 fit=contain 自适应规则，彻底关闭滚动条并隐藏溢出，且不保留滚动条宽度空余
+                if (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.fit === 'contain') {
+                    graph.scrollbars = false;
+                    graph.container.style.overflow = 'hidden';
+                    sb = 0;
+                }
+
                 const cw = graph.container.offsetWidth - sb;
                 const ch = graph.container.offsetHeight - sb;
 
-                const ns = autoscale ? Math.max(0.3, Math.min(maxScale || 1, cw / b.width)) : s;
-                let dx = (cw - ns * b.width) / 2 / ns;
-                let dy = this.lightboxVerticalDivider == 0 ? 0 : (ch - ns * b.height) / this.lightboxVerticalDivider / ns;
+                var ns;
+                if (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.fit === 'contain') {
+                    // 等比例缩放以适应容器：计算宽比例和高比例，并取其较小值（实现 object-fit: contain 效果）
+                    var scaleX = cw / b.width;
+                    var scaleY = ch / b.height;
+                    var fitScale = Math.min(scaleX, scaleY);
+                    // 允许缩放到极小值（如 0.01），防止大组态图被限制在 0.3 导致被截断
+                    ns = autoscale ? Math.max(0.01, Math.min(maxScale || 1, fitScale)) : s;
+                } else {
+                    ns = autoscale ? Math.max(0.3, Math.min(maxScale || 1, cw / b.width)) : s;
+                }
 
+                let dx = (cw - ns * b.width) / 2 / ns;
+                var verticalDivider = (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.fit === 'contain') ? 2 : (this.lightboxVerticalDivider == 0 ? 0 : this.lightboxVerticalDivider);
+                let dy = verticalDivider == 0 ? 0 : (ch - ns * b.height) / verticalDivider / ns;
+
+                const scroll = mxUtils.hasScrollbars(graph.container);
                 if (scroll) {
                     dx = Math.max(dx, 0);
                     dy = Math.max(dy, 0);
                 }
 
-                if (scroll || bds.width < cw || bds.height < ch) {
+                // 【安全性与体验审计】若开启自适应，强行触发重绘，防止因正好适配大小而略过缩放造成错位
+                var shouldScale = scroll || (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.fit === 'contain') || bds.width < cw || bds.height < ch;
+                if (shouldScale) {
                     graph.view.scaleAndTranslate(ns, Math.floor(dx - b.x), Math.floor(dy - b.y));
                     graph.container.scrollTop = (st * ns) / s;
                     graph.container.scrollLeft = (sl * ns) / s;
@@ -2754,6 +2775,29 @@ EditorUi.prototype.initCanvas = function () {
             }
         });
         this.chromelessResize = resize;
+
+        // 使用 ResizeObserver 监听容器尺寸变化，完美解决轮播组件中 display:none iframe 初次加载尺寸为 0 导致缩放失效的问题
+        if (typeof ResizeObserver !== 'undefined' && graph.container != null) {
+            var self = this;
+            var ro = new ResizeObserver(mxUtils.bind(this, function (entries) {
+                if (graph.container.offsetWidth > 0 && graph.container.offsetHeight > 0) {
+                    var w = graph.container.offsetWidth;
+                    var h = graph.container.offsetHeight;
+                    if (w !== self._lastContainerW || h !== self._lastContainerH) {
+                        self._lastContainerW = w;
+                        self._lastContainerH = h;
+                        if (self._resizeTimeout) clearTimeout(self._resizeTimeout);
+                        self._resizeTimeout = setTimeout(mxUtils.bind(self, function () {
+                            self.chromelessResize(true);
+                        }), 50);
+                    }
+                }
+            }));
+            ro.observe(graph.container);
+            this.destroyFunctions.push(function () {
+                ro.disconnect();
+            });
+        }
         this.chromelessWindowResize = mxUtils.bind(this, function () {
             this.chromelessResize(false);
         });
@@ -4684,10 +4728,16 @@ EditorUi.prototype.showWaypointTooltip = function (cell, bendIdx, x, y) {
         var svgEl = state.shape.node.ownerSVGElement;
         if (svgEl) {
             var rect = svgEl.getBoundingClientRect();
-            var scale = graph.getView().scale;
-            var translate = graph.getView().translate;
-            screenX = rect.left + (x + translate.x) * scale;
-            screenY = rect.top + (y + translate.y) * scale;
+            // 优先从实际重绘后的 absolutePoints 获取，以防复杂的嵌套坐标计算偏差
+            if (state.absolutePoints && state.absolutePoints[bendIdx]) {
+                screenX = rect.left + state.absolutePoints[bendIdx].x;
+                screenY = rect.top + state.absolutePoints[bendIdx].y;
+            } else {
+                var scale = graph.getView().scale;
+                var translate = graph.getView().translate;
+                screenX = rect.left + (x + translate.x) * scale;
+                screenY = rect.top + (y + translate.y) * scale;
+            }
         }
     }
 
@@ -4737,7 +4787,8 @@ EditorUi.prototype.createKeyHandler = function () {
     var origEdgeHandlerStart = mxEdgeHandler.prototype.start;
     mxEdgeHandler.prototype.start = function (x, y, index) {
         origEdgeHandlerStart.apply(this, arguments);
-        if (index != null && index > 0 && this.bends && index < this.bends.length - 1) {
+        // 允许记录所有的航点索引（包括 0:起点 和 bends.length - 1:终点）
+        if (index != null && this.bends && index >= 0 && index < this.bends.length) {
             _wasdLastEdge = this.state.cell;
             _wasdLastBendIdx = index;
         }
@@ -4946,44 +4997,109 @@ EditorUi.prototype.createKeyHandler = function () {
                     var wasdBendIdx = (_wasdLastEdge === wasdCell && _wasdLastBendIdx != null) ? _wasdLastBendIdx : null;
                     var wasdHandler = graph.selectionCellsHandler.getHandler(wasdCell);
                     // 选中边时始终消费 WASD 事件，避免触发单元格编辑
-                    if (wasdBendIdx != null && wasdBendIdx > 0 && wasdHandler) {
-                        var wasdPtIdx = wasdBendIdx - 1;
-                        var wasdStep = 1 / graph.getView().scale;
-                        if (mxEvent.isShiftDown(evt)) wasdStep = graph.gridSize || 10;
-                        var wasdKeyCode = evt.keyCode;
+                    if (wasdBendIdx != null && wasdHandler) {
+                        var bendsLength = wasdHandler.bends ? wasdHandler.bends.length : 0;
+                        if (bendsLength > 0 && wasdBendIdx >= 0 && wasdBendIdx < bendsLength) {
+                            var wasdStep = 1 / graph.getView().scale;
+                            if (mxEvent.isShiftDown(evt)) wasdStep = graph.gridSize || 10;
+                            var wasdKeyCode = evt.keyCode;
 
-                        return function () {
-                            var model = graph.getModel();
-                            var curGeo = model.getGeometry(wasdCell);
-                            if (!curGeo) return;
-                            var curPts = (curGeo.points && curGeo.points.length > 0) ? curGeo.points.slice() : [];
-                            while (curPts.length <= wasdPtIdx) {
+                            return function () {
+                                var model = graph.getModel();
+                                var curGeo = model.getGeometry(wasdCell);
+                                if (!curGeo) return;
+
                                 var h = graph.selectionCellsHandler.getHandler(wasdCell);
                                 var ap = h && h.abspoints ? h.abspoints[wasdBendIdx] : null;
-                                curPts.push(ap ? new mxPoint(ap.x, ap.y) : new mxPoint(0, 0));
-                            }
-                            var dx = 0, dy = 0;
-                            if (wasdKeyCode == 87) dy = -wasdStep;
-                            if (wasdKeyCode == 83) dy = wasdStep;
-                            if (wasdKeyCode == 65) dx = -wasdStep;
-                            if (wasdKeyCode == 68) dx = wasdStep;
-                            curPts[wasdPtIdx] = new mxPoint(curPts[wasdPtIdx].x + dx, curPts[wasdPtIdx].y + dy);
-                            var newX = Math.round(curPts[wasdPtIdx].x * 10) / 10;
-                            var newY = Math.round(curPts[wasdPtIdx].y * 10) / 10;
-                            model.beginUpdate();
-                            try {
-                                var newGeo = curGeo.clone();
-                                newGeo.points = curPts;
-                                model.setGeometry(wasdCell, newGeo);
-                            } finally {
-                                model.endUpdate();
-                            }
-                            // 显示坐标浮窗
-                            editorUi.showWaypointTooltip(wasdCell, wasdBendIdx, newX, newY);
-                        };
-                    } else {
-                        return function () {};
+                                if (!ap) return;
+
+                                var dx = 0, dy = 0;
+                                if (wasdKeyCode == 87) dy = -wasdStep;
+                                if (wasdKeyCode == 83) dy = wasdStep;
+                                if (wasdKeyCode == 65) dx = -wasdStep;
+                                if (wasdKeyCode == 68) dx = wasdStep;
+
+                                model.beginUpdate();
+                                try {
+                                    var newGeo = curGeo.clone();
+                                    var newX = 0, newY = 0;
+
+                                    if (wasdBendIdx === 0) {
+                                        // 1. 微调起点 (Source Point)
+                                        var pt = curGeo.sourcePoint;
+                                        if (!pt) {
+                                            var scale = graph.getView().scale;
+                                            var tr = graph.getView().translate;
+                                            pt = new mxPoint(ap.x / scale - tr.x, ap.y / scale - tr.y);
+                                            var parent = graph.getModel().getParent(wasdCell);
+                                            var pstate = graph.getView().getState(parent);
+                                            if (pstate != null) {
+                                                pt.x -= pstate.origin.x;
+                                                pt.y -= pstate.origin.y;
+                                            }
+                                        }
+                                        pt = new mxPoint(pt.x + dx, pt.y + dy);
+                                        newX = Math.round(pt.x * 10) / 10;
+                                        newY = Math.round(pt.y * 10) / 10;
+
+                                        newGeo.setTerminalPoint(pt, true);
+                                        model.setGeometry(wasdCell, newGeo);
+                                        // 断开连接，确保其能够自由浮动调整
+                                        graph.connectCell(wasdCell, null, true, new mxConnectionConstraint());
+                                    } else if (wasdBendIdx === bendsLength - 1) {
+                                        // 2. 微调终点 (Target Point)
+                                        var pt = curGeo.targetPoint;
+                                        if (!pt) {
+                                            var scale = graph.getView().scale;
+                                            var tr = graph.getView().translate;
+                                            pt = new mxPoint(ap.x / scale - tr.x, ap.y / scale - tr.y);
+                                            var parent = graph.getModel().getParent(wasdCell);
+                                            var pstate = graph.getView().getState(parent);
+                                            if (pstate != null) {
+                                                pt.x -= pstate.origin.x;
+                                                pt.y -= pstate.origin.y;
+                                            }
+                                        }
+                                        pt = new mxPoint(pt.x + dx, pt.y + dy);
+                                        newX = Math.round(pt.x * 10) / 10;
+                                        newY = Math.round(pt.y * 10) / 10;
+
+                                        newGeo.setTerminalPoint(pt, false);
+                                        model.setGeometry(wasdCell, newGeo);
+                                        // 断开连接，确保其能够自由浮动调整
+                                        graph.connectCell(wasdCell, null, false, new mxConnectionConstraint());
+                                    } else {
+                                        // 3. 微调中间航点 (Waypoints)
+                                        var wasdPtIdx = wasdBendIdx - 1;
+                                        var curPts = (curGeo.points && curGeo.points.length > 0) ? curGeo.points.slice() : [];
+                                        while (curPts.length <= wasdPtIdx) {
+                                            var scale = graph.getView().scale;
+                                            var tr = graph.getView().translate;
+                                            var pt = new mxPoint(ap.x / scale - tr.x, ap.y / scale - tr.y);
+                                            var parent = graph.getModel().getParent(wasdCell);
+                                            var pstate = graph.getView().getState(parent);
+                                            if (pstate != null) {
+                                                pt.x -= pstate.origin.x;
+                                                pt.y -= pstate.origin.y;
+                                            }
+                                            curPts.push(pt);
+                                        }
+                                        curPts[wasdPtIdx] = new mxPoint(curPts[wasdPtIdx].x + dx, curPts[wasdPtIdx].y + dy);
+                                        newX = Math.round(curPts[wasdPtIdx].x * 10) / 10;
+                                        newY = Math.round(curPts[wasdPtIdx].y * 10) / 10;
+
+                                        newGeo.points = curPts;
+                                        model.setGeometry(wasdCell, newGeo);
+                                    }
+                                } finally {
+                                    model.endUpdate();
+                                }
+                                // 显示坐标浮窗
+                                editorUi.showWaypointTooltip(wasdCell, wasdBendIdx, newX, newY);
+                            };
+                        }
                     }
+                    return function () {};
                 }
             }
         }
@@ -7016,11 +7132,17 @@ EditorUi.prototype.showPointSetDialog = function () {
     let root = dlg.container.parentNode;
     root.style.padding = '0px';
 }
-EditorUi.prototype.showRegexBindDialog = function () {
+EditorUi.prototype.showRegexBindDialog = function (proposedCell, proposedBinds, onConfirm) {
     if (this.dialogs != null && this.dialogs.length > 0) return;
     let w = 900;
     let h = 600;
-    let dlg = new RegexBindDialog(this, { width: w, height: h });
+    let dlg = new RegexBindDialog(this, {
+        width: w,
+        height: h,
+        proposedCell: proposedCell,
+        proposedBinds: proposedBinds,
+        onConfirm: onConfirm
+    });
     this.showDialog(dlg.container, w, h, true, false, null, null, null, null, false);
     let root = dlg.container.parentNode;
     root.style.padding = '0px';
@@ -7054,15 +7176,13 @@ EditorUi.prototype.fixAllDataBindings = function () {
     function findLegacyVar(vidStr) {
         if (!vidStr) return null;
 
-        // 1. 优先从当前画纸/项目的已保存虚拟变量配置中精确查找，确保解析结果同右侧绑定面板显示的变量一致
-        try {
-            var virvarJsonStr = self.GLOBAL_CONFIG && self.GLOBAL_CONFIG.device && self.GLOBAL_CONFIG.device.virvarJson;
-            if (virvarJsonStr) {
-                var virvarList = JSON.parse(virvarJsonStr);
-                for (var j = 0; j < virvarList.length; j++) {
-                    var item = virvarList[j];
-                    if (item && (String(item.id) === String(vidStr) || String(item.pointId) === String(vidStr))) {
-                        // 构造出与 tempRcVarList 中元素一致的变量结构，方便后续统一进行特征匹配
+        // 1. 优先使用 getAllAvailableVirvarList 从合并去重后的全量变量列表中检索，确保已保存变量能继承系统变量的 pointId 和 sxDeviceId
+        if (typeof self.getAllAvailableVirvarList === 'function') {
+            try {
+                var allList = self.getAllAvailableVirvarList();
+                for (var j = 0; j < allList.length; j++) {
+                    var item = allList[j];
+                    if (item && (String(item.id) === String(vidStr) || String(item.pointId) === String(vidStr) || String(item.dwkey) === String(vidStr) || (item.points && String(item.points[0]) === String(vidStr)))) {
                         return {
                             id: item.id,
                             name: item.name,
@@ -7070,8 +7190,52 @@ EditorUi.prototype.fixAllDataBindings = function () {
                             sxDeviceId: item.sxDeviceId || item.deviceId,
                             dwkey: item.dwkey || (item.points && item.points[0]),
                             valueType: item.valueType,
-                            defaultValue: item.defaultValue
+                            defaultValue: item.defaultValue,
+                            regexSn: item.regexSn,
+                            regexFunction: item.regexFunction
                         };
+                    }
+                }
+            } catch (e) {
+                console.error('[EditorUi] getAllAvailableVirvarList 检索失败:', e);
+            }
+        }
+
+        // 2. 降级逻辑：从本地的 virvarJson 变量配置中查找，并从 tempRcVarList 模板中加固缺失的字段
+        try {
+            var virvarJsonStr = self.GLOBAL_CONFIG && self.GLOBAL_CONFIG.device && self.GLOBAL_CONFIG.device.virvarJson;
+            if (virvarJsonStr) {
+                var virvarList = JSON.parse(virvarJsonStr);
+                for (var j = 0; j < virvarList.length; j++) {
+                    var item = virvarList[j];
+                    if (item && (String(item.id) === String(vidStr) || String(item.pointId) === String(vidStr) || String(item.dwkey) === String(vidStr) || (item.points && String(item.points[0]) === String(vidStr)))) {
+                        var resolved = {
+                            id: item.id,
+                            name: item.name,
+                            pointId: item.pointId,
+                            sxDeviceId: item.sxDeviceId || item.deviceId,
+                            dwkey: item.dwkey || (item.points && item.points[0]),
+                            valueType: item.valueType,
+                            defaultValue: item.defaultValue,
+                            regexSn: item.regexSn,
+                            regexFunction: item.regexFunction
+                        };
+                        // 核心加固：如果点位 UUID 或设备 ID 缺失，尝试从 tempRcVarList 模板中通过 dwkey 找回真正的数据库 Point ID (id 字段) 与设备 ID (deviceId)
+                        if (resolved.dwkey && (!resolved.pointId || !resolved.sxDeviceId)) {
+                            for (var k = 0; k < tempRcVarList.length; k++) {
+                                var v = tempRcVarList[k];
+                                if (v && v.dwkey === resolved.dwkey) {
+                                    if (!resolved.pointId) {
+                                        resolved.pointId = v.id || v.pointId;
+                                    }
+                                    if (!resolved.sxDeviceId) {
+                                        resolved.sxDeviceId = v.deviceId || v.sxDeviceId;
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                        return resolved;
                     }
                 }
             }
@@ -7079,7 +7243,7 @@ EditorUi.prototype.fixAllDataBindings = function () {
             // 屏蔽 JSON 解析错误等异常，降级处理
         }
 
-        // 2. 降级逻辑：若当前已存变量中匹配未果，则在系统环境的点位变量列表中检索
+        // 3. 降级逻辑：若当前已存变量中匹配未果，则在系统环境的点位变量列表中检索
         if (/^\d+$/.test(vidStr)) {
             var idx = parseInt(vidStr);
             return (idx >= 0 && idx < tempRcVarList.length) ? tempRcVarList[idx] : null;

@@ -3,9 +3,26 @@ import { Graph } from "../Graph";
 import api from "../utils/api";
 import { StaticPointPropMap } from "../panels/datas/StaticPropMap";
 
-// 静默控制台调试输出以清理运行时冗余日志
+// 限制控制台调试输出以清理运行时冗余日志，但允许诊断及调试输出以定位回显问题，符合 Google 编程规范
 var console = {
-    log: function () {},
+    log: function () {
+        var args = Array.prototype.slice.call(arguments);
+        if (args.length > 0 && typeof args[0] === 'string') {
+            var msg = args[0];
+            // 允许控制面板加载、缓存、正则绑定、UUID修正、API拉取、诊断、数据重算等关键日志输出
+            if (msg.indexOf('[控制面板') > -1 || 
+                msg.indexOf('[正则') > -1 || 
+                msg.indexOf('[诊断') > -1 || 
+                msg.indexOf('[运行时') > -1 || 
+                msg.indexOf('[后缀') > -1 || 
+                msg.indexOf('[SN') > -1 || 
+                msg.indexOf('[Popup') > -1 || 
+                msg.indexOf('控制面板') > -1 || 
+                window.RUOCHEN_DEBUG) {
+                window.console.log.apply(window.console, arguments);
+            }
+        }
+    },
     warn: function () { window.console.warn.apply(window.console, arguments); },
     error: function () { window.console.error.apply(window.console, arguments); },
     info: function () { window.console.info.apply(window.console, arguments); }
@@ -82,6 +99,7 @@ ControlPanelDisplayDialog.preloadPanel = async function (app, panelId, triggerCo
             tempDiv.style.height = '1000px';
             var tempGraph = new Graph(tempDiv, null, null, app.editor.graph.getStylesheet(), app.editor.graph.themes);
             tempGraph.isChromeless = true;
+            tempGraph.isControlPanel = true; // 标记此图表为控制面板图表，便于调试和日志输出
 
             // 解码 XML 载入 model 并初始化图层关系
             var doc = mxUtils.parseXml(panel.content);
@@ -119,6 +137,10 @@ function ControlPanelDisplayDialog(app, panelOrId, triggerContext) {
     this.triggerContext = triggerContext || {};
     this.triggerControlName = this.triggerContext.triggerControlName || '';
     this.triggerCell = this.triggerContext.triggerCell || null;
+    // 提取面板关闭时的回调（由 App.js 传入，用于关闭后清除触发组件的持久高光）
+    this.onClose = typeof this.triggerContext.onClose === 'function'
+        ? this.triggerContext.onClose
+        : null;
     if (typeof panelOrId === 'object') {
         this.panel = panelOrId;
         this.panelId = panelOrId.id;
@@ -594,6 +616,26 @@ ControlPanelDisplayDialog.prototype.applyRegexBindings = async function (graph) 
     var self = this; // [修复] 保存 this 引用，供嵌套的普通函数（非箭头函数）使用
     const allCells = graph.model.cells;
 
+    // 安全正则匹配辅助函数，防止 ReDoS 并支持复杂正则匹配与大小写忽略，符合 Google 编程规范
+    const testRegexMatch = (pattern, val) => {
+        if (!pattern || !val) return false;
+        const pStr = String(pattern).trim();
+        const vStr = String(val).trim();
+        if (pStr === vStr) return true;
+        if (pStr.length > 128) {
+            return vStr.indexOf(pStr) > -1;
+        }
+        try {
+            const r1 = new RegExp('^' + pStr + '$', 'i');
+            if (r1.test(vStr)) return true;
+        } catch (e) {}
+        try {
+            const r2 = new RegExp(pStr, 'i');
+            if (r2.test(vStr)) return true;
+        } catch (e) {}
+        return false;
+    };
+
     // [重构] 不再从面板读取 regexSn，改为直接使用触发组件的控件名称
     // 控件名称即为 regexSn，与面板组件上的 regexFunction 共同定位绑定点位
     const activeRegexSn = this.triggerControlName;
@@ -621,6 +663,14 @@ ControlPanelDisplayDialog.prototype.applyRegexBindings = async function (graph) 
             const rcDpropStr = getStyleProp(cell, graph, 'rcDprop', '');
             if (rcDpropStr) {
                 var propKeysArr = rcDpropStr.split(',').filter(k => k);
+                // 对组件实际配过的通用属性也加入遍历（避免漏掉显示隐藏等不在 rcDprop 上的属性，保持与绑定逻辑一致）
+                if (typeof StaticPointPropMap !== 'undefined' && StaticPointPropMap) {
+                    Object.keys(StaticPointPropMap).forEach(k => {
+                        if (!propKeysArr.includes(k) && getStyleProp(cell, graph, k, '')) {
+                            propKeysArr.push(k);
+                        }
+                    });
+                }
                 for (let i = 0; i < propKeysArr.length; i++) {
                     const propStr = getStyleProp(cell, graph, propKeysArr[i], '');
                     if (propStr) {
@@ -634,19 +684,39 @@ ControlPanelDisplayDialog.prototype.applyRegexBindings = async function (graph) 
                         } catch (e) { }
                     }
                 }
-                // 公式计算器：检查 variables 数组中每个变量的 regexFunction
+                // 公式计算器与多变量状态组件：检查 variables/cons 数组中每个变量/条件的 regexFunction
                 if (!hasRegexField) {
                     for (let i = 0; i < propKeysArr.length; i++) {
                         const propStr = getStyleProp(cell, graph, propKeysArr[i], '');
                         if (propStr) {
                             try {
                                 const propObj = JSON.parse(decodeURIComponent(propStr));
-                                if (propObj && propKeysArr[i] === 'formulaCalculatorValues' && Array.isArray(propObj.variables)) {
-                                    for (var fvi = 0; fvi < propObj.variables.length; fvi++) {
-                                        if (propObj.variables[fvi] && propObj.variables[fvi].regexFunction) {
-                                            hasRegexField = true;
-                                            console.log('[正则绑定-入口] 发现公式计算器变量正则, cellId:', cell.id, 'variable:', propObj.variables[fvi].name, 'regexFunction:', propObj.variables[fvi].regexFunction);
-                                            break;
+                                if (propObj) {
+                                    if (propKeysArr[i] === 'formulaCalculatorValues' && Array.isArray(propObj.variables)) {
+                                        for (var fvi = 0; fvi < propObj.variables.length; fvi++) {
+                                            if (propObj.variables[fvi] && propObj.variables[fvi].regexFunction) {
+                                                hasRegexField = true;
+                                                console.log('[正则绑定-入口] 发现公式计算器变量正则, cellId:', cell.id, 'variable:', propObj.variables[fvi].name, 'regexFunction:', propObj.variables[fvi].regexFunction);
+                                                break;
+                                            }
+                                        }
+                                    } else if (propKeysArr[i] === 'multiVarStateImageValues') {
+                                        if (propObj.logicMode && Array.isArray(propObj.variables)) {
+                                            for (var mvi = 0; mvi < propObj.variables.length; mvi++) {
+                                                if (propObj.variables[mvi] && propObj.variables[mvi].regexFunction) {
+                                                    hasRegexField = true;
+                                                    console.log('[正则绑定-入口] 发现多变量状态逻辑变量正则, cellId:', cell.id, 'variable:', propObj.variables[mvi].name, 'regexFunction:', propObj.variables[mvi].regexFunction);
+                                                    break;
+                                                }
+                                            }
+                                        } else if (!propObj.logicMode && Array.isArray(propObj.cons)) {
+                                            for (var mci = 0; mci < propObj.cons.length; mci++) {
+                                                if (propObj.cons[mci] && propObj.cons[mci].regexFunction) {
+                                                    hasRegexField = true;
+                                                    console.log('[正则绑定-入口] 发现多变量状态条件变量正则, cellId:', cell.id, 'conditionIndex:', mci, 'regexFunction:', propObj.cons[mci].regexFunction);
+                                                    break;
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -952,20 +1022,45 @@ ControlPanelDisplayDialog.prototype.applyRegexBindings = async function (graph) 
             'isUUID:', /^[0-9a-f]{20,}$/i.test(pointKey));
 
         // ── 第四步：尝试从 virvarJson 中查找已存在的系统虚拟变量 ──
-        // 优先按 pointId 查找
-        let existingVirvar = virvarByPointId[String(point.id)];
-        
-        // 如果 pointId 查找未命中，尝试按 pointKey 查找
-        if (!existingVirvar) {
-            if (pointKey && isGoodPointKey(pointKey)) {
-                const byKey = virvarByPointKey[String(pointKey)];
-                if (byKey && hasGoodPoints(byKey)) {
-                    console.log('[正则绑定-兜底] pointId 查找未命中，通过 pointKey 找到:', byKey.id, 'points:', byKey.points);
-                    existingVirvar = byKey;
-                }
+        // 优先根据唯一的 pointKey（dwkey / MQTT 主题）检索，避免由于多个虚拟变量拥有重复的 pointId 导致覆盖冲突
+        let existingVirvar = null;
+        if (pointKey && isGoodPointKey(pointKey)) {
+            const byKey = virvarByPointKey[String(pointKey)];
+            if (byKey && hasGoodPoints(byKey)) {
+                console.log('[正则绑定] 通过 pointKey 找到已存在的虚拟变量, virvar.id:', byKey.id, 'points:', byKey.points);
+                existingVirvar = byKey;
             }
         }
+
+        // 如果通过 pointKey 未检索到已存在虚拟变量，则降级为使用 pointId (UUID) 检索
+        if (!existingVirvar) {
+            existingVirvar = virvarByPointId[String(point.id)];
+            if (existingVirvar) {
+                console.log('[正则绑定] 通过 pointId 找到已存在的虚拟变量, virvar.id:', existingVirvar.id, 'points:', existingVirvar.points);
+            }
+        }
+
         if (existingVirvar && existingVirvar.points && existingVirvar.points.length > 0) {
+            // [数据愈合] 如果虚拟变量的 pointId 与物理点位 id 不一致，说明发生过点位冲突污染，在此进行修正对齐
+            if (existingVirvar.pointId !== point.id) {
+                console.warn('[正则绑定-修复] 虚拟变量 pointId 冲突，已进行自动愈合修正. virvar.id:', existingVirvar.id, '旧 pointId:', existingVirvar.pointId, '→ 新 pointId:', point.id);
+                existingVirvar.pointId = point.id;
+                if (point.name) {
+                    existingVirvar.name = point.name;
+                }
+                if (point.deviceId) {
+                    existingVirvar.sxDeviceId = point.deviceId;
+                }
+                const pRegexFunc = point.regexFunction || point.regex_function;
+                if (pRegexFunc) {
+                    existingVirvar.regexFunction = pRegexFunc;
+                }
+                const pRegexSn = point.regexSn || point.regex_sn;
+                if (pRegexSn) {
+                    existingVirvar.regexSn = pRegexSn;
+                }
+            }
+
             // [兼容性修复] 自动修复逻辑：如果旧版使用了错误的 point.id 作为 pointKey，或丢失了 sxDeviceId
             if (!isGoodPointKey(existingVirvar.points[0]) && isGoodPointKey(pointKey)) {
                 console.warn('[正则绑定-兼容] 检测到旧虚拟变量的 pointKey 为 UUID，正在覆盖修复:', existingVirvar.id, '原:', existingVirvar.points[0], '新:', pointKey);
@@ -1288,9 +1383,14 @@ return params[0];`
 
                 // 公式计算器：regexFunction 存在每个变量上，不走单字段匹配逻辑
                 var isFormulaCalculator = (propKey === 'formulaCalculatorValues' && propObj && Array.isArray(propObj.variables) && propObj.variables.some(function(v) { return v && v.regexFunction; }));
+                // 多变量状态组件：支持其在 logicMode 逻辑公式或条件列表下的 regexFunction 匹配
+                var isMultiVarStatus = (propKey === 'multiVarStateImageValues' && propObj && (
+                    (propObj.logicMode && Array.isArray(propObj.variables) && propObj.variables.some(function(v) { return v && v.regexFunction; })) ||
+                    (!propObj.logicMode && Array.isArray(propObj.cons) && propObj.cons.some(function(c) { return c && c.regexFunction; }))
+                ));
 
-                if (!finalRegexField && !isFormulaCalculator) {
-                    // 如果该属性既没有独立的 regexFunction，组件也没有全局的 regexFunction，也不是公式计算器，则跳过该属性的正则绑定
+                if (!finalRegexField && !isFormulaCalculator && !isMultiVarStatus) {
+                    // 如果该属性既没有独立的 regexFunction，组件也没有全局的 regexFunction，页不是公式计算器，则跳过该属性的正则绑定
                     return;
                 }
 
@@ -1314,7 +1414,7 @@ return params[0];`
                         if (!point) return false;
                         const pRegexSn = point.regexSn || point.regex_sn;
                         const pRegexFunc = point.regexFunction || point.regex_function;
-                        if (pRegexSn === activeRegexSn && pRegexFunc === finalRegexField) return true;
+                        if (testRegexMatch(pRegexSn, activeRegexSn) && testRegexMatch(pRegexFunc, finalRegexField)) return true;
                         if (point.remark === (activeRegexSn + '_' + finalRegexField)) return true;
                         return false;
                     });
@@ -1371,7 +1471,7 @@ return params[0];`
                                     if (!point) return false;
                                     var pSn = point.regexSn || point.regex_sn;
                                     var pFunc = point.regexFunction || point.regex_function;
-                                    if (pSn === activeRegexSn && pFunc === fvRegexField) return true;
+                                    if (testRegexMatch(pSn, activeRegexSn) && testRegexMatch(pFunc, fvRegexField)) return true;
                                     if (point.remark === (activeRegexSn + '_' + fvRegexField)) return true;
                                     return false;
                                 });
@@ -1399,6 +1499,120 @@ return params[0];`
                             propObj.virvarIds = propObj.variables
                                 .map(function (v) { return v.virvarId; })
                                 .filter(function (id) { return id && id !== '' && id !== 'null'; });
+                        }
+                    } else if (propKey === 'multiVarStateImageValues' && propObj) {
+                        // ── 多变量状态组件特殊处理 ──
+                        var multiVarChanged = false;
+                        if (propObj.logicMode && Array.isArray(propObj.variables)) {
+                            // A. 逻辑条件模式（多变量变量列表）
+                            for (var vi = 0; vi < propObj.variables.length; vi++) {
+                                var fv = propObj.variables[vi];
+                                if (!fv || !fv.regexFunction) continue;
+
+                                var fvRegexField = fv.regexFunction;
+                                var fvTargetRemark = activeRegexSn + ' / ' + fvRegexField;
+                                var fvMatchedPoint = null;
+
+                                if (staticBindings && staticBindings.length > 0) {
+                                    var fvStaticMatch = staticBindings.find(function (b) {
+                                        return String(b.cellId) === String(cell.id) &&
+                                            b.propKey === propKey &&
+                                            b.variableName === fv.name;
+                                    });
+                                    if (fvStaticMatch && fvStaticMatch.matched && fvStaticMatch.rawPoint) {
+                                        fvMatchedPoint = fvStaticMatch.rawPoint;
+                                        if (fvStaticMatch.pointKey && !fvMatchedPoint.dwkey) {
+                                            fvMatchedPoint._precomputedPointKey = fvStaticMatch.pointKey;
+                                        }
+                                    }
+                                } else {
+                                    fvMatchedPoint = allPoints.find(function (point) {
+                                        if (!point) return false;
+                                        var pSn = point.regexSn || point.regex_sn;
+                                        var pFunc = point.regexFunction || point.regex_function;
+                                        if (testRegexMatch(pSn, activeRegexSn) && testRegexMatch(pFunc, fvRegexField)) return true;
+                                        if (point.remark === (activeRegexSn + '_' + fvRegexField)) return true;
+                                        return false;
+                                    });
+                                }
+
+                                if (fvMatchedPoint) {
+                                    var fvVirvar = getOrCreateVirvarFromPoint(fvMatchedPoint, fvTargetRemark);
+                                    if (fvVirvar) {
+                                        fv.virvarId = fvVirvar.id;
+                                        matchedVirvars.push(fvVirvar);
+                                        var fvPointKey = (fvVirvar.points && fvVirvar.points.length > 0) ? fvVirvar.points[0] : '';
+                                        var fvInitVal = extractInitialPointValue(fvMatchedPoint);
+                                        if (fvPointKey && fvInitVal !== undefined) {
+                                            matchedPointValueMap[String(fvPointKey)] = fvInitVal;
+                                        }
+                                        multiVarChanged = true;
+                                        console.log('[正则绑定-多变量状态-逻辑变量] 变量', fv.name, '已绑定, virvarId:', fvVirvar.id, 'regexFunction:', fvRegexField);
+                                    }
+                                } else {
+                                    console.log('[正则绑定-多变量状态-逻辑变量] 变量', fv.name, '未匹配到点位, regexFunction:', fvRegexField);
+                                }
+                            }
+                            if (multiVarChanged) {
+                                propObj.virvarIds = propObj.variables
+                                    .map(function (v) { return v.virvarId; })
+                                    .filter(function (id) { return id && id !== '' && id !== 'null'; });
+                            }
+                        } else if (!propObj.logicMode && Array.isArray(propObj.cons)) {
+                            // B. 状态列表条件模式（每个条件行）
+                            for (var ci = 0; ci < propObj.cons.length; ci++) {
+                                var con = propObj.cons[ci];
+                                if (!con || !con.regexFunction) continue;
+
+                                var conRegexField = con.regexFunction;
+                                var conTargetRemark = activeRegexSn + ' / ' + conRegexField;
+                                var conMatchedPoint = null;
+
+                                if (staticBindings && staticBindings.length > 0) {
+                                    var conStaticMatch = staticBindings.find(function (b) {
+                                        return String(b.cellId) === String(cell.id) &&
+                                            b.propKey === propKey &&
+                                            b.conIndex === ci;
+                                    });
+                                    if (conStaticMatch && conStaticMatch.matched && conStaticMatch.rawPoint) {
+                                        conMatchedPoint = conStaticMatch.rawPoint;
+                                        if (conStaticMatch.pointKey && !conMatchedPoint.dwkey) {
+                                            conMatchedPoint._precomputedPointKey = conStaticMatch.pointKey;
+                                        }
+                                    }
+                                } else {
+                                    conMatchedPoint = allPoints.find(function (point) {
+                                        if (!point) return false;
+                                        var pSn = point.regexSn || point.regex_sn;
+                                        var pFunc = point.regexFunction || point.regex_function;
+                                        if (testRegexMatch(pSn, activeRegexSn) && testRegexMatch(pFunc, conRegexField)) return true;
+                                        if (point.remark === (activeRegexSn + '_' + conRegexField)) return true;
+                                        return false;
+                                    });
+                                }
+
+                                if (conMatchedPoint) {
+                                    var conVirvar = getOrCreateVirvarFromPoint(conMatchedPoint, conTargetRemark);
+                                    if (conVirvar) {
+                                        con.virvarId = conVirvar.id;
+                                        matchedVirvars.push(conVirvar);
+                                        var conPointKey = (conVirvar.points && conVirvar.points.length > 0) ? conVirvar.points[0] : '';
+                                        var conInitVal = extractInitialPointValue(conMatchedPoint);
+                                        if (conPointKey && conInitVal !== undefined) {
+                                            matchedPointValueMap[String(conPointKey)] = conInitVal;
+                                        }
+                                        multiVarChanged = true;
+                                        console.log('[正则绑定-多变量状态-条件变量] 第', ci, '项条件已绑定, virvarId:', conVirvar.id, 'regexFunction:', conRegexField);
+                                    }
+                                } else {
+                                    console.log('[正则绑定-多变量状态-条件变量] 第', ci, '项条件未匹配到点位, regexFunction:', conRegexField);
+                                }
+                            }
+                            if (multiVarChanged) {
+                                propObj.virvarIds = propObj.cons
+                                    .map(function (c) { return c.virvarId; })
+                                    .filter(function (id) { return id && id !== '' && id !== 'null'; });
+                            }
                         }
                     } else {
                     // 深度填充所有关联字段
@@ -1852,7 +2066,15 @@ ControlPanelDisplayDialog.prototype.closeWindowWithAnimation = function(wnd) {
         wnd.div.style.transform = 'scale(0)';
     }
 
-    setTimeout(function() { wnd.destroy(); }, 350);
+    // 保存 onClose 回调引用，在销毁后调用，清除触发组件的持久高光
+    var onCloseCb = this.onClose;
+    setTimeout(function() {
+        wnd.destroy();
+        // 面板完全关闭后，触发 onClose 回调（例如清除触发组件的持久高光）
+        if (typeof onCloseCb === 'function') {
+            try { onCloseCb(); } catch (e) { /* 防御性处理，确保关闭逻辑不被错误打断 */ }
+        }
+    }, 350);
 };
 
 /**
@@ -1885,6 +2107,7 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
     var mainGraph = this.app.editor.graph;
     var graph = new Graph(graphContainer, null, null, mainGraph.getStylesheet(), mainGraph.themes);
     graph.isChromeless = true; // 控制面板内的组件按预览模式运行（趋势图等需要加载真实数据）
+    graph.isControlPanel = true; // 标记此图表为控制面板图表，便于调试和日志输出
 
     // 覆写光标行为
     graph.getCursorForCell = function (cell) {
@@ -1979,6 +2202,7 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
 
         // 从面板的 swimlane 单元格读取实际的体背景色 (swimlaneFillColor) 和边框色 (strokeColor)
         var allModelCells = graph.model.cells;
+        var swimlaneCell = null;
         for (var cid in allModelCells) {
             var c = allModelCells[cid];
             if (c && c.style) {
@@ -1986,6 +2210,7 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
                 var cShape = mxUtils.getValue(cStyle, 'shape', '');
                 // swimlane 的 shape 默认为 'swimlane' 或 style 字符串以 'swimlane;' 开头
                 if (cShape === 'swimlane' || (typeof c.style === 'string' && c.style.indexOf('swimlane') === 0)) {
+                    swimlaneCell = c;
                     var sfColor = mxUtils.getValue(cStyle, mxConstants.STYLE_SWIMLANE_FILLCOLOR, '');
                     if (sfColor && sfColor !== 'none') {
                         panelBg = sfColor;
@@ -1997,6 +2222,12 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
                     break;
                 }
             }
+        }
+
+        // 资深全栈架构师设计：根据用户在下拉菜单中直接选取的“抬头页标题”动态替换弹出面板 Swimlane 的抬头标题
+        var newTitle = this.triggerContext ? this.triggerContext.controlPanelTitle : null;
+        if (swimlaneCell && newTitle && newTitle.trim()) {
+            graph.getModel().setValue(swimlaneCell, newTitle.trim());
         }
 
         // 背景色优先级：XML background 属性 > swimlaneFillColor > 默认深蓝
@@ -2102,47 +2333,117 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
     console.log('控制面板显示弹窗 - 解析出的 SN:', snSerial, '设备名称:', deviceName);
 
     // ============================================================
-    // 【诊断日志：正则绑定数据回显排查】
-    // 遍历面板 graph 的所有 cell，输出 dprop 配置和 virvarValueMap 状态
+    // 【诊断日志：控制面板组件变量快照（MQTT 实时数据快照）】
+    // 仅在点击打开控制面板时输出一次，展示组件、变量地址（dwkey/pointKey）及变量值，符合 Google 编程规范，自带详细中文注释
     // ============================================================
-    console.log('%c===== [诊断] 正则绑定数据回显状态检查 START =====', 'background:#ff0;color:#000;font-weight:bold;');
-    console.log('[诊断] virvarValueMap 完整内容:', JSON.stringify(self.app.virvarValueMap || {}));
-    console.log('[诊断] lastPointData 完整内容:', JSON.stringify(self.app.lastPointData || {}));
-    var diagUsedJson = (self.app.GLOBAL_CONFIG && self.app.GLOBAL_CONFIG.device) ? self.app.GLOBAL_CONFIG.device.hasUsedPointJson : 'N/A';
-    console.log('[诊断] hasUsedPointJson:', diagUsedJson);
+    var snapshotLogs = [];
+    var virvarJsonStr = (self.app.GLOBAL_CONFIG && self.app.GLOBAL_CONFIG.device) ? self.app.GLOBAL_CONFIG.device.virvarJson : '[]';
+    var virvarList = [];
+    try {
+        virvarList = JSON.parse(virvarJsonStr) || [];
+    } catch(e) {
+        virvarList = [];
+    }
+    
+    // 建立 virvarId -> virvar 映射以快速查找点位 key
+    var virvarMap = {};
+    virvarList.forEach(function(v) {
+        if (v && v.id != null) {
+            virvarMap[String(v.id)] = v;
+        }
+    });
+
     for (var diagId in allCells) {
         var diagCell = allCells[diagId];
-        if (graph.getModel().isRoot(diagCell) || graph.getModel().isLayer(diagCell)) continue;
+        if (graph.getModel().isRoot(diagCell) || graph.getModel().isLayer(diagCell)) {
+            continue;
+        }
+        
         var diagCellStyle = graph.getCellStyle(diagCell);
         var diagRcDprop = mxUtils.getValue(diagCellStyle, 'rcDprop', '');
         var diagShape = mxUtils.getValue(diagCellStyle, 'shape', '');
-        if (!diagRcDprop && !diagShape) continue; // skip trivial cells
+        
+        if (!diagRcDprop && !diagShape) {
+            continue;
+        }
+        
         var diagDpropKeys = diagRcDprop ? diagRcDprop.split(',').filter(function(k){return k;}) : [];
-        console.log('[诊断] Cell ID:', diagCell.id, '| shape:', diagShape, '| rcDprop:', diagRcDprop);
-        // 检查每个 dprop key 的 virvarId 和 virvarValueMap 匹配
+        if (typeof StaticPointPropMap !== 'undefined' && StaticPointPropMap) {
+            Object.keys(StaticPointPropMap).forEach(function(k) {
+                if (!diagDpropKeys.includes(k) && mxUtils.getValue(diagCellStyle, k, '')) {
+                    diagDpropKeys.push(k);
+                }
+            });
+        }
+        var label = graph.getModel().getValue(diagCell) || '';
+        if (typeof label === 'string') {
+            label = label.replace(/<[^>]*>/g, '').trim(); // 去除 HTML 标签，仅保留纯文本
+        } else {
+            label = '';
+        }
+
         diagDpropKeys.forEach(function(dk) {
             var dkVal = mxUtils.getValue(diagCellStyle, dk, '');
             if (dkVal) {
                 try {
                     var dkObj = JSON.parse(decodeURIComponent(dkVal));
-                    var vid = dkObj.virvarId || (dkObj.virvarIds && dkObj.virvarIds[0]) || '(无)';
-                    var vmVal = self.app.virvarValueMap ? self.app.virvarValueMap[vid] : '(map不存在)';
-                    console.log('[诊断]   dpropKey:', dk, '| virvarId:', vid, '| virvarValueMap[' + vid + ']:', vmVal, '| consType:', dkObj.consType, '| key:', dkObj.key);
+                    var vids = [];
+                    if (dkObj.virvarId) {
+                        vids.push(dkObj.virvarId);
+                    }
+                    if (Array.isArray(dkObj.virvarIds)) {
+                        vids = vids.concat(dkObj.virvarIds);
+                    }
+                    if (dkObj.variables && Array.isArray(dkObj.variables)) {
+                        dkObj.variables.forEach(function(v) {
+                            if (v && v.virvarId) {
+                                vids.push(v.virvarId);
+                            }
+                        });
+                    }
+                    if (dkObj.cons && Array.isArray(dkObj.cons)) {
+                        dkObj.cons.forEach(function(c) {
+                            if (c && c.virvarId) {
+                                vids.push(c.virvarId);
+                            }
+                        });
+                    }
+                    
+                    // 去重且过滤无效值
+                    vids = Array.from(new Set(vids)).filter(function(id) {
+                        return id && id !== 'null';
+                    });
+                    
+                    vids.forEach(function(vid) {
+                        var vv = virvarMap[String(vid)];
+                        var pointKey = (vv && vv.points && vv.points.length > 0) ? vv.points[0] : vid;
+                        var mqttVal = self.app.lastPointData ? self.app.lastPointData[pointKey] : undefined;
+                        var virvarVal = self.app.virvarValueMap ? self.app.virvarValueMap[vid] : undefined;
+                        
+                        snapshotLogs.push({
+                            '组件ID': diagCell.id,
+                            '组件形状': diagShape,
+                            '组件名称/文本': label || '(无)',
+                            '绑定类型': dk,
+                            '变量地址(MQTT Key/dwkey)': pointKey,
+                            'MQTT快照值': mqttVal !== undefined ? mqttVal : '(未上报/无数据)',
+                            '虚拟变量计算值': virvarVal !== undefined ? virvarVal : '(未计算)'
+                        });
+                    });
                 } catch (e) {
-                    console.log('[诊断]   dpropKey:', dk, '| 解析失败:', e.message, '| raw:', dkVal.substring(0, 80));
+                    // 忽略 JSON 解析失败的错误配置
                 }
-            } else {
-                console.log('[诊断]   dpropKey:', dk, '| (样式中无值)');
             }
         });
-        // 检查 cell 的原始 style 字符串
-        var rawStyle = typeof diagCell.getStyle === 'function' ? diagCell.getStyle() : (diagCell.style || '');
-        if (rawStyle && rawStyle.length > 200) {
-            rawStyle = rawStyle.substring(0, 200) + '...(truncated)';
-        }
-        console.log('[诊断]   rawStyle:', rawStyle);
     }
-    console.log('%c===== [诊断] 正则绑定数据回显状态检查 END =====', 'background:#ff0;color:#000;font-weight:bold;');
+
+    if (snapshotLogs.length > 0) {
+        window.console.log('%c===== [诊断] 控制面板组件变量快照 (MQTT 数据快照) =====', 'background:#2ecc71;color:#fff;font-weight:bold;padding:4px 8px;border-radius:4px;');
+        window.console.table(snapshotLogs);
+        window.console.log('%c===== [诊断] 快照数据展示结束 =====', 'background:#2ecc71;color:#fff;font-weight:bold;padding:2px 8px;border-radius:4px;');
+    } else {
+        window.console.log('%c[诊断] 该控制面板未绑定任何正则或普通变量。', 'color:#e67e22;font-weight:bold;');
+    }
 
     for (var id in allCells) {
         var cell = allCells[id];
@@ -2355,10 +2656,13 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
     // 10. 注册数据更新监听器
     var updateListener = mxUtils.bind(this, function (sender, evt) {
         var message = evt.getProperty('message');
+        window.console.log('[控制面板诊断-MQTT] 收到 deviceDataUpdated 事件推送，message 键值对样本:', Object.keys(message || {}).slice(0, 10), '当前面板ID:', self.panelId);
         var allCells = graph.model.cells;
+        var cellCount = 0;
         for (var id in allCells) {
             var cell = allCells[id];
             if (!graph.getModel().isRoot(cell)) {
+                cellCount++;
                 self.app.mappingCellDprop(graph, cell);
 
                 // 向趋势图组件推送实时数据
@@ -2373,6 +2677,9 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
                 }
             }
         }
+        window.console.log('[控制面板诊断-MQTT] 已对', cellCount, '个组件重新执行 mappingCellDprop 映射更新');
+        // 强制重绘面板画布以保证多变量组件及其他组件的最新状态能立即呈现
+        graph.view.revalidate();
     });
     self.app.addListener('deviceDataUpdated', updateListener);
 

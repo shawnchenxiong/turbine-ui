@@ -6,9 +6,8 @@
 export const mxImageBasePath = '/static';
 export const mxBasePath = '/static';
 
-// 开发环境优先使用主应用的 Vite 代理路径（VITE_API_BASE_URL，如 /jeecg-boot），
-// 若未定义则降级使用 VITE_APP_BASE_API，避免直接请求外部服务器导致 CORS。
-// 生产环境则直接使用直连的 API 根路径 VITE_APP_API_URL。
+// 开发环境使用 Vite 代理路径（/dev-api），避免直接请求外部服务器导致 CORS
+// 生产环境直接使用 VITE_APP_API_URL
 export const mxRemoteServerRoot = import.meta.env.DEV
     ? (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_APP_BASE_API)
     : import.meta.env.VITE_APP_API_URL;

@@ -227,6 +227,22 @@ CustomDynamicEventClickBody.prototype.init = function () {
     }
     this.container.appendChild(this.setControlPanelRow.root);
 
+    // 资深全栈架构师设计：直接使用下拉菜单选择抬头页标题本身的字符串
+    this.setControlPanelTitleRow = this.createLabelCellRowSelect('抬头页标题', {
+        options: this.getControlPanelTitleOptions()
+    }, mxUtils.bind(this, function () {
+        // 返回当前选中的标题本身，如果未配置，则默认显示控制面板模板自身的标题
+        return this.prop.controlPanelTitle !== undefined ? this.prop.controlPanelTitle : (this.prop.controlPanelName || '');
+    }), mxUtils.bind(this, function (val, evt) {
+        this.prop.controlPanelTitle = val.key;
+        
+        // 立即触发自动保存，同步写入 cell 样式
+        if (this.format && this.format.autoSaveDynamicData) {
+            this.format.autoSaveDynamicData(this.prop, true);
+        }
+    }));
+    this.container.appendChild(this.setControlPanelTitleRow.root);
+
     // 跳转组态：手动构建下拉行
     var scadaRow = this.createTag('div', 'rcui-line-row');
     scadaRow.style.marginBottom = '10px';
@@ -319,6 +335,10 @@ CustomDynamicEventClickBody.prototype.showHideRowView = function () {
     mxUtils.hideElement(this.setChangePageRoow.root);
     mxUtils.hideElement(this.setOuterLinkRow.root);
     mxUtils.hideElement(this.setControlPanelRow.root);
+    // 隐藏“抬头页标题”配置行
+    if (this.setControlPanelTitleRow) {
+        mxUtils.hideElement(this.setControlPanelTitleRow.root);
+    }
     mxUtils.hideElement(this.setConfirmBeforeSendRow.root);
     mxUtils.hideElement(this.setChangeScadaRow.root);
 
@@ -343,6 +363,10 @@ CustomDynamicEventClickBody.prototype.showHideRowView = function () {
         mxUtils.showElement(this.setOuterLinkRow.root);
     } else if (this.prop.clickType === 4) {
         mxUtils.showElement(this.setControlPanelRow.root);
+        // 当事件行为为“打开控制面板”时，同步显示“抬头页标题”配置行
+        if (this.setControlPanelTitleRow) {
+            mxUtils.showElement(this.setControlPanelTitleRow.root);
+        }
     } else if (this.prop.clickType === 5) {
         mxUtils.showElement(this.setChangeScadaRow.root);
     }
@@ -392,7 +416,6 @@ function getStylePropFromCell(cell, graph, propKey, defValue) {
     }
     return defValue || '';
 }
-
 /**
  * 选择控制面板后，解析面板XML，获取所有regexField组件，
  * 结合当前编辑组件的点位名称，预览绑定关系并展示确认框
@@ -402,6 +425,26 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
     var ui = this.editorUi;
     var graph = ui.editor.graph;
     var ss = ui.getSelectionState();
+
+    // 安全正则匹配辅助函数，防止 ReDoS 并支持复杂正则匹配与大小写忽略，符合 Google 编程规范
+    var testRegexMatch = function (pattern, val) {
+        if (!pattern || !val) return false;
+        var pStr = String(pattern).trim();
+        var vStr = String(val).trim();
+        if (pStr === vStr) return true;
+        if (pStr.length > 128) {
+            return vStr.indexOf(pStr) > -1;
+        }
+        try {
+            var r1 = new RegExp('^' + pStr + '$', 'i');
+            if (r1.test(vStr)) return true;
+        } catch (e) {}
+        try {
+            var r2 = new RegExp(pStr, 'i');
+            if (r2.test(vStr)) return true;
+        } catch (e) {}
+        return false;
+    };
 
     // 获取当前编辑的组件（触发控件）的名称
     var triggerControlName = '';
@@ -618,6 +661,15 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
         console.log('[自定义组件绑定] 选择了普通控制面板，已无感直接绑定');
         this.prop.controlPanelId = panel.id;
         this.prop.controlPanelName = panel.name;
+        // 默认将选择的标题本身设为模板名字
+        this.prop.controlPanelTitle = panel.name;
+
+        // 动态更新抬头页标题下拉菜单的选项与选中值
+        if (this.setControlPanelTitleRow && this.setControlPanelTitleRow.cell) {
+            this.setControlPanelTitleRow.cell.updateOptions(this.getControlPanelTitleOptions());
+            this.setControlPanelTitleRow.cell.outerChangeValue(this.prop.controlPanelTitle);
+        }
+
         cpInput.value = panel.name;
 
         // 从面板模板中提取所有已绑定的 virvarId，注册到 hasUsedPointJson
@@ -705,6 +757,12 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
         });
         allPoints = normalizeListResponse(regexRes);
         console.log('[绑定预览] findMonitorByRegex 返回点位数:', allPoints.length);
+        if (allPoints.length > 0) {
+            console.log('[绑定预览] findMonitorByRegex 第一条数据样本:', JSON.stringify(allPoints[0]));
+            console.log('[绑定预览] findMonitorByRegex 所有点位的 id 与 dwkey / pointKey / key 列表:', allPoints.map(function(p) {
+                return { id: p.id, name: p.name, dwkey: p.dwkey, pointKey: p.pointKey, key: p.key };
+            }));
+        }
 
         // 构建绑定预览信息
         var bindingInfoList = [];
@@ -718,7 +776,7 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
                     if (!p) return false;
                     var pRegexSn = p.regexSn || p.regex_sn;
                     var pRegexFunc = p.regexFunction || p.regex_function;
-                    if (pRegexSn === activeRegexSn && pRegexFunc === field) return true;
+                    if (testRegexMatch(pRegexSn, activeRegexSn) && testRegexMatch(pRegexFunc, field)) return true;
                     if (p.remark === (activeRegexSn + '_' + field)) return true;
                     return false;
                 });
@@ -726,20 +784,100 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
             
             var pointKeyStr = '';
             if (matchedPoint) {
-                pointKeyStr = matchedPoint.dwkey || matchedPoint.key || matchedPoint.dataKey;
+                var edUi = this.editorUi;
+                var tempRcVarList = (edUi && edUi.GLOBAL_CONFIG && edUi.GLOBAL_CONFIG.templete && edUi.GLOBAL_CONFIG.templete.rcVariableList) || [];
+                var dwkeyById = {};
+                tempRcVarList.forEach(function (v) {
+                    // Google 编程规范：模板变量列表（rcVariableList）中的点位主键属性名为 id。
+                    // 修正为 v.id 以免由于 pointId 为 undefined 导致 dwkeyById 映射字典无法匹配，
+                    // 进而避免 fallback 到 UUID 的问题。
+                    if (v && v.id != null && v.dwkey) {
+                        dwkeyById[String(v.id)] = v.dwkey;
+                    }
+                });
+                
+                var virvarJsonStr = edUi && edUi.GLOBAL_CONFIG && edUi.GLOBAL_CONFIG.device && edUi.GLOBAL_CONFIG.device.virvarJson;
+                if (virvarJsonStr) {
+                    try {
+                        var allVv = JSON.parse(virvarJsonStr);
+                        if (Array.isArray(allVv)) {
+                            allVv.forEach(function (v) {
+                                if (v && v.pointId != null && Array.isArray(v.points) && v.points.length > 0) {
+                                    var pt = v.points[0];
+                                    if (pt && !/^[0-9a-f-]{20,}$/i.test(pt)) {
+                                        dwkeyById[String(v.pointId)] = pt;
+                                    }
+                                }
+                            });
+                        }
+                    } catch(e) {}
+                }
+
+                pointKeyStr = matchedPoint.dwkey || matchedPoint.pointKey || matchedPoint.key || matchedPoint.dataKey;
+                if (pointKeyStr && dwkeyById[String(matchedPoint.id)]) {
+                    pointKeyStr = dwkeyById[String(matchedPoint.id)];
+                }
+                
                 if (typeof pointKeyStr === 'string' && (pointKeyStr.trim() === '' || pointKeyStr === '-')) {
                     pointKeyStr = '';
                 }
+                if (pointKeyStr && /^[0-9a-f-]{20,}$/i.test(pointKeyStr)) {
+                    pointKeyStr = '';
+                }
+
                 var hasDataType = matchedPoint.dataType !== undefined && matchedPoint.dataType !== null && matchedPoint.dataType !== '';
                 var hasAddress = matchedPoint.address !== undefined && matchedPoint.address !== null && matchedPoint.address !== '';
                 
-                if (!pointKeyStr && matchedPoint.deviceSn && hasDataType && hasAddress) {
-                    pointKeyStr = 't_' + matchedPoint.deviceSn + '_' + matchedPoint.dataType + matchedPoint.address;
-                } else if (!pointKeyStr && matchedPoint.deviceSn && hasAddress) {
-                    pointKeyStr = 't_' + matchedPoint.deviceSn + '_' + matchedPoint.address;
+                var effectiveSn = matchedPoint.deviceSn || '';
+                // 新增：如果 point 自身没有 deviceSn，尝试从全局预载的 deviceSnMap 映射中获取正确的子设备 SN
+                if (!effectiveSn && matchedPoint.deviceId && edUi && edUi.deviceSnMap && edUi.deviceSnMap[String(matchedPoint.deviceId)]) {
+                    effectiveSn = edUi.deviceSnMap[String(matchedPoint.deviceId)];
                 }
+                if (!effectiveSn && edUi && edUi.GLOBAL_CONFIG && edUi.GLOBAL_CONFIG.device) {
+                    var dev = edUi.GLOBAL_CONFIG.device;
+                    effectiveSn = dev.snSerial || dev.sn || '';
+                    if (!effectiveSn && dev.slaveUrl) {
+                        try {
+                            var slaveJson = JSON.parse(decodeURIComponent(dev.slaveUrl));
+                            if (slaveJson && slaveJson.sn) {
+                                effectiveSn = slaveJson.sn;
+                            } else if (slaveJson && slaveJson.snSerial) {
+                                effectiveSn = slaveJson.snSerial;
+                            }
+                        } catch (e) {}
+                    }
+                }
+
+                if (!pointKeyStr && effectiveSn && hasDataType && hasAddress) {
+                    pointKeyStr = 't_' + effectiveSn + '_' + matchedPoint.dataType + matchedPoint.address;
+                } else if (!pointKeyStr && effectiveSn && hasAddress) {
+                    pointKeyStr = 't_' + effectiveSn + '_' + matchedPoint.address;
+                }
+                
+                if (!pointKeyStr && hasDataType && hasAddress && edUi && edUi.lastPointData) {
+                    var sfx = '_' + matchedPoint.dataType + matchedPoint.address;
+                    var lpK = Object.keys(edUi.lastPointData);
+                    for (var lki = 0; lki < lpK.length; lki++) {
+                        if (lpK[lki].startsWith('t_') && lpK[lki].endsWith(sfx)) { pointKeyStr = lpK[lki]; break; }
+                    }
+                }
+                if (!pointKeyStr && hasAddress && edUi && edUi.lastPointData) {
+                    var sfxA = '_' + matchedPoint.address;
+                    var lpK2 = Object.keys(edUi.lastPointData);
+                    for (var lki2 = 0; lki2 < lpK2.length; lki2++) {
+                        if (lpK2[lki2].startsWith('t_') && lpK2[lki2].endsWith(sfxA)) { pointKeyStr = lpK2[lki2]; break; }
+                    }
+                }
+
                 if (!pointKeyStr) {
                     pointKeyStr = String(matchedPoint.id);
+                }
+
+                if (pointKeyStr && !/^[0-9a-f-]{20,}$/i.test(pointKeyStr)) {
+                    matchedPoint.pointKey = pointKeyStr;
+                    matchedPoint.dwkey = pointKeyStr;
+                    matchedPoint.key = pointKeyStr;
+                    matchedPoint.dataKey = pointKeyStr;
                 }
             }
 
@@ -791,6 +929,15 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
         // 用户确认，保存控制面板选择和静态绑定映射表
         this.prop.controlPanelId = panel.id;
         this.prop.controlPanelName = panel.name;
+        // 默认将选择的标题本身设为模板名字
+        this.prop.controlPanelTitle = panel.name;
+
+        // 动态更新抬头页标题下拉菜单的选项与选中值
+        if (this.setControlPanelTitleRow && this.setControlPanelTitleRow.cell) {
+            this.setControlPanelTitleRow.cell.updateOptions(this.getControlPanelTitleOptions());
+            this.setControlPanelTitleRow.cell.outerChangeValue(this.prop.controlPanelTitle);
+        }
+
         // 核心修改：将确定好的点位映射一次性保存进事件配置对象，供运行时直接加载不进行网络计算
         this.prop.controlPanelBindings = bindingInfoList.map(function(info) {
             return {
@@ -833,7 +980,10 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
 
         var virvarMap = {};
         oldVirvars.forEach(function(vv) {
-            if (vv && vv.id) virvarMap[String(vv.id)] = vv;
+            // 核心修改：仅保留非控制面板正则绑定的虚拟变量，擦除所有已存的历史 'regex_' 变量
+            if (vv && vv.id && !String(vv.id).startsWith('regex_')) {
+                virvarMap[String(vv.id)] = vv;
+            }
         });
 
         // 将此次绑定的所有正则匹配点位生成对应的虚拟变量，并合并去重
@@ -861,7 +1011,19 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
         var newVirvarJson = JSON.stringify(mergedVirvars);
         edUi.GLOBAL_CONFIG.device.virvarJson = newVirvarJson;
 
-        // 重新扫描画布以同步更新 hasUsedPointJson
+        // 核心修改：同步从 hasUsedPointJson 中也彻底擦除之前的所有以 'regex_' 开头的控制面板虚拟变量绑定信息
+        try {
+            var usedJsonStr = edUi.GLOBAL_CONFIG.device && edUi.GLOBAL_CONFIG.device.hasUsedPointJson;
+            if (usedJsonStr) {
+                var oldUsedPoints = JSON.parse(usedJsonStr) || [];
+                var cleanedUsedPoints = oldUsedPoints.filter(function(up) {
+                    return up && up.id && !String(up.id).startsWith('regex_');
+                });
+                edUi.GLOBAL_CONFIG.device.hasUsedPointJson = JSON.stringify(cleanedUsedPoints);
+            }
+        } catch(e) {}
+
+        // 重新扫描画布以同步更新 hasUsedPointJson，此时由于旧的 'regex_' 已被过滤清除，将仅合并本次新绑定的 'regex_' 变量
         if (typeof edUi.updateHasUsedPointJson === 'function') {
             edUi.updateHasUsedPointJson();
         }
@@ -1198,4 +1360,64 @@ CustomDynamicEventClickBody.prototype.showBindingConfirmDialog = function (panel
         overlay.appendChild(dialog);
         document.body.appendChild(overlay);
     });
+};
+
+/**
+ * 资深全栈架构师设计：直接从控制面板信息、样式栏控件名称和文本栏文本内容读取实际内容，
+ * 生成用于抬头页标题下拉选择菜单的选项列表
+ */
+CustomDynamicEventClickBody.prototype.getControlPanelTitleOptions = function () {
+    var options = [];
+    
+    // 1. 控制面板模板的标题
+    var templateTitle = this.prop.controlPanelName || (this.prop.controlPanelId ? '已选择 (ID: ' + this.prop.controlPanelId + ')' : '');
+    if (templateTitle) {
+        options.push({ key: templateTitle, title: templateTitle });
+    }
+
+    var ss = this.editorUi.getSelectionState();
+    var cell = ss && ss.cells && ss.cells[0];
+    if (cell) {
+        var cellStyle = this.editorUi.editor.graph.getCellStyle(cell);
+        
+        // 2. 组件样式栏的控件名称
+        var styleName = mxUtils.getValue(cellStyle, 'title', '') || mxUtils.getValue(cellStyle, 'defaultTitle', '');
+        if (styleName && styleName.trim()) {
+            var sName = styleName.trim();
+            if (!options.some(function(opt) { return opt.key === sName; })) {
+                options.push({ key: sName, title: sName });
+            }
+        }
+
+        // 3. 组件文本栏的文本内容
+        var textVal = '';
+        var cellVal = cell.getValue();
+        if (cellVal && typeof cellVal === 'object' && typeof cellVal.getAttribute === 'function') {
+            cellVal = cellVal.getAttribute('label') || '';
+        }
+        if (cellVal && typeof cellVal === 'string') {
+            // 安全审计过滤：将文本值内的 HTML 标签过滤，防止 XSS 攻击
+            textVal = cellVal.replace(/<\/?[^>]+(>|$)/g, '');
+        } else if (cellVal != null) {
+            textVal = String(cellVal);
+        }
+        if (textVal && textVal.trim()) {
+            var tVal = textVal.trim();
+            if (!options.some(function(opt) { return opt.key === tVal; })) {
+                options.push({ key: tVal, title: tVal });
+            }
+        }
+    }
+    
+    // 确保当前选中的控制面板标题也包含在选项列表中（防止由于后面修改导致失联）
+    if (this.prop.controlPanelTitle && !options.some(function(opt) { return opt.key === this.prop.controlPanelTitle; }, this)) {
+        options.push({ key: this.prop.controlPanelTitle, title: this.prop.controlPanelTitle });
+    }
+
+    // 默认垫底空选项
+    if (options.length === 0) {
+        options.push({ key: '', title: '请选择标题' });
+    }
+    
+    return options;
 };

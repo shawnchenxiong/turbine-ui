@@ -1,6 +1,8 @@
-import { mxUtils, mxEvent, mxEventObject } from '../../core/mxgraph';
+import { mxUtils, mxEvent, mxEventObject, mxCodec } from '../../core/mxgraph';
 import BaseDialog from "./BaseDialog";
 import api from '../utils/api.js';
+import { Graph } from '../Graph';
+import { StaticPointPropMap } from '../panels/datas/StaticPropMap';
 
 export default VariableOverviewDialog;
 
@@ -44,6 +46,7 @@ VariableOverviewDialog.prototype.init = function () {
                 <input class="vo-search-input" type="text" placeholder="搜索组件、变量名、DWKEY或点位ID..." style="width: 100%; height: 32px; padding: 4px 12px; border: 1px solid #d9d9d9; border-radius: 4px; font-size: 12px; outline: none; transition: all 0.3s; box-sizing: border-box;" />
             </div>
             <div>
+                <button class="vo-regex-fix-btn" style="height: 32px; padding: 0 16px; background: #52c41a; color: #fff; border: none; border-radius: 4px; font-size: 12px; font-weight: 500; cursor: pointer; transition: background 0.3s; box-shadow: 0 2px 0 rgba(82,196,26,0.045); margin-right: 8px;">正则修复</button>
                 <button class="vo-one-key-fix-btn" style="height: 32px; padding: 0 16px; background: #1890ff; color: #fff; border: none; border-radius: 4px; font-size: 12px; font-weight: 500; cursor: pointer; transition: background 0.3s; box-shadow: 0 2px 0 rgba(24,144,255,0.045);">一键修复</button>
             </div>
         </div>
@@ -95,6 +98,15 @@ VariableOverviewDialog.prototype.init = function () {
         this.renderTable(evt.target.value);
     }));
 
+    // 绑定正则修复事件
+    var regexFixBtn = div.querySelector('.vo-regex-fix-btn');
+    if (regexFixBtn) {
+        mxEvent.addListener(regexFixBtn, 'click', mxUtils.bind(this, function (evt) {
+            mxEvent.consume(evt);
+            this.runRegexFix();
+        }));
+    }
+
     // 绑定一键修复事件
     var fixBtn = div.querySelector('.vo-one-key-fix-btn');
     if (fixBtn) {
@@ -122,10 +134,18 @@ VariableOverviewDialog.prototype.init = function () {
 VariableOverviewDialog.prototype.loadBackendPoints = function () {
     var self = this;
     
-    // 1. 收集当前画布所有组件中绑定的设备 ID
+    // 1. 收集当前画布所有组件中绑定的设备 ID，避免加载所有模板设备
     var deviceIds = [];
+
+    // 1.1 收集当前正在编辑的主设备 ID
+    if (this.editorUi.GLOBAL_CONFIG && this.editorUi.GLOBAL_CONFIG.device) {
+        var mainDevId = this.editorUi.GLOBAL_CONFIG.device.id || this.editorUi.GLOBAL_CONFIG.device.deviceId;
+        if (mainDevId && deviceIds.indexOf(String(mainDevId)) === -1) {
+            deviceIds.push(String(mainDevId));
+        }
+    }
     
-    // 1.1 从扫描出的绑定列表收集
+    // 1.2 从扫描出的绑定列表收集
     if (Array.isArray(this.bindingsList)) {
         this.bindingsList.forEach(function (item) {
             if (item.resolvedVar) {
@@ -136,34 +156,13 @@ VariableOverviewDialog.prototype.loadBackendPoints = function () {
             }
         });
     }
-    
-    // 1.2 从全局模板变量列表中收集
-    var tempRcVarList = (this.editorUi.GLOBAL_CONFIG && this.editorUi.GLOBAL_CONFIG.templete && this.editorUi.GLOBAL_CONFIG.templete.rcVariableList) || [];
-    tempRcVarList.forEach(function (v) {
-        if (v && v.deviceId && deviceIds.indexOf(String(v.deviceId)) === -1) {
-            deviceIds.push(String(v.deviceId));
-        }
-    });
 
-    // 1.3 从全局已配置变量 virvarJson 中收集
-    try {
-        var virvarJsonStr = this.editorUi.GLOBAL_CONFIG && this.editorUi.GLOBAL_CONFIG.device && this.editorUi.GLOBAL_CONFIG.device.virvarJson;
-        if (virvarJsonStr) {
-            var virvarList = JSON.parse(virvarJsonStr);
-            virvarList.forEach(function (v) {
-                if (v) {
-                    var devId = v.sxDeviceId || v.deviceId;
-                    if (devId && deviceIds.indexOf(String(devId)) === -1) {
-                        deviceIds.push(String(devId));
-                    }
-                }
-            });
-        }
-    } catch (e) {}
+    // 已移除 1.3 从全局已配置变量 virvarJson 中收集，避免非画布绑定的多余设备触发大量 API 请求
 
     // 如果没有任何关联的设备 ID，则无需加载，直接返回成功
     if (deviceIds.length === 0) {
         this.backendPointsMap = {};
+        this.allBackendPoints = [];
         return Promise.resolve();
     }
 
@@ -198,6 +197,7 @@ VariableOverviewDialog.prototype.loadBackendPoints = function () {
 
     return Promise.all(promises).then(function (results) {
         var dwkeyMap = {};
+        var allPts = [];
         results.forEach(function (records) {
             if (Array.isArray(records)) {
                 records.forEach(function (m) {
@@ -205,14 +205,17 @@ VariableOverviewDialog.prototype.loadBackendPoints = function () {
                     if (key && key !== '-') {
                         dwkeyMap[key] = m;
                     }
+                    allPts.push(m);
                 });
             }
         });
         self.backendPointsMap = dwkeyMap;
-        console.log('[变量总览] 后端点位映射缓存构建成功，记录数:', Object.keys(dwkeyMap).length);
+        self.allBackendPoints = allPts;
+        console.log('[变量总览] 后端点位映射缓存构建成功，记录数:', Object.keys(dwkeyMap).length, '，点位总数:', allPts.length);
     }).catch(function (err) {
         console.error('[变量总览] 并行加载后端点位接口出错:', err);
         self.backendPointsMap = {};
+        self.allBackendPoints = [];
     });
 };
 
@@ -231,33 +234,69 @@ VariableOverviewDialog.prototype.scanBindings = function () {
     // 辅助还原函数：根据点位索引或数据库十六进制 ID 查找当前项目画纸中或环境配置里的原始系统变量
     function findLegacyVar(vidStr) {
         if (!vidStr) return null;
-        try {
-            var virvarJsonStr = self.editorUi.GLOBAL_CONFIG && self.editorUi.GLOBAL_CONFIG.device && self.editorUi.GLOBAL_CONFIG.device.virvarJson;
-            if (virvarJsonStr) {
-                var virvarList = JSON.parse(virvarJsonStr);
-                for (var j = 0; j < virvarList.length; j++) {
-                    var item = virvarList[j];
+        
+        // 1. 优先使用 getAllAvailableVirvarList 从合并去重后的全量变量列表中检索，确保已保存变量能继承系统变量的 pointId 和 sxDeviceId
+        if (self.editorUi && typeof self.editorUi.getAllAvailableVirvarList === 'function') {
+            try {
+                var allList = self.editorUi.getAllAvailableVirvarList();
+                for (var j = 0; j < allList.length; j++) {
+                    var item = allList[j];
                     if (item && (String(item.id) === String(vidStr) || String(item.pointId) === String(vidStr) || String(item.dwkey) === String(vidStr) || (item.points && String(item.points[0]) === String(vidStr)))) {
-                        var resolved = {
+                        return {
                             id: item.id,
                             name: item.name,
                             pointId: item.pointId,
                             sxDeviceId: item.sxDeviceId || item.deviceId,
                             dwkey: item.dwkey || (item.points && item.points[0]),
                             valueType: item.valueType,
-                            defaultValue: item.defaultValue
+                            defaultValue: item.defaultValue,
+                            regexSn: item.regexSn,
+                            regexFunction: item.regexFunction
                         };
-                        // 核心加固：如果点位 UUID 缺失 (新点位系统在 virvarJson 中可能为 null)，尝试从 tempRcVarList 模板中通过 dwkey 找回真正的数据库 Point ID (id 字段)
-                        if (!resolved.pointId && resolved.dwkey) {
-                            for (var k = 0; k < tempRcVarList.length; k++) {
-                                var v = tempRcVarList[k];
-                                if (v && v.dwkey === resolved.dwkey) {
-                                    resolved.pointId = v.id || v.pointId;
-                                    break;
+                    }
+                }
+            } catch (e) {
+                console.error('[变量总览] getAllAvailableVirvarList 检索失败:', e);
+            }
+        }
+
+        // 2. 降级逻辑：从本地的 virvarJson 变量配置中查找，并从 tempRcVarList 模板中加固缺失的字段
+        try {
+            var virvarJsonStr = self.editorUi.GLOBAL_CONFIG && self.editorUi.GLOBAL_CONFIG.device && self.editorUi.GLOBAL_CONFIG.device.virvarJson;
+            if (virvarJsonStr) {
+                var virvarList = JSON.parse(virvarJsonStr);
+                if (Array.isArray(virvarList)) {
+                    for (var j = 0; j < virvarList.length; j++) {
+                        var item = virvarList[j];
+                        if (item && (String(item.id) === String(vidStr) || String(item.pointId) === String(vidStr) || String(item.dwkey) === String(vidStr) || (item.points && String(item.points[0]) === String(vidStr)))) {
+                            var resolved = {
+                                id: item.id,
+                                name: item.name,
+                                pointId: item.pointId,
+                                sxDeviceId: item.sxDeviceId || item.deviceId,
+                                dwkey: item.dwkey || (item.points && item.points[0]),
+                                valueType: item.valueType,
+                                defaultValue: item.defaultValue,
+                                regexSn: item.regexSn,
+                                regexFunction: item.regexFunction
+                            };
+                            // 核心加固：如果点位 UUID 或设备 ID 缺失，尝试从 tempRcVarList 模板中通过 dwkey 找回真正的数据库 Point ID (id 字段) 与设备 ID (deviceId)
+                            if (resolved.dwkey && (!resolved.pointId || !resolved.sxDeviceId)) {
+                                for (var k = 0; k < tempRcVarList.length; k++) {
+                                    var v = tempRcVarList[k];
+                                    if (v && v.dwkey === resolved.dwkey) {
+                                        if (!resolved.pointId) {
+                                            resolved.pointId = v.id || v.pointId;
+                                        }
+                                        if (!resolved.sxDeviceId) {
+                                            resolved.sxDeviceId = v.deviceId || v.sxDeviceId;
+                                        }
+                                        break;
+                                    }
                                 }
                             }
+                            return resolved;
                         }
-                        return resolved;
                     }
                 }
             }
@@ -405,7 +444,13 @@ VariableOverviewDialog.prototype.scanBindings = function () {
 
         var cellTitle = '';
         var cellDataTitle = '';
-        var cellLabel = cell.value && typeof cell.value === 'string' ? cell.value : '';
+        var cellLabel = cell.value;
+        if (cellLabel && typeof cellLabel === 'object' && typeof cellLabel.getAttribute === 'function') {
+            cellLabel = cellLabel.getAttribute('label') || '';
+        }
+        if (typeof cellLabel !== 'string') {
+            cellLabel = '';
+        }
 
         // 预解析 title 和 dataTitle
         for (var p = 0; p < parts.length; p++) {
@@ -413,7 +458,12 @@ VariableOverviewDialog.prototype.scanBindings = function () {
             if (part.indexOf('=') > -1) {
                 var splitIdx = part.indexOf('=');
                 var k = part.substring(0, splitIdx);
-                var v = decodeURIComponent(part.substring(splitIdx + 1));
+                var v = '';
+                try {
+                    v = decodeURIComponent(part.substring(splitIdx + 1));
+                } catch (err) {
+                    v = part.substring(splitIdx + 1);
+                }
                 if (k === 'title') {
                     cellTitle = v;
                 } else if (k === 'dataTitle') {
@@ -652,7 +702,7 @@ VariableOverviewDialog.prototype.executeCellRebind = function (item, virvar) {
         }
 
         // 同步通知样式更新并自动保存
-        this.editorUi.fireEvent(new mxEventObject('styleChanged'));
+        this.editorUi.fireEvent(new mxEventObject('styleChanged', 'cells', [cell]));
         this.editorUi.saveFile(false, true);
 
         // 同步将所选新变量点位更新到 backendPointsMap 映射缓存，避免重绑定后列表ID刷新延迟
@@ -689,10 +739,6 @@ VariableOverviewDialog.prototype.runOneKeyFix = function () {
     var tempRcVarList = (this.editorUi.GLOBAL_CONFIG && this.editorUi.GLOBAL_CONFIG.templete && this.editorUi.GLOBAL_CONFIG.templete.rcVariableList) || [];
     if (tempRcVarList.length === 0) {
         mxUtils.alert('未获取到系统模板变量配置，无法进行比对修复！');
-        return;
-    }
-
-    if (!mxUtils.confirm("是否确认开始一键修复所有旧索引绑定？这将会把所有具有相同变量名称的旧索引/旧ID绑定自动升级为稳定的业务数据键(dwkey)并补全相关字段。")) {
         return;
     }
 
@@ -747,11 +793,12 @@ VariableOverviewDialog.prototype.runOneKeyFix = function () {
         }
     });
 
-    var repairedCount = 0;
-    var modifiedCells = new Map(); // cell -> { propertyKey: fullJson }
-    var directUpdates = []; // { cell, propertyKey, value }
+    // 获取所有可用虚拟变量（合并系统变量与自定义变量）
+    var allVirvars = (this.editorUi && typeof this.editorUi.getAllAvailableVirvarList === 'function') ? this.editorUi.getAllAvailableVirvarList() : [];
 
-    // 遍历所有的绑定项，筛选出需要修复的项并就地修正
+    var toRepairList = [];
+
+    // 遍历所有的绑定项，筛选出需要修复或更新的项
     this.bindingsList.forEach(function (item) {
         if (!item.resolvedVar) {
             return;
@@ -797,44 +844,166 @@ VariableOverviewDialog.prototype.runOneKeyFix = function () {
         // 生成稳定的目标 dwkey
         var targetDwkey = tv.dwkey || tv.pointKey || String(tv.id);
         
-        // 校验是否需要修复：若当前绑定 ID (item.rawId) 依然是旧索引（纯数字）或是其他不同于 targetDwkey 的老ID，则触发修复
+        // 校验是否需要升级ID：若当前绑定 ID (item.rawId) 依然是旧索引（纯数字）或是其他不同于 targetDwkey 的老ID
         var isLegacyIndex = /^\d+$/.test(item.rawId);
         var isDifferent = String(item.rawId) !== String(targetDwkey);
-        
-        if (isLegacyIndex || isDifferent) {
-            repairedCount++;
-            
-            // 生成新虚拟变量配置项，并补全缺失的业务字段
-            var newVirvar = {
-                id: targetDwkey,
-                name: tv.name || item.resolvedVar.name || '',
-                pointId: tv.id || tv.pointId || '',
-                sxDeviceId: tv.deviceId || tv.sxDeviceId || '',
-                dwkey: targetDwkey,
-                address: tv.address || '',
-                valueType: tv.valueType != null ? tv.valueType : (item.resolvedVar.valueType != null ? item.resolvedVar.valueType : 0),
-                defaultValue: tv.defaultValue != null ? tv.defaultValue : (item.resolvedVar.defaultValue || ''),
-                points: [targetDwkey],
-                sys: true,
-                customFunc: `const params = arguments[0];\nconst defaultValue = arguments[1];\nif(!params || params.length <= 0) return defaultValue;\nreturn params[0];`,
-                dataType: tv.dataType || tv.identifier || tv.logicName || '-',
-                identifier: tv.dataType || tv.identifier || tv.logicName || '-',
-                logicName: tv.dataType || tv.identifier || tv.logicName || '-',
-                latestValue: tv.latestValue != null ? tv.latestValue : '-',
-                readAndWrite: tv.readAndWrite != null ? tv.readAndWrite : 0,
-                remark: tv.remark || '',
-                unit: tv.unit || '',
-                regexSn: tv.regexSn || '',
-                regexFunction: tv.regexFunction || '',
-            };
 
-            // 将新变量写入映射表，如果存在旧索引用作键则予以删除清理
-            virvarMap[targetDwkey] = newVirvar;
-            if (isLegacyIndex && virvarMap.hasOwnProperty(item.rawId)) {
-                delete virvarMap[item.rawId];
+        // 获取对应的元数据对象 (用于修改 json 类型的缓存值)
+        var targetObj = null;
+        if (item.bindingType === 'jsonSubProp') {
+            targetObj = item.nodeRef;
+        } else if (item.bindingType === 'variables') {
+            targetObj = item.nodeRef[item.subPropOrIndex];
+        }
+
+        // 查找最新的虚拟变量属性定义（以匹配最新配置的地址、UUID等信息）
+        var latestVar = allVirvars.find(function(v) {
+            return v && (String(v.id) === String(targetDwkey) || String(v.dwkey) === String(targetDwkey));
+        });
+
+        // 校验是否发生元数据不一致（地址、UUID、设备ID、dwkey 变动）
+        var isMetadataMismatch = false;
+        var diffDetails = [];
+        if (targetObj) {
+            var currentAddress = targetObj.address || '';
+            var latestAddress = latestVar ? (latestVar.address || '') : (tv.address || '');
+            if (String(currentAddress) !== String(latestAddress)) {
+                isMetadataMismatch = true;
+                diffDetails.push('变量地址: "' + (currentAddress || '无') + '" → "' + (latestAddress || '无') + '"');
             }
 
-            // 就地更新内存中引用对象的标识符值，方便序列化写回
+            var currentPointId = targetObj.pointId || '';
+            var latestPointId = latestVar ? (latestVar.pointId || '') : (tv.pointId || tv.id || '');
+            if (String(currentPointId) !== String(latestPointId)) {
+                isMetadataMismatch = true;
+                diffDetails.push('点位ID(UUID): "' + (currentPointId || '无') + '" → "' + (latestPointId || '无') + '"');
+            }
+
+            var currentSxDeviceId = targetObj.sxDeviceId || targetObj.deviceId || '';
+            var latestSxDeviceId = latestVar ? (latestVar.sxDeviceId || latestVar.deviceId || '') : (tv.deviceId || tv.sxDeviceId || '');
+            if (String(currentSxDeviceId) !== String(latestSxDeviceId)) {
+                isMetadataMismatch = true;
+                diffDetails.push('设备ID: "' + (currentSxDeviceId || '无') + '" → "' + (latestSxDeviceId || '无') + '"');
+            }
+
+            var currentDwkey = targetObj.dwkey || '';
+            var latestDwkey = latestVar ? (latestVar.dwkey || latestVar.id || '') : (tv.dwkey || tv.pointKey || String(tv.id) || '');
+            if (String(currentDwkey) !== String(latestDwkey)) {
+                isMetadataMismatch = true;
+                diffDetails.push('Dwkey: "' + (currentDwkey || '无') + '" → "' + (latestDwkey || '无') + '"');
+            }
+        }
+
+        // 如果需要升级ID或存在元数据变动，加入待修复列表
+        if (isLegacyIndex || isDifferent || isMetadataMismatch) {
+            toRepairList.push({
+                item: item,
+                cellName: item.cellName,
+                propertyLabel: item.propertyLabel,
+                varName: (latestVar && latestVar.name) || (tv && tv.name) || item.resolvedVar.name || '未知变量',
+                isLegacyIndex: isLegacyIndex,
+                isDifferent: isDifferent,
+                isMetadataMismatch: isMetadataMismatch,
+                diffs: diffDetails,
+                tv: tv,
+                latestVar: latestVar,
+                targetDwkey: targetDwkey,
+                targetObj: targetObj
+            });
+        }
+    });
+
+    if (toRepairList.length === 0) {
+        mxUtils.alert('所有已绑定变量的地址、UUID及标识符均与系统配置一致，无需修复！');
+        return;
+    }
+
+    // 渲染对比修复预览弹窗 (符合安全性审计要求，增加 HTML 实体转义防范 XSS)
+    var listHtml = toRepairList.map(function (rep) {
+        var diffText = '';
+        if (rep.isLegacyIndex || rep.isDifferent) {
+            diffText += '<div style="color:#fa8c16;font-weight:bold;">升级绑定ID: ' + mxUtils.htmlEntities(rep.item.rawId) + ' → ' + mxUtils.htmlEntities(rep.targetDwkey) + '</div>';
+        }
+        if (rep.diffs && rep.diffs.length > 0) {
+            rep.diffs.forEach(function (d) {
+                diffText += '<div style="color:#1890ff;margin-top:2px;">• ' + mxUtils.htmlEntities(d) + '</div>';
+            });
+        }
+        return '<tr style="border-bottom:1px solid #f0f0f0;">' +
+               '<td style="padding:10px 12px;border:1px solid #e8e8e8;font-weight:bold;color:#333;">' + mxUtils.htmlEntities(rep.cellName) + '</td>' +
+               '<td style="padding:10px 12px;border:1px solid #e8e8e8;color:#595959;">' + mxUtils.htmlEntities(rep.propertyLabel) + '</td>' +
+               '<td style="padding:10px 12px;border:1px solid #e8e8e8;color:#722ed1;font-weight:bold;">' + mxUtils.htmlEntities(rep.varName) + '</td>' +
+               '<td style="padding:10px 12px;border:1px solid #e8e8e8;line-height:1.4;">' + diffText + '</td>' +
+               '</tr>';
+    }).join('');
+
+    var tableHtml = '<table style="width:100%;border-collapse:collapse;font-size:12px;text-align:left;background:#fff;">' +
+                    '<thead><tr style="background:#fafafa;font-weight:bold;border-bottom:2px solid #e8e8e8;">' +
+                    '<th style="padding:10px 12px;border:1px solid #e8e8e8;width:25%;">组件名称</th>' +
+                    '<th style="padding:10px 12px;border:1px solid #e8e8e8;width:20%;">绑定字段</th>' +
+                    '<th style="padding:10px 12px;border:1px solid #e8e8e8;width:20%;">变量名</th>' +
+                    '<th style="padding:10px 12px;border:1px solid #e8e8e8;">比对修复详情</th>' +
+                    '</tr></thead>' +
+                    '<tbody>' + listHtml + '</tbody>' +
+                    '</table>';
+
+    var overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:99999;display:flex;align-items:center;justify-content:center;font-family:\'Microsoft YaHei\',sans-serif;';
+    overlay.innerHTML = `
+        <div style="background:#fff;border-radius:8px;width:850px;max-height:85%;display:flex;flex-direction:column;box-shadow:0 6px 16px rgba(0,0,0,0.12);overflow:hidden;">
+            <div style="padding:16px 24px;border-bottom:1px solid #f0f0f0;font-size:16px;font-weight:600;display:flex;justify-content:space-between;align-items:center;background:#fafafa;">
+                <span>一键修复：变量绑定比对预览</span>
+                <span class="rcui-icon rcui-icon-close vo-fix-close-icon" style="cursor:pointer;color:#8c8c8c;font-size:18px;"></span>
+            </div>
+            <div style="padding:20px 24px;overflow-y:auto;flex:1;">
+                <div style="margin-bottom:12px;font-size:13px;color:#f5222d;font-weight:bold;line-height:1.4;">提示：比对结果如下，部分绑定变量的地址、点位UUID、设备信息或绑定ID与系统最新配置存在差异。点击“确认修复”将自动进行升级重写：</div>
+                <div style="border:1px solid #d9d9d9;border-radius:4px;max-height:420px;overflow-y:auto;background:#fafafa;">${tableHtml}</div>
+            </div>
+            <div style="padding:16px 24px;border-top:1px solid #f0f0f0;text-align:right;background:#fafafa;">
+                <button class="vo-fix-cancel-btn" style="padding:0 16px;height:32px;border:1px solid #d9d9d9;background:#fff;border-radius:4px;cursor:pointer;margin-right:8px;transition:all 0.3s;font-size:12px;color:#595959;">取消</button>
+                <button class="vo-fix-confirm-btn" style="padding:0 16px;height:32px;border:none;background:#1890ff;color:#fff;border-radius:4px;cursor:pointer;transition:all 0.3s;font-size:12px;font-weight:bold;">确认修复</button>
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(overlay);
+
+    var closeOverlay = function() {
+        if (overlay.parentNode) {
+            overlay.parentNode.removeChild(overlay);
+        }
+    };
+
+    overlay.querySelector('.vo-fix-close-icon').addEventListener('click', closeOverlay);
+    overlay.querySelector('.vo-fix-cancel-btn').addEventListener('click', closeOverlay);
+
+    overlay.querySelector('.vo-fix-confirm-btn').addEventListener('click', function() {
+        closeOverlay();
+        self.executeOneKeyRepair(toRepairList, virvarMap);
+    });
+};
+
+/**
+ * 批量执行一键修复升级与元数据覆盖更新
+ * @param {Array} toRepairList 待修复项详情列表
+ * @param {Object} virvarMap 虚拟变量全局映射表
+ */
+VariableOverviewDialog.prototype.executeOneKeyRepair = function (toRepairList, virvarMap) {
+    var self = this;
+    var modifiedCells = new Map(); // cell -> { propertyKey: fullJson }
+    var directUpdates = []; // { cell, propertyKey, value }
+    var repairedCount = toRepairList.length;
+
+    // 执行就地数据结构修改
+    toRepairList.forEach(function (rep) {
+        var item = rep.item;
+        var tv = rep.tv;
+        var latestVar = rep.latestVar;
+        var targetDwkey = rep.targetDwkey;
+        var targetObj = rep.targetObj;
+
+        // 1. 如果需要升级ID
+        if (rep.isLegacyIndex || rep.isDifferent) {
             if (item.bindingType === 'direct') {
                 directUpdates.push({
                     cell: item.cell,
@@ -852,26 +1021,72 @@ VariableOverviewDialog.prototype.runOneKeyFix = function () {
                 } else if (item.bindingType === 'variables') {
                     item.nodeRef[item.subPropOrIndex].virvarId = targetDwkey;
                 }
-
-                // 记录当前 Cell 对应属性的 JSON 更新
-                if (!modifiedCells.has(item.cell)) {
-                    modifiedCells.set(item.cell, {});
-                }
-                modifiedCells.get(item.cell)[item.propertyKey] = item.fullJson;
             }
+        }
+
+        // 2. 如果存在元数据对象，清除旧属性并写入最新变量属性
+        if (targetObj) {
+            // 清除旧字段
+            delete targetObj.pointId;
+            delete targetObj.address;
+            delete targetObj.sxDeviceId;
+            delete targetObj.deviceId;
+            delete targetObj.dwkey;
+
+            // 写入新属性
+            var refVar = latestVar || tv;
+            if (refVar) {
+                targetObj.pointId = refVar.pointId || refVar.id || null;
+                targetObj.address = refVar.address || null;
+                targetObj.sxDeviceId = refVar.sxDeviceId || refVar.deviceId || null;
+                targetObj.deviceId = refVar.sxDeviceId || refVar.deviceId || null;
+                targetObj.dwkey = refVar.dwkey || refVar.pointKey || String(refVar.id) || null;
+            }
+        }
+
+        // 3. 记录 JSON 修改
+        if (item.bindingType !== 'direct') {
+            if (!modifiedCells.has(item.cell)) {
+                modifiedCells.set(item.cell, {});
+            }
+            modifiedCells.get(item.cell)[item.propertyKey] = item.fullJson;
+        }
+
+        // 4. 更新全局虚拟变量缓存
+        var isLegacyIndex = rep.isLegacyIndex;
+        var newVirvar = {
+            id: targetDwkey,
+            name: (tv && tv.name) || (latestVar && latestVar.name) || item.resolvedVar.name || '',
+            pointId: (tv && (tv.id || tv.pointId)) || (latestVar && latestVar.pointId) || '',
+            sxDeviceId: (tv && (tv.deviceId || tv.sxDeviceId)) || (latestVar && (latestVar.sxDeviceId || latestVar.deviceId)) || '',
+            dwkey: targetDwkey,
+            address: (tv && tv.address) || (latestVar && latestVar.address) || '',
+            valueType: (tv && tv.valueType != null) ? tv.valueType : ((latestVar && latestVar.valueType != null) ? latestVar.valueType : (item.resolvedVar.valueType != null ? item.resolvedVar.valueType : 0)),
+            defaultValue: (tv && tv.defaultValue != null) ? tv.defaultValue : ((latestVar && latestVar.defaultValue != null) ? latestVar.defaultValue : (item.resolvedVar.defaultValue || '')),
+            points: [targetDwkey],
+            sys: true,
+            customFunc: `const params = arguments[0];\nconst defaultValue = arguments[1];\nif(!params || params.length <= 0) return defaultValue;\nreturn params[0];`,
+            dataType: (tv && (tv.dataType || tv.identifier || tv.logicName)) || (latestVar && (latestVar.dataType || latestVar.identifier || latestVar.logicName)) || '-',
+            identifier: (tv && (tv.dataType || tv.identifier || tv.logicName)) || (latestVar && (latestVar.dataType || latestVar.identifier || latestVar.logicName)) || '-',
+            logicName: (tv && (tv.dataType || tv.identifier || tv.logicName)) || (latestVar && (latestVar.dataType || latestVar.identifier || latestVar.logicName)) || '-',
+            latestValue: (tv && tv.latestValue != null) ? tv.latestValue : ((latestVar && latestVar.latestValue != null) ? latestVar.latestValue : '-'),
+            readAndWrite: (tv && tv.readAndWrite != null) ? tv.readAndWrite : ((latestVar && latestVar.readAndWrite != null) ? latestVar.readAndWrite : 0),
+            remark: (tv && tv.remark) || (latestVar && latestVar.remark) || '',
+            unit: (tv && tv.unit) || (latestVar && latestVar.unit) || '',
+            regexSn: (tv && tv.regexSn) || (latestVar && latestVar.regexSn) || '',
+            regexFunction: (tv && tv.regexFunction) || (latestVar && latestVar.regexFunction) || '',
+        };
+
+        virvarMap[targetDwkey] = newVirvar;
+        if (isLegacyIndex && virvarMap.hasOwnProperty(item.rawId)) {
+            delete virvarMap[item.rawId];
         }
     });
 
-    if (repairedCount === 0) {
-        mxUtils.alert('无可修复的旧索引绑定变量点位！');
-        return;
-    }
-
-    // 将更改批量应用于 mxGraph 模型事务中
+    // 批量写回 mxGraph
     var graph = this.editorUi.editor.graph;
     graph.getModel().beginUpdate();
     try {
-        // 处理嵌套 JSON 属性的反序列化与写回
         modifiedCells.forEach(function (propJsonMap, cell) {
             var styleStr = cell.style || '';
             var parts = styleStr.split(';');
@@ -892,7 +1107,6 @@ VariableOverviewDialog.prototype.runOneKeyFix = function () {
             }
         });
 
-        // 处理直接 KV 属性写回
         directUpdates.forEach(function (upd) {
             var styleStr = upd.cell.style || '';
             var parts = styleStr.split(';');
@@ -921,26 +1135,1068 @@ VariableOverviewDialog.prototype.runOneKeyFix = function () {
         graph.getModel().endUpdate();
     }
 
-    // 将更新后的 virvarMap 序列化为新的 JSON 配置
     var updatedList = Object.keys(virvarMap).map(function (k) {
         return virvarMap[k];
     });
     var newJson = JSON.stringify(updatedList);
 
-    // 调用 saveVirvarJson 保存到后台并同步更新 GLOBAL_CONFIG
+    // 后台同步保存
     this.editorUi.saveVirvarJson(newJson, mxUtils.bind(this, function (res) {
-        // 发送 styleChanged 通知，并执行图纸全局自动保存
-        self.editorUi.fireEvent(new mxEventObject('styleChanged'));
+        var modifiedCellsArr = Array.from(modifiedCells.keys());
+        directUpdates.forEach(function (upd) {
+            if (modifiedCellsArr.indexOf(upd.cell) === -1) {
+                modifiedCellsArr.push(upd.cell);
+            }
+        });
+        self.editorUi.fireEvent(new mxEventObject('styleChanged', 'cells', modifiedCellsArr));
         self.editorUi.saveFile(false, true);
 
-        // 重新同步加载后端点位并渲染最新数据
         self.scanBindings();
         self.loadBackendPoints().then(function () {
             self.renderTable(self.searchInput.value);
-            mxUtils.alert('成功一键修复并升级了 ' + repairedCount + ' 个点位绑定标识符，已自动保存修改！');
+            mxUtils.alert('成功一键修复并更新了 ' + repairedCount + ' 个点位绑定的相关元数据地址！已自动保存修改！');
         });
     }), mxUtils.bind(this, function (err) {
         console.error('[一键修复] 后台同步 virvarJson 失败:', err);
-        mxUtils.alert('升级了图元绑定，但向后台同步变量配置失败，请手动保存！');
+        mxUtils.alert('已更新绑定，但向后台同步变量配置失败，请手动保存！');
     }));
 };
+
+/**
+ * 重新通过正则字段进行匹配修复 (Regex Fix)
+ */
+/**
+ * 重新通过正则字段进行控制面板匹配修复 (Rebind all event-bound control panels)
+ * 查找画布中所有绑定了控制面板的事件组件，并使用相同名称的控制面板执行重新绑定与自愈
+ * 符合 Google 编程规范，配以详细中文注释
+ */
+VariableOverviewDialog.prototype.runRegexFix = async function () {
+    var self = this;
+    var ui = this.editorUi;
+    var graph = ui.editor.graph;
+    var cells = graph.getModel().getDescendants(graph.getModel().getRoot());
+    
+    // 用于收集所有绑定了控制面板的组件及事件信息
+    var panelBindingsToRepair = [];
+    var uniqueSns = new Set();
+    
+    for (var i = 0; i < cells.length; i++) {
+        var cell = cells[i];
+        if (!cell.style) continue;
+        
+        var styleStr = cell.style;
+        var parts = styleStr.split(';');
+        
+        // 遍历解析组件的样式属性，寻找单击事件与双击事件中的控制面板绑定配置
+        for (var p = 0; p < parts.length; p++) {
+            var part = parts[p];
+            var eqIdx = part.indexOf('=');
+            if (eqIdx > 0) {
+                var k = part.substring(0, eqIdx);
+                var v = part.substring(eqIdx + 1);
+                
+                // 只对单击与双击事件中存储的 JSON 字段进行解析校验
+                if (k === 'singleClickEvent' || k === 'doubleClickEvent') {
+                    try {
+                        var decoded = decodeURIComponent(v);
+                        var propObj = JSON.parse(decoded);
+                        // 如果存在 controlPanelId 且不为空，表明当前事件关联了控制面板
+                        if (propObj && (propObj.controlPanelId || propObj.controlPanelName)) {
+                            var cName = propObj.controlPanelName || '';
+                            var cId = propObj.controlPanelId || '';
+                            
+                            // 获取触发组件名称，即正则表达式匹配所依据的设备 SN 序列号
+                            var triggerControlName = getStylePropFromCell(cell, graph, 'title', '') || 
+                                                     getStylePropFromCell(cell, graph, 'defaultTitle', '');
+                            if (!triggerControlName && cell.value) {
+                                var titleDiv = document.createElement('div');
+                                titleDiv.innerHTML = typeof cell.value === 'string' ? cell.value : (cell.value.getAttribute('label') || '');
+                                triggerControlName = titleDiv.textContent || titleDiv.innerText || '';
+                            }
+                            triggerControlName = (triggerControlName || '').trim();
+                            
+                            panelBindingsToRepair.push({
+                                cell: cell,
+                                cellName: triggerControlName || cell.id || '(无名组件)',
+                                eventKey: k,
+                                eventProp: propObj,
+                                controlPanelName: cName,
+                                controlPanelId: cId,
+                                triggerControlName: triggerControlName
+                            });
+                            
+                            if (triggerControlName) {
+                                uniqueSns.add(triggerControlName);
+                            }
+                        }
+                    } catch(e) {
+                        // 忽略无效或不完整的 JSON 配置
+                    }
+                }
+            }
+        }
+    }
+    
+    // 如果没有找到任何控制面板绑定关系，则直接进行友好提示
+    if (panelBindingsToRepair.length === 0) {
+        mxUtils.alert('当前画纸上未发现任何绑定了控制面板事件的组件。');
+        return;
+    }
+    
+    // ── 展示预分析比对数据加载动画 ──
+    var prepLoading = document.createElement('div');
+    prepLoading.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.45);z-index:999999;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:\'Microsoft YaHei\',sans-serif;';
+    prepLoading.innerHTML = '<div style="width:36px;height:36px;border:3px solid rgba(255,255,255,0.3);border-top-color:#1890ff;border-radius:50%;animation:rcPanelMatchSpin 0.8s linear infinite;"></div>' +
+                            '<div style="color:#fff;margin-top:12px;font-size:14px;text-shadow:0 1px 2px rgba(0,0,0,0.5);">正在比对最新正则匹配关系，请稍候...</div>';
+    if (!document.getElementById('rc-panel-match-spin-style')) {
+        var styleEl = document.createElement('style');
+        styleEl.id = 'rc-panel-match-spin-style';
+        styleEl.textContent = '@keyframes rcPanelMatchSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }';
+        document.head.appendChild(styleEl);
+    }
+    document.body.appendChild(prepLoading);
+
+    try {
+        // ── 第二步：并行批量请求后端匹配 of 物理点位列表，建立 SN -> Points 字典 ──
+        var snPointsMap = {};
+        var uniqueSnsArr = Array.from(uniqueSns);
+        var fetchPromises = uniqueSnsArr.map(function(sn) {
+            return api.findMonitorByRegex({
+                regexSn: sn || '',
+                regexFunction: ''
+            }).then(function(res) {
+                var list = [];
+                if (res && res.result) {
+                    if (Array.isArray(res.result)) list = res.result;
+                    else if (Array.isArray(res.result.records)) list = res.result.records;
+                    else if (Array.isArray(res.result.data)) list = res.result.data;
+                } else if (res && Array.isArray(res.data)) {
+                    list = res.data;
+                } else if (res && Array.isArray(res)) {
+                    list = res;
+                }
+                snPointsMap[sn] = list;
+            }).catch(function(err) {
+                console.error('[正则修复-分析] 获取 SN: ' + sn + ' 的点位列表失败:', err);
+                snPointsMap[sn] = [];
+            });
+        });
+        
+        // ── 第三步：获取系统内所有的控制面板模板 data ──
+        var loadPanelsPromise = loadAllControlPanels(ui);
+        
+        var results = await Promise.all([Promise.all(fetchPromises), loadPanelsPromise]);
+        var allPanels = results[1] || [];
+
+        // ── 建立点位 ID 到 dwkey 的字典映射，用于回填分析 ──
+        var tempRcVarList = (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.templete && ui.GLOBAL_CONFIG.templete.rcVariableList) || [];
+        var dwkeyById = {};
+        var virvarJsonStr = ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.device && ui.GLOBAL_CONFIG.device.virvarJson;
+        if (virvarJsonStr) {
+            try {
+                var allVv = JSON.parse(virvarJsonStr);
+                if (Array.isArray(allVv)) {
+                    allVv.forEach(function (v) {
+                        if (v && v.pointId != null && Array.isArray(v.points) && v.points.length > 0) {
+                            var pt = v.points[0];
+                            if (pt && !/^[0-9a-f]{20,}$/i.test(pt)) {
+                                dwkeyById[String(v.pointId)] = pt;
+                            }
+                        }
+                    });
+                }
+            } catch(e) {}
+        }
+        if (Array.isArray(tempRcVarList) && tempRcVarList.length > 0) {
+            tempRcVarList.forEach(function (v) {
+                if (v && v.id != null && v.dwkey) {
+                    dwkeyById[String(v.id)] = v.dwkey;
+                }
+            });
+        }
+
+        let effectiveDeviceSn = '';
+        if (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.device) {
+            var dev = ui.GLOBAL_CONFIG.device;
+            effectiveDeviceSn = dev.snSerial || dev.sn || '';
+            if (!effectiveDeviceSn && dev.slaveUrl) {
+                try {
+                    var slaveJson = JSON.parse(decodeURIComponent(dev.slaveUrl));
+                    if (slaveJson && slaveJson.sn) {
+                        effectiveDeviceSn = slaveJson.sn;
+                    } else if (slaveJson && slaveJson.snSerial) {
+                        effectiveDeviceSn = slaveJson.snSerial;
+                    }
+                } catch (e) {}
+            }
+        }
+
+        // 回填 dwkey 到所有分析字典里的点位对象中，保障预览时显示正确的绑定键值 ──
+        var isUUID = function(s) {
+            return typeof s === 'string' && /^[0-9a-f-]{20,}$/i.test(s);
+        };
+        for (var snKey in snPointsMap) {
+            var pts = snPointsMap[snKey] || [];
+            pts.forEach(function(p) {
+                if (p) {
+                    if (p.dwkey && isUUID(p.dwkey)) {
+                        p.dwkey = '';
+                    }
+                    if (!p.dwkey && dwkeyById[String(p.id)] && !isUUID(dwkeyById[String(p.id)])) {
+                        p.dwkey = dwkeyById[String(p.id)];
+                    }
+                    // Google 编程规范：若点位没有直接关联的 dwkey，尝试根据 point.deviceId 匹配预载的子设备 SN 进行物理键值合成
+                    let pDeviceSn = p.deviceSn || '';
+                    if (!pDeviceSn && p.deviceId && ui.deviceSnMap && ui.deviceSnMap[String(p.deviceId)]) {
+                        pDeviceSn = ui.deviceSnMap[String(p.deviceId)];
+                    }
+                    if (!pDeviceSn) {
+                        pDeviceSn = effectiveDeviceSn;
+                    }
+                    if (!p.dwkey && pDeviceSn && p.address) {
+                        if (p.dataType) {
+                            p.dwkey = "t_" + pDeviceSn + "_" + p.dataType + p.address;
+                        } else {
+                            p.dwkey = "t_" + pDeviceSn + "_" + p.address;
+                        }
+                    }
+                    if (!p.dwkey) {
+                        var fallbackKey = p.pointKey || p.key || p.dataKey || '';
+                        if (fallbackKey && !isUUID(fallbackKey)) {
+                            p.dwkey = fallbackKey;
+                        }
+                    }
+                    if (p.dwkey && !isUUID(p.dwkey)) {
+                        p.pointKey = p.dwkey;
+                        p.key = p.dwkey;
+                        p.dataKey = p.dwkey;
+                    }
+                }
+            });
+        }
+        
+        // ── 第四步：解析比对每个控制面板中各点位新旧匹配关系 ──
+        var previewList = [];
+        panelBindingsToRepair.forEach(function(item) {
+            var panel = allPanels.find(function(p) {
+                return p.name === item.controlPanelName || p.id === String(item.controlPanelId);
+            });
+            if (!panel) {
+                previewList.push({
+                    cellName: item.cellName,
+                    cellId: item.cell.id,
+                    controlPanelName: item.controlPanelName,
+                    error: '未找到控制面板模板'
+                });
+                return;
+            }
+            
+            var panelContent = panel.content || '';
+            var isPanelRegexType = panelContent.indexOf('ctrlPanelType=regex') > -1 ||
+                panelContent.indexOf('ctrlPanelType="regex"') > -1 ||
+                panelContent.indexOf('ctrlPanelType=&quot;regex&quot;') > -1;
+                
+            var details = [];
+            if (isPanelRegexType) {
+                var fields = parseRegexFieldsFromPanelContent(panel.content, graph);
+                var pointsForSn = snPointsMap[item.triggerControlName] || [];
+                
+                fields.forEach(function(fItem) {
+                    // 查找老绑定
+                    var oldBinding = null;
+                    if (item.eventProp && Array.isArray(item.eventProp.controlPanelBindings)) {
+                        oldBinding = item.eventProp.controlPanelBindings.find(function(b) {
+                            return String(b.cellId) === String(fItem.cellId) && 
+                                   b.propKey === fItem.propKey && 
+                                   (fItem.variableName ? b.variableName === fItem.variableName : true);
+                        });
+                    }
+                    var oldAddress = (oldBinding && oldBinding.pointKey) ? oldBinding.pointKey : '(未绑定)';
+                    
+                    // 查找新匹配
+                    var matchedPoint = pointsForSn.find(function(pt) {
+                        return testRegexMatch(fItem.field, pt.regexFunction) || 
+                               testRegexMatch(fItem.field, pt.name) || 
+                               testRegexMatch(fItem.field, pt.remark);
+                    });
+                    var newAddress = matchedPoint ? (matchedPoint.dwkey || matchedPoint.pointKey || matchedPoint.key || matchedPoint.dataKey || '(无key)') : '(未匹配到)';
+                    
+                    details.push({
+                        title: fItem.cellTitle || fItem.variableName || '(未知属性)',
+                        regex: fItem.field,
+                        oldAddress: oldAddress,
+                        newAddress: newAddress,
+                        matched: !!matchedPoint
+                    });
+                });
+            }
+            
+            previewList.push({
+                cellName: item.cellName,
+                cellId: item.cell.id,
+                controlPanelName: item.controlPanelName,
+                isRegex: isPanelRegexType,
+                details: details
+            });
+        });
+
+        // 移除预加载动画
+        if (prepLoading.parentNode) {
+            prepLoading.parentNode.removeChild(prepLoading);
+        }
+
+        // 构造确认提示层
+        var listHtml = previewList.map(function(item) {
+            var detailHtml = '';
+            if (item.error) {
+                detailHtml = '<div style="color:#f5222d;padding-left:12px;">' + item.error + '</div>';
+            } else if (item.isRegex) {
+                if (item.details.length === 0) {
+                    detailHtml = '<div style="color:#8c8c8c;padding-left:12px;">此面板未声明任何正则映射字段</div>';
+                } else {
+                    detailHtml = '<table style="width:100%;border-collapse:collapse;margin-top:6px;font-size:11px;background:#fff;border:1px solid #e8e8e8;">' +
+                                 '<thead><tr style="background:#fafafa;border-bottom:1px solid #e8e8e8;color:#595959;text-align:left;">' +
+                                 '<th style="padding:6px;border:1px solid #e8e8e8;">控制面板组件/变量</th>' +
+                                 '<th style="padding:6px;border:1px solid #e8e8e8;">正则标识</th>' +
+                                 '<th style="padding:6px;border:1px solid #e8e8e8;">当前绑定地址</th>' +
+                                 '<th style="padding:6px;border:1px solid #e8e8e8;">最新修复地址</th>' +
+                                 '</tr></thead><tbody>' +
+                                 item.details.map(function(d) {
+                                     var diffStyle = '';
+                                     if (d.oldAddress !== d.newAddress) {
+                                         diffStyle = 'background-color:#feffe6;font-weight:bold;color:#d46b08;';
+                                     }
+                                     var newAddrText = d.matched ? d.newAddress : '<span style="color:#f5222d;">' + d.newAddress + '</span>';
+                                     return '<tr style="border-bottom:1px solid #f0f0f0;' + diffStyle + '">' +
+                                            '<td style="padding:6px;border:1px solid #e8e8e8;">' + mxUtils.htmlEntities(d.title) + '</td>' +
+                                            '<td style="padding:6px;border:1px solid #e8e8e8;color:#8c8c8c;">' + mxUtils.htmlEntities(d.regex) + '</td>' +
+                                            '<td style="padding:6px;border:1px solid #e8e8e8;color:#8c8c8c;">' + mxUtils.htmlEntities(d.oldAddress) + '</td>' +
+                                            '<td style="padding:6px;border:1px solid #e8e8e8;">' + newAddrText + '</td>' +
+                                            '</tr>';
+                                 }).join('') +
+                                 '</tbody></table>';
+                }
+            } else {
+                detailHtml = '<div style="color:#52c41a;padding-left:12px;">普通面板（不使用正则匹配，将直接绑定虚拟变量 ID）</div>';
+            }
+            
+            return '<div style="padding:12px;border-bottom:1px solid #f0f0f0;font-size:12px;line-height:1.5;">' +
+                   '<div style="margin-bottom:4px;"><b>触发组件:</b> <span style="color:#1890ff;font-weight:bold;">' + mxUtils.htmlEntities(item.cellName) + '</span> (ID: ' + item.cellId + ')</div>' +
+                   '<div style="margin-bottom:4px;color:#595959;"><b>绑定的控制面板:</b> ' + mxUtils.htmlEntities(item.controlPanelName) + '</div>' +
+                   '<div>' + detailHtml + '</div>' +
+                   '</div>';
+        }).join('');
+        
+        var overlay = document.createElement('div');
+        overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:99999;display:flex;align-items:center;justify-content:center;font-family:\'Microsoft YaHei\',sans-serif;';
+        overlay.innerHTML = `
+            <div style="background:#fff;border-radius:8px;width:750px;max-height:85%;display:flex;flex-direction:column;box-shadow:0 6px 16px rgba(0,0,0,0.12);">
+                <div style="padding:16px 24px;border-bottom:1px solid #f0f0f0;font-size:16px;font-weight:600;display:flex;justify-content:space-between;align-items:center;">
+                    <span>确认批量重配控制面板正则</span>
+                    <span class="rcui-icon rcui-icon-close vo-regex-close-icon" style="cursor:pointer;color:#8c8c8c;font-size:18px;"></span>
+                </div>
+                <div style="padding:16px 24px;overflow-y:auto;flex:1;">
+                    <div style="margin-bottom:12px;font-size:13px;color:#f5222d;font-weight:bold;line-height:1.4;">提示：比对结果如下，黄底加粗标记表示发生地址变化的变量。点击“确认”将应用最新匹配：</div>
+                    <div style="border:1px solid #d9d9d9;border-radius:4px;max-height:450px;overflow-y:auto;background:#fafafa;">${listHtml}</div>
+                </div>
+                <div style="padding:16px 24px;border-top:1px solid #f0f0f0;text-align:right;">
+                    <button class="vo-regex-cancel-btn" style="padding:0 16px;height:32px;border:1px solid #d9d9d9;background:#fff;border-radius:4px;cursor:pointer;margin-right:8px;transition:all 0.3s;font-size:12px;">取消</button>
+                    <button class="vo-regex-confirm-btn" style="padding:0 16px;height:32px;border:none;background:#1890ff;color:#fff;border-radius:4px;cursor:pointer;transition:all 0.3s;font-size:12px;">确认修复与重构</button>
+                </div>
+            </div>
+        `;
+        
+        document.body.appendChild(overlay);
+        
+        var closeFn = function() {
+            if (overlay.parentNode) {
+                overlay.parentNode.removeChild(overlay);
+            }
+        };
+        
+        overlay.querySelector('.vo-regex-close-icon').addEventListener('click', closeFn);
+        overlay.querySelector('.vo-regex-cancel-btn').addEventListener('click', closeFn);
+        
+        overlay.querySelector('.vo-regex-confirm-btn').addEventListener('click', function() {
+            closeFn();
+            self.executeBatchControlPanelRebind(panelBindingsToRepair, Array.from(uniqueSns));
+        });
+    } catch(err) {
+        if (prepLoading.parentNode) {
+            prepLoading.parentNode.removeChild(prepLoading);
+        }
+        console.error('[正则修复-预分析] 失败:', err);
+        showDetailedErrorDialog(err, '正则修复分析失败');
+    }
+};
+
+/**
+ * 批量执行控制面板重新配置与自愈
+ * @param {Array} panelBindingsToRepair 待重绑的事件配置信息列表
+ * @param {Array} uniqueSns 画纸中所有不重复的触发组件 SN 数组
+ */
+VariableOverviewDialog.prototype.executeBatchControlPanelRebind = async function (panelBindingsToRepair, uniqueSns) {
+    var self = this;
+    var ui = this.editorUi;
+    var graph = ui.editor.graph;
+    
+    // ── 第一步：在页面展示匹配重叠加载动画 ──
+    var loadingMask = document.createElement('div');
+    loadingMask.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.45);z-index:999999;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:\'Microsoft YaHei\',sans-serif;';
+    loadingMask.innerHTML = '<div style="width:36px;height:36px;border:3px solid rgba(255,255,255,0.3);border-top-color:#1890ff;border-radius:50%;animation:rcPanelMatchSpin 0.8s linear infinite;"></div>' +
+                            '<div style="color:#fff;margin-top:12px;font-size:14px;text-shadow:0 1px 2px rgba(0,0,0,0.5);">正在重构控制面板绑定关系，请稍候...</div>';
+    
+    if (!document.getElementById('rc-panel-match-spin-style')) {
+        var styleEl = document.createElement('style');
+        styleEl.id = 'rc-panel-match-spin-style';
+        styleEl.textContent = '@keyframes rcPanelMatchSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }';
+        document.head.appendChild(styleEl);
+    }
+    document.body.appendChild(loadingMask);
+    
+    try {
+        // ── 第二步：并行批量请求后端匹配的物理点位列表，建立 SN -> Points 字典，极大优化网络消耗 ──
+        var snPointsMap = {};
+        var fetchPromises = uniqueSns.map(function(sn) {
+            return api.findMonitorByRegex({
+                regexSn: sn || '',
+                regexFunction: ''
+            }).then(function(res) {
+                var list = [];
+                if (res && res.result) {
+                    if (Array.isArray(res.result)) list = res.result;
+                    else if (Array.isArray(res.result.records)) list = res.result.records;
+                    else if (Array.isArray(res.result.data)) list = res.result.data;
+                } else if (res && Array.isArray(res.data)) {
+                    list = res.data;
+                } else if (res && Array.isArray(res)) {
+                    list = res;
+                }
+                snPointsMap[sn] = list;
+            }).catch(function(err) {
+                console.error('[正则修复] 获取 SN: ' + sn + ' 的点位列表失败:', err);
+                snPointsMap[sn] = [];
+            });
+        });
+        
+        // ── 第三步：获取系统内所有的控制面板模板 data ──
+        var loadPanelsPromise = loadAllControlPanels(ui);
+        
+        var results = await Promise.all([Promise.all(fetchPromises), loadPanelsPromise]);
+        var allPanels = results[1] || [];
+
+        // ── 建立点位 ID 到 dwkey 的字典映射，用于物理回写与虚拟变量生成 ──
+        var tempRcVarList = (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.templete && ui.GLOBAL_CONFIG.templete.rcVariableList) || [];
+        var dwkeyById = {};
+        var virvarJsonStr = ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.device && ui.GLOBAL_CONFIG.device.virvarJson;
+        if (virvarJsonStr) {
+            try {
+                var allVv = JSON.parse(virvarJsonStr);
+                if (Array.isArray(allVv)) {
+                    allVv.forEach(function (v) {
+                        if (v && v.pointId != null && Array.isArray(v.points) && v.points.length > 0) {
+                            var pt = v.points[0];
+                            if (pt && !/^[0-9a-f]{20,}$/i.test(pt)) {
+                                dwkeyById[String(v.pointId)] = pt;
+                            }
+                        }
+                    });
+                }
+            } catch(e) {}
+        }
+        if (Array.isArray(tempRcVarList) && tempRcVarList.length > 0) {
+            tempRcVarList.forEach(function (v) {
+                if (v && v.id != null && v.dwkey) {
+                    dwkeyById[String(v.id)] = v.dwkey;
+                }
+            });
+        }
+
+        let effectiveDeviceSn = '';
+        if (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.device) {
+            var dev = ui.GLOBAL_CONFIG.device;
+            effectiveDeviceSn = dev.snSerial || dev.sn || '';
+            if (!effectiveDeviceSn && dev.slaveUrl) {
+                try {
+                    var slaveJson = JSON.parse(decodeURIComponent(dev.slaveUrl));
+                    if (slaveJson && slaveJson.sn) {
+                        effectiveDeviceSn = slaveJson.sn;
+                    } else if (slaveJson && slaveJson.snSerial) {
+                        effectiveDeviceSn = slaveJson.snSerial;
+                    }
+                } catch (e) {}
+            }
+        }
+
+        // 回填 dwkey 到所有获取的点位上，保障实际执行绑定与虚拟变量写入时，能够拿到有效的绑定键值，而非无Key或Uuid ──
+        var isUUID = function(s) {
+            return typeof s === 'string' && /^[0-9a-f-]{20,}$/i.test(s);
+        };
+        for (var snKey in snPointsMap) {
+            var pts = snPointsMap[snKey] || [];
+            pts.forEach(function(p) {
+                if (p) {
+                    if (p.dwkey && isUUID(p.dwkey)) {
+                        p.dwkey = '';
+                    }
+                    if (!p.dwkey && dwkeyById[String(p.id)] && !isUUID(dwkeyById[String(p.id)])) {
+                        p.dwkey = dwkeyById[String(p.id)];
+                    }
+                    // Google 编程规范：若点位没有直接关联的 dwkey，尝试根据 point.deviceId 匹配预载的子设备 SN 进行物理键值合成
+                    let pDeviceSn = p.deviceSn || '';
+                    if (!pDeviceSn && p.deviceId && ui.deviceSnMap && ui.deviceSnMap[String(p.deviceId)]) {
+                        pDeviceSn = ui.deviceSnMap[String(p.deviceId)];
+                    }
+                    if (!pDeviceSn) {
+                        pDeviceSn = effectiveDeviceSn;
+                    }
+                    if (!p.dwkey && pDeviceSn && p.address) {
+                        if (p.dataType) {
+                            p.dwkey = "t_" + pDeviceSn + "_" + p.dataType + p.address;
+                        } else {
+                            p.dwkey = "t_" + pDeviceSn + "_" + p.address;
+                        }
+                    }
+                    if (!p.dwkey) {
+                        var fallbackKey = p.pointKey || p.key || p.dataKey || '';
+                        if (fallbackKey && !isUUID(fallbackKey)) {
+                            p.dwkey = fallbackKey;
+                        }
+                    }
+                    if (p.dwkey && !isUUID(p.dwkey)) {
+                        p.pointKey = p.dwkey;
+                        p.key = p.dwkey;
+                        p.dataKey = p.dwkey;
+                    }
+                }
+            });
+        }
+        
+        // ── 第四步：解析当前 device.virvarJson 列表并擦除已存的老 'regex_' 临时正则变量 ──
+        var oldVirvars = [];
+        try {
+            var virvarJsonStr = ui.GLOBAL_CONFIG.device && ui.GLOBAL_CONFIG.device.virvarJson;
+            if (virvarJsonStr) {
+                oldVirvars = JSON.parse(virvarJsonStr);
+            }
+        } catch(e) {}
+        if (!Array.isArray(oldVirvars)) {
+            oldVirvars = [];
+        }
+        
+        var virvarMap = {};
+        oldVirvars.forEach(function(vv) {
+            if (vv && vv.id && !String(vv.id).startsWith('regex_')) {
+                virvarMap[String(vv.id)] = vv;
+            }
+        });
+        
+        // ── 第五步：循环处理所有待修复的图元事件绑定 ──
+        var modifiedCells = new Map();
+        var successCount = 0;
+        
+        panelBindingsToRepair.forEach(function(item) {
+            var panel = allPanels.find(function(p) {
+                return p.name === item.controlPanelName || p.id === String(item.controlPanelId);
+            });
+            
+            if (!panel) {
+                console.warn('[正则修复] 未找到对应的控制面板模板:', item.controlPanelName, 'ID:', item.controlPanelId);
+                return;
+            }
+            
+            // 重新确立绑定的控制面板 id 和 name 一致性
+            item.eventProp.controlPanelId = panel.id;
+            item.eventProp.controlPanelName = panel.name;
+            
+            var panelContent = panel.content || '';
+            var isPanelRegexType = panelContent.indexOf('ctrlPanelType=regex') > -1 ||
+                panelContent.indexOf('ctrlPanelType="regex"') > -1 ||
+                panelContent.indexOf('ctrlPanelType=&quot;regex&quot;') > -1;
+                
+            if (isPanelRegexType) {
+                // 1. 正则面板：重新检索面板 XML 中的正则需求字段，并执行正则重新对齐
+                var fields = parseRegexFieldsFromPanelContent(panel.content, graph);
+                var pointsForSn = snPointsMap[item.triggerControlName] || [];
+                var bindingInfoList = [];
+                
+                fields.forEach(function(fItem) {
+                    var matchedPoint = pointsForSn.find(function(pt) {
+                        return testRegexMatch(fItem.field, pt.regexFunction) || 
+                               testRegexMatch(fItem.field, pt.name) || 
+                               testRegexMatch(fItem.field, pt.remark);
+                    });
+                    
+                    if (matchedPoint) {
+                        var pointKey = matchedPoint.dwkey || matchedPoint.pointKey || matchedPoint.key || matchedPoint.dataKey;
+                        bindingInfoList.push({
+                            item: fItem,
+                            regexFunction: fItem.field,
+                            matched: true,
+                            pointKey: pointKey,
+                            rawPoint: matchedPoint,
+                            targetRemark: matchedPoint.remark || matchedPoint.name || ''
+                        });
+                        
+                        // 自愈/动态生成对应的虚拟变量，并追加进全局 virvarMap
+                        var vid = 'regex_' + String(matchedPoint.id);
+                        var newVv = {
+                            id: vid,
+                            name: matchedPoint.name || matchedPoint.remark,
+                            remark: matchedPoint.remark || matchedPoint.name,
+                            templeteId: matchedPoint.templeteId,
+                            valueType: matchedPoint.valueType != null ? matchedPoint.valueType : 2,
+                            defaultValue: matchedPoint.defaultValue != null ? matchedPoint.defaultValue : '',
+                            pointId: matchedPoint.id,
+                            sxDeviceId: matchedPoint.deviceId,
+                            points: [pointKey],
+                            sys: true,
+                            customFunc: 'const params = arguments[0];\nconst defaultValue = arguments[1];\nif(!params || params.length <= 0) return defaultValue;\nreturn params[0];'
+                        };
+                        virvarMap[vid] = newVv;
+                    } else {
+                        bindingInfoList.push({
+                            item: fItem,
+                            regexFunction: fItem.field,
+                            matched: false,
+                            pointKey: '',
+                            rawPoint: null,
+                            targetRemark: ''
+                        });
+                    }
+                });
+                
+                // 将重新匹配好的 bindings 回写到事件属性对象中
+                item.eventProp.controlPanelBindings = bindingInfoList.map(function(info) {
+                    return {
+                        cellId: info.item.cellId,
+                        cellTitle: info.item.cellTitle,
+                        propKey: info.item.propKey,
+                        regexFunction: info.regexFunction,
+                        matched: info.matched,
+                        pointKey: info.pointKey,
+                        rawPoint: info.rawPoint,
+                        variableName: info.item.variableName || null
+                    };
+                });
+                
+                // 普通面板绑定字段清空，避免混乱
+                delete item.eventProp.controlPanelVirvarIds;
+            } else {
+                // 2. 普通面板：提取普通虚拟变量，直接放入 controlPanelVirvarIds
+                var panelVirvarIds = extractVirvarIdsFromPanelContent(panel.content, graph);
+                if (panelVirvarIds.length > 0) {
+                    item.eventProp.controlPanelVirvarIds = panelVirvarIds;
+                } else {
+                    delete item.eventProp.controlPanelVirvarIds;
+                }
+                // 正则绑定清空
+                delete item.eventProp.controlPanelBindings;
+            }
+            
+            // 将准备好回写的 style 数据在 modifiedCells 中暂存
+            if (!modifiedCells.has(item.cell)) {
+                modifiedCells.set(item.cell, {});
+            }
+            modifiedCells.get(item.cell)[item.eventKey] = item.eventProp;
+            successCount++;
+        });
+        
+        // ── 第六步：更新 mxGraph 画布中所有发生更新的 cell 样式属性 ──
+        graph.getModel().beginUpdate();
+        try {
+            modifiedCells.forEach(function (propJsonMap, cell) {
+                var styleStr = cell.style || '';
+                var parts = styleStr.split(';');
+                var changed = false;
+                for (var p = 0; p < parts.length; p++) {
+                    var part = parts[p];
+                    var eqIdx = part.indexOf('=');
+                    if (eqIdx > 0) {
+                        var k = part.substring(0, eqIdx);
+                        if (propJsonMap.hasOwnProperty(k)) {
+                            parts[p] = k + '=' + encodeURIComponent(JSON.stringify(propJsonMap[k]));
+                            changed = true;
+                        }
+                    }
+                }
+                if (changed) graph.getModel().setStyle(cell, parts.join(';'));
+            });
+        } finally {
+            graph.getModel().endUpdate();
+        }
+        
+        // ── 第七步：重新组装并持久化保存全局虚拟变量配置 ──
+        var mergedVirvars = Object.keys(virvarMap).map(function(key) { return virvarMap[key]; });
+        ui.GLOBAL_CONFIG.device.virvarJson = JSON.stringify(mergedVirvars);
+        
+        // ── 第八步：彻底清洗全局 hasUsedPointJson 中多余的以 regex_ 开头的老变量 ──
+        try {
+            var usedJsonStr = ui.GLOBAL_CONFIG.device && ui.GLOBAL_CONFIG.device.hasUsedPointJson;
+            if (usedJsonStr) {
+                var oldUsedPoints = JSON.parse(usedJsonStr);
+                if (Array.isArray(oldUsedPoints)) {
+                    var cleanedUsedPoints = oldUsedPoints.filter(function(up) {
+                        return up && up.id && !String(up.id).startsWith('regex_');
+                    });
+                    ui.GLOBAL_CONFIG.device.hasUsedPointJson = JSON.stringify(cleanedUsedPoints);
+                }
+            }
+        } catch(e) {}
+        
+        // 重新扫描画布以同步更新 hasUsedPointJson，合并当前画布存在的最新正则变量
+        if (typeof ui.updateHasUsedPointJson === 'function') {
+            ui.updateHasUsedPointJson();
+        }
+        
+        // ── 第九步：调用服务端 API 同步保存并刷新 ──
+        await api.saveConfigurationInfo({
+            id: ui.GLOBAL_CONFIG.deviceId,
+            hasUsedPointJson: ui.GLOBAL_CONFIG.device.hasUsedPointJson,
+            virvarJson: ui.GLOBAL_CONFIG.device.virvarJson,
+            content: ui.GLOBAL_CONFIG.device.content || undefined
+        });
+        
+        // 触发更新事件并保存编辑器文件
+        ui.fireEvent(new mxEventObject('styleChanged', 'cells', Array.from(modifiedCells.keys())));
+        ui.saveFile(false, true);
+        
+        // 重新扫描对话框列表并渲染表格
+        self.scanBindings();
+        await self.loadBackendPoints();
+        self.renderTable(self.searchInput.value);
+        
+        mxUtils.alert('控制面板正则重新绑定匹配成功！共处理 ' + successCount + ' 个事件绑定。');
+    } catch(err) {
+        console.error('[正则修复] 批量重配置执行失败:', err);
+        showDetailedErrorDialog(err, '正则修复重构执行失败');
+    } finally {
+        if (loadingMask.parentNode) {
+            loadingMask.parentNode.removeChild(loadingMask);
+        }
+    }
+};
+
+/**
+ * 辅助函数：根据点位键名获取 cell 样式的指定属性值
+ */
+function getStylePropFromCell(cell, graph, propKey, defValue) {
+    if (!cell) return defValue || '';
+    var styleStr = typeof cell.getStyle === 'function' ? cell.getStyle() : '';
+    if (typeof styleStr === 'string' && styleStr) {
+        var pairs = styleStr.split(';');
+        for (var i = 0; i < pairs.length; i++) {
+            var pair = pairs[i];
+            var eqIdx = pair.indexOf('=');
+            if (eqIdx > 0 && pair.substring(0, eqIdx) === propKey) {
+                return pair.substring(eqIdx + 1);
+            }
+        }
+    }
+    var obj = graph.getCellStyle(cell);
+    if (obj) {
+        var val = mxUtils.getValue(obj, propKey, null);
+        if (val !== null) return val;
+    }
+    return defValue || '';
+}
+
+/**
+ * 辅助函数：用于比对是否符合正则表达式模式
+ */
+function testRegexMatch(pattern, val) {
+    if (!pattern || !val) return false;
+    var pStr = String(pattern).trim();
+    var vStr = String(val).trim();
+    if (pStr === vStr) return true;
+    if (pStr.length > 128) {
+        return vStr.indexOf(pStr) > -1;
+    }
+    try {
+        var r1 = new RegExp('^' + pStr + '$', 'i');
+        if (r1.test(vStr)) return true;
+    } catch (e) {}
+    try {
+        var r2 = new RegExp(pStr, 'i');
+        if (r2.test(vStr)) return true;
+    } catch (e) {}
+    return false;
+}
+
+/**
+ * 辅助函数：解析控制面板内容 XML，提取其中声明的所有需要进行正则映射的字段结构
+ */
+function parseRegexFieldsFromPanelContent(content, graph) {
+    var fields = [];
+    if (!content) return fields;
+    var tempContainer = document.createElement('div');
+    tempContainer.style.cssText = 'position:absolute;left:-9999px;top:-9999px;width:1px;height:1px;overflow:hidden;';
+    document.body.appendChild(tempContainer);
+    try {
+        var tempGraph = new Graph(tempContainer, null, null, graph.getStylesheet(), graph.themes);
+        var doc = mxUtils.parseXml(content);
+        var codec = new mxCodec(doc);
+        codec.decode(doc.documentElement, tempGraph.getModel());
+        tempGraph.setDefaultParent(null);
+        
+        var allCells = tempGraph.model.cells;
+        for (var id in allCells) {
+            var cell = allCells[id];
+            if (!tempGraph.getModel().isRoot(cell)) {
+                var cellRegexField = getStylePropFromCell(cell, tempGraph, 'regexFunction', '') || 
+                                     getStylePropFromCell(cell, tempGraph, 'regexField', '');
+                var rcDpropStr = getStylePropFromCell(cell, tempGraph, 'rcDprop', '');
+                var propKeysArr = rcDpropStr ? rcDpropStr.split(',').filter(k => k) : [];
+                
+                // 补充 StaticPointPropMap
+                if (typeof StaticPointPropMap !== 'undefined' && StaticPointPropMap) {
+                    Object.keys(StaticPointPropMap).forEach(function(k) {
+                        if (!propKeysArr.includes(k) && getStylePropFromCell(cell, tempGraph, k, '')) {
+                            propKeysArr.push(k);
+                        }
+                    });
+                }
+                // 补充通用数据接口
+                if (cellRegexField) {
+                    var commonRegexProps = ['commonTextValues', 'commonVisible', 'commonStrokeColor', 'commonFontColor', 'commonRotateAnim', 'commonTwinkleAnim'];
+                    var igDpropStr = getStylePropFromCell(cell, tempGraph, 'igDprop', '');
+                    var ignoreArr = igDpropStr ? igDpropStr.split(',') : [];
+                    for (var cri = 0; cri < commonRegexProps.length; cri++) {
+                        if (!propKeysArr.includes(commonRegexProps[cri]) && ignoreArr.indexOf(commonRegexProps[cri]) === -1) {
+                            propKeysArr.push(commonRegexProps[cri]);
+                        }
+                    }
+                }
+                
+                if (propKeysArr.length > 0) {
+                    for (var k = 0; k < propKeysArr.length; k++) {
+                        var propKey = propKeysArr[k];
+                        var propStr = getStylePropFromCell(cell, tempGraph, propKey, '');
+                        var propObj = null;
+                        if (propStr) {
+                            try { propObj = JSON.parse(decodeURIComponent(propStr)); } catch(e) {}
+                        }
+                        
+                        var cTitle = getStylePropFromCell(cell, tempGraph, 'title', '') || 
+                                     getStylePropFromCell(cell, tempGraph, 'defaultTitle', '');
+                        if (!cTitle && cell.value) {
+                            var titleDiv = document.createElement('div');
+                            titleDiv.innerHTML = typeof cell.value === 'string' ? cell.value : (cell.value.getAttribute('label') || '');
+                            cTitle = titleDiv.textContent || titleDiv.innerText || '';
+                        }
+                        
+                        if (!propStr || !propObj) {
+                            if (cellRegexField) {
+                                fields.push({
+                                    cellId: cell.id,
+                                    cellTitle: cTitle,
+                                    propKey: propKey,
+                                    field: cellRegexField
+                                });
+                            }
+                            continue;
+                        }
+                        
+                        if (propKey === 'formulaCalculatorValues' && propObj && Array.isArray(propObj.variables)) {
+                            propObj.variables.forEach(function(v) {
+                                var f = v.regexFunction || v.regexField || cellRegexField;
+                                if (f) {
+                                    fields.push({
+                                        cellId: cell.id,
+                                        cellTitle: cTitle,
+                                        propKey: propKey,
+                                        variableName: v.name,
+                                        field: f
+                                    });
+                                }
+                            });
+                        } else if (propKey === 'controlPanelVirvarIds' && propObj && Array.isArray(propObj.variables)) {
+                            propObj.variables.forEach(function(v) {
+                                var f = v.regexFunction || v.regexField || cellRegexField;
+                                if (f) {
+                                    fields.push({
+                                        cellId: cell.id,
+                                        cellTitle: cTitle,
+                                        propKey: propKey,
+                                        variableName: v.name,
+                                        field: f
+                                    });
+                                }
+                            });
+                        } else if ((propKey === 'virvarIds' || propKey === 'configurablePanelValues') && propObj && Array.isArray(propObj.points)) {
+                            propObj.points.forEach(function(pt, ptIdx) {
+                                var f = (pt && (pt.regexFunction || pt.regexField)) || cellRegexField;
+                                if (f) {
+                                    fields.push({
+                                        cellId: cell.id,
+                                        cellTitle: cTitle,
+                                        propKey: propKey,
+                                        subPropOrIndex: ptIdx,
+                                        field: f
+                                    });
+                                }
+                            });
+                        } else {
+                            var f = propObj.regexFunction || propObj.regexField || cellRegexField;
+                            if (f) {
+                                fields.push({
+                                    cellId: cell.id,
+                                    cellTitle: cTitle,
+                                    propKey: propKey,
+                                    field: f
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        tempGraph.destroy();
+    } catch(e) {
+        console.error('[正则解析] 从 XML 提取需求字段失败:', e);
+    } finally {
+        if (tempContainer.parentNode) {
+            tempContainer.parentNode.removeChild(tempContainer);
+        }
+    }
+    return fields;
+}
+
+/**
+ * 辅助函数：解析普通控制面板内容 XML，提取其所使用的全部普通系统虚拟变量 ID 列表
+ */
+function extractVirvarIdsFromPanelContent(content, graph) {
+    var ids = [];
+    if (!content) return ids;
+    var tempContainer = document.createElement('div');
+    tempContainer.style.cssText = 'position:absolute;left:-9999px;top:-9999px;width:1px;height:1px;overflow:hidden;';
+    document.body.appendChild(tempContainer);
+    try {
+        var tempGraph = new Graph(tempContainer, null, null, graph.getStylesheet(), graph.themes);
+        var doc = mxUtils.parseXml(content);
+        var codec = new mxCodec(doc);
+        codec.decode(doc.documentElement, tempGraph.getModel());
+        var cells = tempGraph.model.cells;
+        var dpropKeys = ['commonVisible','commonRotateAnim','commonTwinkleAnim','commonStrokeColor',
+            'commonFontColor','commonValueFontColor','commonTextValues','commonScript',
+            'openCloseValues','flowStateValues','commonFillColors'];
+        for (var pid in cells) {
+            var cell = cells[pid];
+            if (tempGraph.getModel().isRoot(cell)) continue;
+            var style = tempGraph.getCellStyle(cell);
+            var pRcDprop = mxUtils.getValue(style, 'rcDprop', null);
+            var keys = pRcDprop ? pRcDprop.split(',') : [];
+            for (var di = 0; di < dpropKeys.length; di++) {
+                if (keys.indexOf(dpropKeys[di]) === -1) keys.push(dpropKeys[di]);
+            }
+            for (var ki = 0; ki < keys.length; ki++) {
+                var val = mxUtils.getValue(style, keys[ki], null);
+                if (!val) continue;
+                try {
+                    var obj = JSON.parse(decodeURIComponent(val));
+                    if (obj && obj.virvarId != null) {
+                        var vid = String(obj.virvarId);
+                        if (ids.indexOf(vid) === -1) ids.push(vid);
+                    }
+                    if (obj && Array.isArray(obj.virvarIds)) {
+                        obj.virvarIds.forEach(function(vid2) {
+                            vid2 = String(vid2);
+                            if (ids.indexOf(vid2) === -1) ids.push(vid2);
+                        });
+                    }
+                } catch(e) {}
+            }
+        }
+        tempGraph.destroy();
+    } catch(e) {
+        console.error('[普通面板] 提取已绑定变量失败:', e);
+    } finally {
+        if (tempContainer.parentNode) {
+            tempContainer.parentNode.removeChild(tempContainer);
+        }
+    }
+    return ids;
+}
+
+/**
+ * 辅助函数：根据缓存与接口策略加载所有的控制面板模板数据
+ */
+function loadAllControlPanels(editorUi) {
+    return new Promise(function(resolve, reject) {
+        var sidebar = editorUi.sidebar;
+        if (sidebar && sidebar.controlPanelCache && Array.isArray(sidebar.controlPanelCache) && sidebar.controlPanelCache.length > 0) {
+            resolve(sidebar.controlPanelCache);
+            return;
+        }
+        
+        var scadaId = editorUi.GLOBAL_CONFIG.device.id || editorUi.GLOBAL_CONFIG.device.deviceId;
+        var fetchRemoteList = function (targetScadaId, typeSource) {
+            return api.getControlPanelListRemote({ pageNo: 1, pageSize: 1000, scadaId: targetScadaId }).then(function (res) {
+                var list = [];
+                if (res && (res.code === 200 || res.success)) {
+                    if (res.result && Array.isArray(res.result.records)) list = res.result.records;
+                    else if (res.result && Array.isArray(res.result)) list = res.result;
+                    else if (Array.isArray(res)) list = res;
+                }
+                if (typeSource === 'global') {
+                    list = list.filter(function (p) { return !p.scadaId; });
+                }
+                return list.map(function (p) {
+                    p.source = typeSource;
+                    p.id = String(p.id);
+                    return p;
+                });
+            }).catch(function () {
+                return [];
+            });
+        };
+        
+        var loadProject = scadaId ? fetchRemoteList(scadaId, 'project') : Promise.resolve([]);
+        var loadGlobal = fetchRemoteList('', 'global');
+        Promise.all([loadProject, loadGlobal]).then(function(results) {
+            var all = (results[0] || []).concat(results[1] || []);
+            if (sidebar) {
+                sidebar.controlPanelCache = all;
+            }
+            resolve(all);
+        }).catch(reject);
+    });
+}
+
+/**
+ * 辅助弹出层：渲染美观且详细的可滚动异常堆栈调试面板，方便用户复制完整错误供排查
+ */
+function showDetailedErrorDialog(err, title) {
+    var overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.55);z-index:999999;display:flex;align-items:center;justify-content:center;font-family:\'Microsoft YaHei\',sans-serif;';
+    
+    var stackText = err ? (err.stack || err.message || String(err)) : '未知错误';
+    
+    overlay.innerHTML = `
+        <div style="background:#fff;border-radius:8px;width:600px;box-shadow:0 6px 16px rgba(0,0,0,0.15);display:flex;flex-direction:column;max-height:80%;">
+            <div style="padding:16px 24px;border-bottom:1px solid #f0f0f0;font-size:16px;font-weight:600;color:#f5222d;display:flex;justify-content:space-between;align-items:center;">
+                <span>${mxUtils.htmlEntities(title || '执行失败')}</span>
+                <span class="vo-error-close-btn" style="cursor:pointer;color:#8c8c8c;font-size:18px;">&times;</span>
+            </div>
+            <div style="padding:16px 24px;overflow-y:auto;flex:1;font-size:13px;line-height:1.6;">
+                <div style="margin-bottom:12px;font-weight:bold;color:#262626;">错误原因：${mxUtils.htmlEntities(err ? err.message : '未知')}</div>
+                <div style="margin-bottom:8px;color:#8c8c8c;">详细调试堆栈信息 (请复制提供给开发人员)：</div>
+                <textarea readonly style="width:100%;height:220px;font-family:Consolas,Monaco,monospace;font-size:11px;background:#fafafa;border:1px solid #d9d9d9;border-radius:4px;padding:8px;box-sizing:border-box;resize:none;white-space:pre;overflow:auto;">${mxUtils.htmlEntities(stackText)}</textarea>
+            </div>
+            <div style="padding:12px 24px;border-top:1px solid #f0f0f0;text-align:right;background:#fafafa;border-bottom-left-radius:8px;border-bottom-right-radius:8px;">
+                <button class="vo-error-confirm-btn" style="padding:0 16px;height:32px;border:none;background:#f5222d;color:#fff;border-radius:4px;cursor:pointer;transition:all 0.3s;font-size:12px;">关闭</button>
+            </div>
+        </div>
+    `;
+    
+    document.body.appendChild(overlay);
+    
+    var closeFn = function() {
+        if (overlay.parentNode) {
+            overlay.parentNode.removeChild(overlay);
+        }
+    };
+    
+    overlay.querySelector('.vo-error-close-btn').addEventListener('click', closeFn);
+    overlay.querySelector('.vo-error-confirm-btn').addEventListener('click', closeFn);
+}

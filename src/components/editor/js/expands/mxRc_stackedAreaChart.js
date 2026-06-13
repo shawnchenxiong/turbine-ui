@@ -201,6 +201,8 @@ mxRc_stackedAreaChart.prototype.getChartConfigOption = function () {
 
 mxRc_stackedAreaChart.prototype.renderChart = function (divId, option) {
     let chartDom = document.getElementById(divId);
+    let existingChart = echarts.getInstanceByDom(chartDom);
+    if (existingChart) existingChart.dispose();
     let myChart = echarts.init(chartDom);
     myChart.setOption(option);
 };

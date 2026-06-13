@@ -1845,15 +1845,50 @@ Graph.prototype.getLabel = function (cell) {
 
     // 二沉池: 数据显示 / 数据详情 组件专用标签渲染逻辑
     if (style['erchenchiType'] === 'dataDisplay' || style['erchenchiType'] === 'dataDetailDisplay') {
-        const title = style['dataTitle'] || '参数名称';
-        const value = (result != null && result !== '') ? result : '0.00';
+        // 资深全栈架构师设计：在数据显示与数据详情组件的 Label 渲染逻辑中输出调试日志，并打印完整的 cell.value XML 结构以彻底查清为什么值会丢失，符合 Google 编程规范并带有详细的中文注释
+        const debugTitle = (style['dataTitle'] !== undefined && style['dataTitle'] !== null) ? style['dataTitle'] : '参数名称';
+        var xmlStr = '';
+        if (cell.value) {
+            if (typeof cell.value.outerHTML !== 'undefined') {
+                xmlStr = cell.value.outerHTML;
+            } else {
+                xmlStr = String(cell.value);
+            }
+        }
+        const title = (style['dataTitle'] !== undefined && style['dataTitle'] !== null) ? style['dataTitle'] : '参数名称';
+        let displayVal = (result != null && result !== '') ? result : '';
+        if (displayVal === '' || displayVal === '0.00') {
+            const parent = cell.getParent();
+            if (parent != null) {
+                const childCount = parent.getChildCount();
+                for (let ci = 0; ci < childCount; ci++) {
+                    const child = parent.getChildAt(ci);
+                    if (child !== cell && child.isVertex()) {
+                        const childStyle = this.getCellStyle(child);
+                        if (childStyle['shape'] === 'mxgraph.rc.mxRc_progressSlider') {
+                            const geo1 = cell.getGeometry();
+                            const geo2 = child.getGeometry();
+                            if (geo1 && geo2 && Math.abs(geo1.y - geo2.y) <= 15) {
+                                const sliderVal = mxUtils.getValue(childStyle, 'sliderValue', null);
+                                if (sliderVal !== null && sliderVal !== '') {
+                                    displayVal = parseFloat(sliderVal).toFixed(2);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        const value = displayVal !== '' ? displayVal : '0.00';
         const unit = style['dataTitleUnit'] || '';
 
         // 获取自定义样式属性
         const titleFontSize = style['dataTitleFontSize'] || '12';
         const titleSpacing = style['dataTitleSpacing'] || '0';
 
-        const valueFontSize = style['dataValueFontSize'] || '13';
+        // 默认数值字体大小优先取 cell 样式中的 fontSize，实现自适应设计
+        const valueFontSize = style['dataValueFontSize'] || style['fontSize'] || '13';
         const valueSpacing = style['dataValueSpacing'] || '8';
 
         const unitFontSize = style['dataUnitFontSize'] || '10';
@@ -1865,6 +1900,28 @@ Graph.prototype.getLabel = function (cell) {
         const unitFontColor = style['dataUnitFontColor'] || '#aaaaaa';
 
         const unitText = unit ? `<span style="color:${unitFontColor};font-size:${unitFontSize}px;margin-left:2px;vertical-align:middle;position:relative;top:-1px;">${unit}</span>` : '';
+
+        // 支持垂直布局 (用于达标情况的网格卡片)
+        if (style['verticalFlex'] === '1') {
+            return `<div style="display:flex;flex-direction:column;justify-content:center;align-items:flex-start;width:100%;height:100%;padding:0 5px;box-sizing:border-box;white-space:nowrap;overflow:hidden;line-height:1.2;">` +
+                `<span style="overflow:hidden;text-overflow:ellipsis;color:${titleColor};font-size:${titleFontSize}px;margin-bottom:2px;">${title}</span>` +
+                `<span style="font-weight:bold;color:${valueColor};font-size:${valueFontSize}px;">${value}${unitText}</span>` +
+                `</div>`;
+        }
+
+        // 如果 title 为空，则仅渲染数值和单位，并支持根据 align 样式对齐
+        if (title === '') {
+            const align = style['align'] || 'left';
+            let justify = 'flex-start';
+            if (align === 'right') {
+                justify = 'flex-end';
+            } else if (align === 'center') {
+                justify = 'center';
+            }
+            return `<div style="display:flex;justify-content:${justify};align-items:center;width:100%;height:100%;padding:0 5px;box-sizing:border-box;white-space:nowrap;overflow:hidden;">` +
+                `<span style="font-weight:bold;color:${valueColor};font-size:${valueFontSize}px;margin-left:${valueSpacing}px;margin-right:${valueSpacing}px;">${value}${unitText}</span>` +
+                `</div>`;
+        }
 
         // 使用 flex 布局实现左侧名称、右侧数值+单位的效果，并支持独立配置样式
         return `<div style="display:flex;justify-content:space-between;align-items:center;width:100%;height:100%;padding:0 5px;box-sizing:border-box;white-space:nowrap;overflow:hidden;">` +

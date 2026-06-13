@@ -21,12 +21,16 @@ mxRc_progressSlider.prototype.cst = {
 };
 
 mxRc_progressSlider.prototype.paintVertexShape = function (c, x, y, w, h) {
+    var style = this.state ? this.state.style : (this.style || {});
+    var showRightValue = mxUtils.getValue(style, 'showRightValue', '0') == '1';
+    var drawText = (h > 20) && !showRightValue;
+
     c.translate(x, y);
 
     // 获取样式属性
-    var min = parseFloat(mxUtils.getValue(this.style, 'sliderMin', 0));
-    var max = parseFloat(mxUtils.getValue(this.style, 'sliderMax', 100));
-    var val = parseFloat(mxUtils.getValue(this.style, 'sliderValue', 0));
+    var min = parseFloat(mxUtils.getValue(style, 'sliderMin', 0));
+    var max = parseFloat(mxUtils.getValue(style, 'sliderMax', 100));
+    var val = parseFloat(mxUtils.getValue(style, 'sliderValue', 0));
 
     // 确保值在范围内
     if (isNaN(val)) val = min;
@@ -39,43 +43,51 @@ mxRc_progressSlider.prototype.paintVertexShape = function (c, x, y, w, h) {
     }
 
     // 颜色配置
-    var trackColor = mxUtils.getValue(this.style, 'trackColor', '#EEEEEE');
-    var activeColor = mxUtils.getValue(this.style, 'fillColor', '#FF8800'); // 使用标准 fillColor 作为激活色
-    var thumbColor = mxUtils.getValue(this.style, 'thumbColor', '#FF8800');
-    var fontColor = mxUtils.getValue(this.style, 'fontColor', '#FFFFFF');
-    var showThumb = mxUtils.getValue(this.style, 'showThumb', '1') == '1';
+    var trackColor = mxUtils.getValue(style, 'trackColor', '#EEEEEE');
+    var activeColor = mxUtils.getValue(style, 'fillColor', '#FF8800'); // 使用标准 fillColor 作为激活色
+    var thumbColor = mxUtils.getValue(style, 'thumbColor', '#FF8800');
+    var fontColor = mxUtils.getValue(style, 'fontColor', '#FFFFFF');
+    var showThumb = mxUtils.getValue(style, 'showThumb', '1') == '1';
 
     // 获取字体大小和间距配置
-    var fontSize = parseFloat(mxUtils.getValue(this.style, 'sliderFontSize', 12));
-    var spacing = parseFloat(mxUtils.getValue(this.style, 'sliderSpacing', 5));
+    var fontSize = parseFloat(mxUtils.getValue(style, 'sliderFontSize', 12));
+    var spacing = parseFloat(mxUtils.getValue(style, 'sliderSpacing', 5));
+
+    // 计算右侧数值区域宽度与进度条总宽度
+    var rightValueWidth = parseFloat(mxUtils.getValue(style, 'rightValueWidth', 114)); // 341 - 227 = 114
+    var sliderW = w;
+    if (showRightValue) {
+        sliderW = w - rightValueWidth;
+    }
 
     // 布局参数
     var barHeight = 8;
     var thumbSize = 16;
     // 动态调整文本区域高度 (至少20，或者根据字体大小)
-    var textHeight = Math.max(20, fontSize * 1.5);
+    var textHeight = drawText ? Math.max(20, fontSize * 1.5) : 0;
 
     // 计算轨道垂直位置 (居中，或者留出底部文字空间)
-    var trackY = (h - textHeight) / 2 - barHeight / 2 - spacing;
+    var trackY = (h - textHeight) / 2 - barHeight / 2;
+    if (trackY < 0) {
+        trackY = 0;
+    }
 
     // 绘制轨道背景 (Outline)
     c.setStrokeColor('none');
     c.setFillColor(trackColor);
-    c.roundrect(0, trackY, w, barHeight, barHeight / 2, barHeight / 2);
+    c.roundrect(0, trackY, sliderW, barHeight, barHeight / 2, barHeight / 2);
     c.fill();
 
     // 绘制激活进度条
     if (percent > 0) {
         c.setFillColor(activeColor);
-        c.roundrect(0, trackY, w * percent, barHeight, barHeight / 2, barHeight / 2);
+        c.roundrect(0, trackY, sliderW * percent, barHeight, barHeight / 2, barHeight / 2);
         c.fill();
     }
 
     // 绘制滑块 (Thumb)
     if (showThumb) {
-        var thumbX = w * percent;
-        // 修正 thumbX 边界，使其不超出圆心过多（可选）
-        // 简单处理：圆心在 w * percent
+        var thumbX = sliderW * percent;
         var thumbY = trackY + barHeight / 2;
 
         // 外发光/阴影效果 (通过绘制半透明大圆模拟)
@@ -93,35 +105,50 @@ mxRc_progressSlider.prototype.paintVertexShape = function (c, x, y, w, h) {
         c.fillAndStroke();
     }
 
-    // 绘制数值文本
-    c.setFontColor(fontColor);
-    c.setFontSize(fontSize);
+    // 只有在高度足够且未启用右侧数值显示时才绘制底部数值文本
+    if (drawText) {
+        c.setFontColor(fontColor);
+        c.setFontSize(fontSize);
 
-    var textMode = mxUtils.getValue(this.style, 'sliderTextMode', 'value');
-    var curText = '';
+        var textMode = mxUtils.getValue(style, 'sliderTextMode', 'value');
+        var curText = '';
 
-    if (textMode === 'percent') {
-        curText = Math.round(percent * 100) + '%';
-    } else {
-        curText = val + '';
+        if (textMode === 'percent') {
+            curText = Math.round(percent * 100) + '%';
+        } else {
+            curText = val + '';
+        }
+
+        // 文本垂直位置：底部居中
+        var textY = h - textHeight / 2;
+
+        // 1. 绘制左侧最小值
+        c.text(0, textY, 0, 0, min + '', mxConstants.ALIGN_LEFT, mxConstants.ALIGN_MIDDLE, 0, null, 0, 0, 0);
+
+        // 2. 绘制右侧最大值
+        c.text(sliderW, textY, 0, 0, max + '', mxConstants.ALIGN_RIGHT, mxConstants.ALIGN_MIDDLE, 0, null, 0, 0, 0);
+
+        // 3. 绘制中间跟随数值
+        var curX = sliderW * percent;
+        c.text(curX, textY, 0, 0, curText, mxConstants.ALIGN_CENTER, mxConstants.ALIGN_MIDDLE, 0, null, 0, 0, 0);
     }
 
-    // 文本垂直位置：底部居中
-    var textY = h - textHeight / 2;
+    // 绘制右侧数值与单位显示
+    if (showRightValue) {
+        var rightValueColor = mxUtils.getValue(style, 'rightValueColor', '#53f8f5');
+        var rightValueFontSize = parseFloat(mxUtils.getValue(style, 'rightValueFontSize', 16));
+        c.setFontColor(rightValueColor);
+        c.setFontSize(rightValueFontSize);
+        c.setFontStyle(mxConstants.FONT_BOLD);
 
-    // 1. 绘制左侧最小值
-    c.text(0, textY, 0, 0, min + '', mxConstants.ALIGN_LEFT, mxConstants.ALIGN_MIDDLE, 0, null, 0, 0, 0);
+        var rightValueUnit = mxUtils.getValue(style, 'rightValueUnit', '');
+        var valStr = val.toFixed(2);
+        if (rightValueUnit) {
+            valStr += ' ' + rightValueUnit;
+        }
 
-    // 2. 绘制右侧最大值
-    c.text(w, textY, 0, 0, max + '', mxConstants.ALIGN_RIGHT, mxConstants.ALIGN_MIDDLE, 0, null, 0, 0, 0);
-
-    // 3. 绘制中间跟随数值
-    // 计算跟随位置，并做简单的边界处理防止过度溢出(可选，此处暂做纯跟随)
-    var curX = w * percent;
-
-    // 简单的防重叠/溢出优化：如果非常靠左，偏右一点；非常靠右，偏左一点
-    // 但为了严格"跟随"，这里使用 Center 对齐
-    // 如果需要避免覆盖 Min/Max，可能需要更复杂的逻辑，这里先保持简单的居中跟随
-    c.text(curX, textY, 0, 0, curText, mxConstants.ALIGN_CENTER, mxConstants.ALIGN_MIDDLE, 0, null, 0, 0, 0);
-
+        // 文本靠右对齐，垂直居中
+        c.text(w, h / 2, 0, 0, valStr, mxConstants.ALIGN_RIGHT, mxConstants.ALIGN_MIDDLE, 0, null, 0, 0, 0);
+        c.setFontStyle(0); // 重置字体样式
+    }
 };

@@ -111,12 +111,15 @@ import mxRc_formulaCalculator from "./expands/mxRc_formulaCalculator";
 import mxRc_panelKnob from "./expands/mxRc_panelKnob";
 import mxRc_stepAdjuster from "./expands/mxRc_stepAdjuster";
 import mxRc_miniGauge from "./expands/mxRc_miniGauge";
+import mxRc_percentageRing from "./expands/mxRc_percentageRing";
 // 七段数码管组件 - 工业风格数字显示器
 import mxRc_sevenSegmentDisplay from "./expands/mxRc_sevenSegmentDisplay";
 // 三维七段数码管组件
 import mxRc_3dSevenSegmentDisplay from "./expands/mxRc_3dSevenSegmentDisplay";
 // SVG热区层组件 - 支持自定义形状热区、悬停高亮
 import mxRc_svgHotzone from "./expands/mxRc_svgHotzone";
+// 轮播窗口组件 - 支持图片和组态页面轮播
+import mxRc_carouselWindow from "./expands/mxRc_carouselWindow";
 // 导入手绘流动条控制逻辑，确保 window.__svgFlowLineStartDraw 全局绘制函数加载并注册
 import './expands/mxRc_svgFlowLine';
 
@@ -128,6 +131,7 @@ function ShapesExpands() {
 
 mxCellRenderer.registerShape(mxRc_gauge.prototype.cst.SHAPE_NAME, mxRc_gauge);
 mxCellRenderer.registerShape(mxRc_miniGauge.prototype.cst.SHAPE_NAME, mxRc_miniGauge);
+mxCellRenderer.registerShape(mxRc_percentageRing.prototype.cst.SHAPE_NAME, mxRc_percentageRing);
 mxCellRenderer.registerShape(mxRc_blazeSpecialEffects.prototype.cst.SHAPE_NAME, mxRc_blazeSpecialEffects);
 mxCellRenderer.registerShape(mxRc_gaugeCarChart.prototype.cst.SHAPE_NAME, mxRc_gaugeCarChart);
 mxCellRenderer.registerShape(mxRc_gaugeClockChart.prototype.cst.SHAPE_NAME, mxRc_gaugeClockChart);
@@ -215,6 +219,8 @@ mxCellRenderer.registerShape(mxRc_formulaCalculator.prototype.cst.SHAPE_NAME, mx
 mxCellRenderer.registerShape(mxRc_sevenSegmentDisplay.prototype.cst.SHAPE_NAME, mxRc_sevenSegmentDisplay);
 // 注册三维七段数码管组件
 mxCellRenderer.registerShape(mxRc_3dSevenSegmentDisplay.prototype.cst.SHAPE_NAME, mxRc_3dSevenSegmentDisplay);
+// 注册轮播窗口组件
+mxCellRenderer.registerShape(mxRc_carouselWindow.prototype.cst.SHAPE_NAME, mxRc_carouselWindow);
 
 
 function mxCabinetsCabinet(bounds, fill, stroke, strokewidth) {

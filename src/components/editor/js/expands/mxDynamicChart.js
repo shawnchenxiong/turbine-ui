@@ -59,7 +59,9 @@ mxDynamicChart.prototype.foreground = async function (c, x, y, w, h) {
             console.error('Error fetching chart script:', error);
         }
         // 定时器执行 5分钟后刷新一次图表
-        setInterval(async () => {
+        // 清理旧定时器，防止重复创建导致泄漏
+        if (this._refreshTimer) clearInterval(this._refreshTimer);
+        this._refreshTimer = setInterval(async () => {
             try {
                 const chartScript = await this.getChartScript();
                 console.log('定时器执行~');
@@ -68,6 +70,22 @@ mxDynamicChart.prototype.foreground = async function (c, x, y, w, h) {
                 console.error('Error fetching chart script:', error);
             }
         }, 300000);
+    }
+};
+
+// 销毁方法：清理定时器和 echarts 实例
+mxDynamicChart.prototype.destroy = function () {
+    if (this._refreshTimer) {
+        clearInterval(this._refreshTimer);
+        this._refreshTimer = null;
+    }
+    if (this.state && this.state.cell) {
+        var divId = 'div_' + this.state.cell.id;
+        var chartDom = document.getElementById(divId);
+        if (chartDom) {
+            var existingChart = echarts.getInstanceByDom(chartDom);
+            if (existingChart) existingChart.dispose();
+        }
     }
 };
 
@@ -190,6 +208,9 @@ mxDynamicChart.prototype.renderChart = function (divId, chartConfig) {
         console.error('Chart DOM element not found:', divId);
         return;
     }
+    // 销毁旧实例，防止内存泄漏
+    let existingChart = echarts.getInstanceByDom(chartDom);
+    if (existingChart) existingChart.dispose();
     let myChart = echarts.init(chartDom);
 
     console.log('默认 option:', this.style['chartOption']);

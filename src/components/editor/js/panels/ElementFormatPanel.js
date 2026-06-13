@@ -7,6 +7,7 @@ import ElementTextPanel from "./ElementTextPanel";
 import ElementDataPanel from "./ElementDataPanel";
 // [重构] regexSn 输入面板已移除 —— regexSn 改为运行时从触发组件的控件名称自动读取
 import ElementRegexComponentPanel from "./ElementRegexComponentPanel";
+import ElementScadaPanelBindPanel from "./ElementScadaPanelBindPanel";
 
 // 安全提取样式属性，兼容对象和字符串格式
 function getStyleProp(c, graph, propKey, defValue = '') {
@@ -78,6 +79,12 @@ ElementFormatPanel.prototype.init = function () {
             }
             if (ss.cells.length === 1) {
                 this.tabs.push({ key: 'data', title: '数据', panel: ElementDataPanel });
+
+                // 检测当前选中组件是否为组态数据面板，若是，则展示专属的“关联组件”配置栏
+                const isScadaDataPanel = getStyleProp(ss.cells[0], graph, 'scadaDataPanel', '0') === '1';
+                if (isScadaDataPanel) {
+                    this.tabs.push({ key: 'scadaPanelBind', title: '关联组件', panel: ElementScadaPanelBindPanel });
+                }
 
                 const rcDprop = getStyleProp(ss.cells[0], graph, 'rcDprop', '');
                 const ctrlPanel = getStyleProp(ss.cells[0], graph, 'ctrlPanel', '0');

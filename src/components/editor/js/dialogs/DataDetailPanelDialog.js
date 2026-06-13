@@ -156,6 +156,36 @@ DataDetailPanelDialog.prototype.show = function () {
         }
     }
 
+    // ===== 【数据详情面板调试】点击打开面板时显示其内部绑定的变量信息 =====
+    var debugPanelBindings = [];
+    var addDebugBinding = function(label, virvarId) {
+        if (virvarId) {
+            var vInfo = self._findVirvar(virvarId);
+            var dwkey = (vInfo && vInfo.points && vInfo.points.length > 0) ? vInfo.points[0] : '(未绑定dwkey)';
+            var liveVal = self.app.virvarValueMap ? self.app.virvarValueMap[String(virvarId)] : undefined;
+            var rawMqttVal = self.app.lastPointData ? self.app.lastPointData[dwkey] : undefined;
+            debugPanelBindings.push({
+                属性: label,
+                虚拟变量ID: virvarId,
+                绑定dwkey: dwkey,
+                当前虚拟变量值快照: liveVal !== undefined ? liveVal : '(undefined)',
+                原始MQTT值快照: rawMqttVal !== undefined ? rawMqttVal : '(undefined)'
+            });
+        }
+    };
+    addDebugBinding('实际值', cfg.virvarId);
+    addDebugBinding('高高报警', cfg.hhVirvarId);
+    addDebugBinding('高报警', cfg.hVirvarId);
+    addDebugBinding('低报警', cfg.lVirvarId);
+    addDebugBinding('低低报警', cfg.llVirvarId);
+
+    console.warn(
+        '[数据详情面板弹窗调试] ⚠️ 点击打开了数据面板 cellId: ' + this.cell.id +
+        '\n  - 标题: ' + titleText +
+        '\n  - 绑定变量与值快照详情: ' + JSON.stringify(debugPanelBindings)
+    );
+    // ===== 【数据详情面板调试】结束 =====
+
     var infoLabel = cfg.infoLabel || (this._findVirvar(cfg.virvarId) || {}).name || '';
     var unit = cfg.unit || '';
 
@@ -662,6 +692,36 @@ DataDetailPanelDialog.prototype.show = function () {
                 }
             }
         });
+
+        // ===== 【数据详情面板更新调试】实时更新面板数据时打印绑定的点位信息与快照 =====
+        var debugUpdateBindings = [];
+        var addDebugUpd = function(label, virvarId) {
+            if (virvarId) {
+                var vInfo = self._findVirvar(virvarId);
+                var dwkey = (vInfo && vInfo.points && vInfo.points.length > 0) ? vInfo.points[0] : '(未绑定dwkey)';
+                var liveVal = self.app.virvarValueMap ? self.app.virvarValueMap[String(virvarId)] : undefined;
+                var rawMqttVal = self.app.lastPointData ? self.app.lastPointData[dwkey] : undefined;
+                debugUpdateBindings.push({
+                    属性: label,
+                    虚拟变量ID: virvarId,
+                    绑定dwkey: dwkey,
+                    当前虚拟变量值快照: liveVal !== undefined ? liveVal : '(undefined)',
+                    原始MQTT值快照: rawMqttVal !== undefined ? rawMqttVal : '(undefined)'
+                });
+            }
+        };
+        addDebugUpd('实际值', cfg.virvarId);
+        addDebugUpd('高高报警', cfg.hhVirvarId);
+        addDebugUpd('高报警', cfg.hVirvarId);
+        addDebugUpd('低报警', cfg.lVirvarId);
+        addDebugUpd('低低报警', cfg.llVirvarId);
+        
+        console.warn(
+            '[数据详情面板更新调试] 🔄 面板实时刷新数据 cellId: ' + self.cell.id +
+            '\n  - 当前实际显示值: ' + newVal +
+            '\n  - 绑定变量与值快照详情: ' + JSON.stringify(debugUpdateBindings)
+        );
+        // ===== 【数据详情面板更新调试】结束 =====
     });
 
     if (typeof this.app.addListener === 'function') {

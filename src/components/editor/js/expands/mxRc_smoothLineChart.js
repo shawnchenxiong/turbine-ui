@@ -174,6 +174,8 @@ mxRc_smoothLineChart.prototype.getChartConfigOption = function () {
 
 mxRc_smoothLineChart.prototype.renderChart = function (divId, option) {
     let chartDom = document.getElementById(divId);
+    let existingChart = echarts.getInstanceByDom(chartDom);
+    if (existingChart) existingChart.dispose();
     let myChart = echarts.init(chartDom);
     myChart.setOption(option);
 };

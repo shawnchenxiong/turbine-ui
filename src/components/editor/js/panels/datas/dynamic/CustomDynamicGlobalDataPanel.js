@@ -63,7 +63,23 @@ ${prop.hasVirvar ? `<div class="rcui-dynamic-data-panel-row" >
             }), mxUtils.bind(this, function (virvarId, virvar) {
                 console.log('virvarId', virvarId)
                 console.log('virvar', virvar)
-                this.prop.virvarId = virvarId;
+                // 清除之前的变量信息，更新变量地址、uuid 等信息
+                delete this.prop.pointId;
+                delete this.prop.address;
+                delete this.prop.sxDeviceId;
+                delete this.prop.deviceId;
+                delete this.prop.dwkey;
+
+                if (virvarId !== undefined && virvarId !== null) {
+                    this.prop.virvarId = virvarId;
+                }
+                if (virvar) {
+                    this.prop.pointId = virvar.pointId || null;
+                    this.prop.address = virvar.address || null;
+                    this.prop.sxDeviceId = virvar.sxDeviceId || virvar.deviceId || null;
+                    this.prop.deviceId = virvar.sxDeviceId || virvar.deviceId || null;
+                    this.prop.dwkey = virvar.dwkey || null;
+                }
             })).root);
         }
     }

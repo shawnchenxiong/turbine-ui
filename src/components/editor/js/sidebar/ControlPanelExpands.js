@@ -3,6 +3,7 @@ import { Sidebar } from "../Sidebar";
 import api from "../utils/api";
 import ControlPanelDisplayDialog from "../dialogs/ControlPanelDisplayDialog";
 import ControlPanelImportDialog from "../dialogs/ControlPanelImportDialog";
+import CarouselWindowDialog from "../dialogs/CarouselWindowDialog";
 import localforage from "../utils/localforage";
 
 (function () {
@@ -282,6 +283,244 @@ import localforage from "../utils/localforage";
             }));
         })();
 
+        // 5.5 组态数据面板 (固定在画布上，可往上放置各种次级组件，点击组件联动)
+        // 样式风格：无标题栏（透明容器），内部由 3 个独立背景卡片（#051428，边框 #163460）构成，严格符合原版页面排版。
+        (function () {
+            var ps = 'shape=rectangle;fillColor=none;strokeColor=none;html=1;whiteSpace=wrap;'
+                + 'scadaDataPanel=1;ctrlPanel=1;connectable=0;';
+            var panelCell = new mxCell('', new mxGeometry(0, 0, 455, 925), ps);
+            panelCell.vertex = true;
+
+            // ── 插入三大独立板块卡片背景 ──
+            // Card 1: 当前出水 (高度 170)
+            var card1 = new mxCell('', new mxGeometry(0, 0, 455, 170),
+                'shape=rectangle;html=1;whiteSpace=wrap;rounded=1;fillColor=#051428;strokeColor=#163460;strokeWidth=1.5;connectable=0;arcSize=4;');
+            card1.vertex = true;
+            panelCell.insert(card1);
+
+            // Card 2: 出水水质 (高度 545，从 180 开始到 725)
+            var card2 = new mxCell('', new mxGeometry(0, 180, 455, 545),
+                'shape=rectangle;html=1;whiteSpace=wrap;rounded=1;fillColor=#051428;strokeColor=#163460;strokeWidth=1.5;connectable=0;arcSize=4;');
+            card2.vertex = true;
+            panelCell.insert(card2);
+
+            // Card 3: 当月日平均出水水质达标情况 (高度 190，从 735 开始到 925)
+            var card3 = new mxCell('', new mxGeometry(0, 735, 455, 190),
+                'shape=rectangle;html=1;whiteSpace=wrap;rounded=1;fillColor=#051428;strokeColor=#163460;strokeWidth=1.5;connectable=0;arcSize=4;');
+            card3.vertex = true;
+            panelCell.insert(card3);
+
+            // 定义中间亮两边暗的高科技渐变分割线：使用 SVG data URI + image shape
+            // 避免 DOMPurify 清洗 HTML style 属性和 mxGraph foreignObject 裁切问题
+            var gradientLineSvg = 'data:image/svg+xml,' + encodeURIComponent(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="435" height="2">'
+                + '<defs><linearGradient id="g" x1="0%" y1="50%" x2="100%" y2="50%">'
+                + '<stop offset="0%" stop-color="#53f8f5" stop-opacity="0"/>'
+                + '<stop offset="50%" stop-color="#53f8f5" stop-opacity="0.8"/>'
+                + '<stop offset="100%" stop-color="#53f8f5" stop-opacity="0"/>'
+                + '</linearGradient></defs>'
+                + '<rect width="435" height="2" fill="url(#g)"/>'
+                + '</svg>'
+            );
+            var lineStyle = 'image;html=0;imageAlign=center;imageVerticalAlign=middle;image=' + gradientLineSvg + ';strokeColor=none;fillColor=none;connectable=0;';
+
+            // ── 1. 当前出水板块 ──
+            var lblHeader1 = new mxCell('当前出水', new mxGeometry(15, 12, 150, 28),
+                'text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontColor=#ffffff;fontSize=18;fontStyle=1;ctrlPanel=1;connectable=0;');
+            lblHeader1.vertex = true;
+            panelCell.insert(lblHeader1);
+
+            // 资深架构师设计：新增用于在运行时展示当前关联设备名称的标题组件，样式包含 erchenchiType=activeTitle，靠右对齐，青蓝配色
+            var activeTitleCell = new mxCell('', new mxGeometry(200, 12, 240, 28),
+                'text;html=1;strokeColor=none;fillColor=none;align=right;verticalAlign=middle;fontColor=#53f8f5;fontSize=16;fontStyle=1;ctrlPanel=1;connectable=0;erchenchiType=activeTitle;');
+            activeTitleCell.vertex = true;
+            panelCell.insert(activeTitleCell);
+
+            // 分割线 1："当前出水" 标题下方
+            var divLine1 = new mxCell('', new mxGeometry(10, 44, 435, 2), lineStyle);
+            divLine1.vertex = true;
+            panelCell.insert(divLine1);
+
+            // 出水流量板块标题
+            var lblFlow = new mxCell('出水流量', new mxGeometry(130, 68, 170, 28),
+                'text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontColor=#ffffff;fontSize=18;ctrlPanel=1;connectable=0;');
+            lblFlow.vertex = true;
+            panelCell.insert(lblFlow);
+
+            // 出水流量数值与单位显示 (合并单位到组件内部，避免由于数值长度导致间距过大，字号加大为 36，单位字号 16)
+            var valFlow = new mxCell('0.00', new mxGeometry(130, 96, 260, 51),
+                'shape=rectangle;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;'
+                + 'fontColor=#53f8f5;fontSize=36;fontStyle=1;align=left;verticalAlign=middle;'
+                + 'ctrlPanel=1;connectable=0;erchenchiType=dataDisplay;'
+                + 'dataTitle=;dataTitleFontColor=#c8d8f0;dataValueFontColor=#53f8f5;'
+                + 'dataTitleUnit=m³/h;dataUnitFontSize=16;dataUnitFontColor=#7090b0;'
+                + 'rcDprop=erchenchiDataValues;regexField=flowRate;');
+            valFlow.vertex = true;
+            panelCell.insert(valFlow);
+
+            var iconFlow = new mxCell('', new mxGeometry(15, 58, 100, 100),
+                'image;html=1;image=/images/icons/出水流量.png;ctrlPanel=1;connectable=0;');
+            iconFlow.vertex = true;
+            panelCell.insert(iconFlow);
+
+            // ── 2. 出水水质与污染物去除率板块 ──
+            var lblQuality = new mxCell('出水水质', new mxGeometry(15, 195, 150, 28),
+                'text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontColor=#00a2ff;fontSize=16;fontStyle=1;ctrlPanel=1;connectable=0;');
+            lblQuality.vertex = true;
+            panelCell.insert(lblQuality);
+
+            var lblMeasure = new mxCell('实测值', new mxGeometry(290, 195, 150, 28),
+                'text;html=1;strokeColor=none;fillColor=none;align=right;verticalAlign=middle;fontColor=#00a2ff;fontSize=16;fontStyle=1;ctrlPanel=1;connectable=0;');
+            lblMeasure.vertex = true;
+            panelCell.insert(lblMeasure);
+
+            // 分割线 2："出水水质 / 实测值" 标题下方
+            var divLine2 = new mxCell('', new mxGeometry(10, 227, 435, 2), lineStyle);
+            divLine2.vertex = true;
+            panelCell.insert(divLine2);
+
+            // 七种水质指标行 (PH, SS, COD, NH3-N, TP, TN, RCL)，压缩 y 间距
+            var qRows = [
+                { label: 'PH',    max: 14,  unit: '',      regex: 'phValue',    y: 240 },
+                { label: 'SS',    max: 100, unit: 'mg/L',  regex: 'ssValue',    y: 276 },
+                { label: 'COD',   max: 200, unit: 'mg/L',  regex: 'codValue',   y: 312 },
+                { label: 'NH3-N', max: 50,  unit: 'mg/L',  regex: 'nh3nValue',  y: 348 },
+                { label: 'TP',    max: 10,  unit: 'mg/L',  regex: 'tpValue',    y: 384 },
+                { label: 'TN',    max: 100, unit: 'mg/L',  regex: 'tnValue',    y: 420 },
+                { label: 'RCL',   max: 5,   unit: 'mg/L',  regex: 'rclValue',   y: 456 }
+            ];
+
+            qRows.forEach(function (r) {
+                var rLbl = new mxCell(r.label, new mxGeometry(23, r.y, 64, 30),
+                    'text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontColor=#ffffff;fontSize=15;ctrlPanel=1;connectable=0;');
+                rLbl.vertex = true;
+                panelCell.insert(rLbl);
+
+                // 进度条与右侧实测值组合成一个组件，高度设为 30（同文字高度一致，方便纵向居中），宽度为 341 (92 到 433)
+                var rBar = new mxCell('', new mxGeometry(92, r.y, 341, 30),
+                    'shape=mxgraph.rc.mxRc_progressSlider;whiteSpace=wrap;html=1;'
+                    + 'sliderMin=0;sliderMax=' + r.max + ';sliderValue=30;showThumb=0;'
+                    + 'trackColor=#132040;fillColor=#53f8f5;fontColor=#53f8f5;sliderTextMode=value;'
+                    + 'showRightValue=1;rightValueUnit=' + r.unit + ';'
+                    + 'ctrlPanel=1;connectable=0;rcDprop=progressSliderValues;regexField=' + r.regex + ';');
+                rBar.vertex = true;
+                panelCell.insert(rBar);
+            });
+
+            // ── 主要污染物去除率子板块 ──
+            var lblRemoval = new mxCell('主要污染物去除率', new mxGeometry(15, 498, 250, 28),
+                'text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontColor=#ffffff;fontSize=16;fontStyle=1;ctrlPanel=1;connectable=0;');
+            lblRemoval.vertex = true;
+            panelCell.insert(lblRemoval);
+
+            // 分割线 3："主要污染物去除率" 标题下方
+            var divLineRemoval = new mxCell('', new mxGeometry(10, 530, 435, 2), lineStyle);
+            divLineRemoval.vertex = true;
+            panelCell.insert(divLineRemoval);
+
+            // NH3-N 圆环
+            var gaugeNH3 = new mxCell('', new mxGeometry(50, 545, 100, 100),
+                'shape=mxgraph.rc.mxRc_percentageRing;html=1;whiteSpace=wrap;'
+                + 'gaugeMin=0;gaugeMax=100;gaugeValue=0;gaugeUnit=%;gaugeValueMode=percent;'
+                + 'ringColor=#53f8f5;bgColor=#163460;innerColor=none;'
+                + 'showValue=1;fontSize=16;fontColor=#53f8f5;'
+                + 'rcDprop=gaugeValues;rcSprop=gaugeMin,gaugeMax,gaugeValueMode;ctrlPanel=1;connectable=0;regexField=nh3nRemoval;');
+            gaugeNH3.vertex = true;
+            panelCell.insert(gaugeNH3);
+
+            // TN 圆环
+            var gaugeTN = new mxCell('', new mxGeometry(290, 545, 100, 100),
+                'shape=mxgraph.rc.mxRc_percentageRing;html=1;whiteSpace=wrap;'
+                + 'gaugeMin=0;gaugeMax=100;gaugeValue=0;gaugeUnit=%;gaugeValueMode=percent;'
+                + 'ringColor=#53f8f5;bgColor=#163460;innerColor=none;'
+                + 'showValue=1;fontSize=16;fontColor=#53f8f5;'
+                + 'rcDprop=gaugeValues;rcSprop=gaugeMin,gaugeMax,gaugeValueMode;ctrlPanel=1;connectable=0;regexField=tnRemoval;');
+            gaugeTN.vertex = true;
+            panelCell.insert(gaugeTN);
+
+            // 圆环下方的参数说明名称文本 (居中)
+            var lblRemovalNameNH3 = new mxCell('NH3-N', new mxGeometry(25, 650, 150, 20),
+                'text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontColor=#37c9ff;fontSize=14;ctrlPanel=1;connectable=0;');
+            lblRemovalNameNH3.vertex = true;
+            panelCell.insert(lblRemovalNameNH3);
+
+            var lblRemovalNameTN = new mxCell('TN', new mxGeometry(265, 650, 150, 20),
+                'text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontColor=#37c9ff;fontSize=14;ctrlPanel=1;connectable=0;');
+            lblRemovalNameTN.vertex = true;
+            panelCell.insert(lblRemovalNameTN);
+
+            // 圆环下方的达标率一行
+            var iconRemovalNH3 = new mxCell('', new mxGeometry(36, 680, 20, 20),
+                'image;html=1;image=/images/icons/param-NH3-N.png;ctrlPanel=1;connectable=0;');
+            iconRemovalNH3.vertex = true;
+            panelCell.insert(iconRemovalNH3);
+
+            var lblRemovalNH3 = new mxCell('0.00', new mxGeometry(65, 675, 135, 30),
+                'shape=rectangle;html=1;whiteSpace=wrap;rounded=1;strokeColor=none;fillColor=none;'
+                + 'fontColor=#53f8f5;fontSize=16;fontStyle=1;align=left;verticalAlign=middle;'
+                + 'ctrlPanel=1;connectable=0;erchenchiType=dataDisplay;'
+                + 'dataTitle=NH3-N;dataTitleFontColor=#ffffff;dataValueFontColor=#53f8f5;'
+                + 'dataTitleUnit=%;rcDprop=erchenchiDataValues;regexField=nh3nCompliance;');
+            lblRemovalNH3.vertex = true;
+            panelCell.insert(lblRemovalNH3);
+
+            var iconRemovalTN = new mxCell('', new mxGeometry(276, 680, 20, 20),
+                'image;html=1;image=/images/icons/param-TN.png;ctrlPanel=1;connectable=0;');
+            iconRemovalTN.vertex = true;
+            panelCell.insert(iconRemovalTN);
+
+            var lblRemovalTN = new mxCell('0.00', new mxGeometry(305, 675, 135, 30),
+                'shape=rectangle;html=1;whiteSpace=wrap;rounded=1;strokeColor=none;fillColor=none;'
+                + 'fontColor=#53f8f5;fontSize=16;fontStyle=1;align=left;verticalAlign=middle;'
+                + 'ctrlPanel=1;connectable=0;erchenchiType=dataDisplay;'
+                + 'dataTitle=TN;dataTitleFontColor=#ffffff;dataValueFontColor=#53f8f5;'
+                + 'dataTitleUnit=%;rcDprop=erchenchiDataValues;regexField=tnCompliance;');
+            lblRemovalTN.vertex = true;
+            panelCell.insert(lblRemovalTN);
+
+            // ── 3. 当月日平均出水水质达标情况板块 ──
+            var lblCompliance = new mxCell('当月日平均出水水质达标情况', new mxGeometry(15, 750, 398, 28),
+                'text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontColor=#ffffff;fontSize=16;fontStyle=1;ctrlPanel=1;connectable=0;');
+            lblCompliance.vertex = true;
+            panelCell.insert(lblCompliance);
+
+            // 分割线 4："当月日平均出水水质达标情况" 标题下方
+            var divLine3 = new mxCell('', new mxGeometry(10, 782, 435, 2), lineStyle);
+            divLine3.vertex = true;
+            panelCell.insert(divLine3);
+
+            // 六个达标点位，高与宽均微调压缩，采用垂直布局 (verticalFlex=1) 展示名称和达标百分比
+            var compliances = [
+                { label: 'SS',    regex: 'ssCompliance',    x: 23,  y: 795 },
+                { label: 'COD',   regex: 'codCompliance',   x: 234, y: 795 },
+                { label: 'NH3-N', regex: 'nh3nCompliance',  x: 23,  y: 835 },
+                { label: 'TP',    regex: 'tpCompliance',    x: 234, y: 835 },
+                { label: 'TN',    regex: 'tnCompliance',    x: 23,  y: 875 },
+                { label: 'RCL',   regex: 'rclCompliance',   x: 234, y: 875 }
+            ];
+
+            compliances.forEach(function (c) {
+                var cIcon = new mxCell('', new mxGeometry(c.x, c.y + 4, 28, 28),
+                    'image;html=1;image=/images/icons/param-' + c.label + '.png;ctrlPanel=1;connectable=0;');
+                cIcon.vertex = true;
+                panelCell.insert(cIcon);
+
+                var cCell = new mxCell('0.00', new mxGeometry(c.x + 36, c.y, 145, 36),
+                    'shape=rectangle;html=1;whiteSpace=wrap;rounded=1;strokeColor=none;fillColor=none;'
+                    + 'fontColor=#53f8f5;fontSize=18;fontStyle=1;align=left;verticalAlign=middle;'
+                    + 'ctrlPanel=1;connectable=0;erchenchiType=dataDisplay;verticalFlex=1;'
+                    + 'dataTitle=' + c.label + ';dataTitleFontColor=#ffffff;dataTitleFontSize=14;dataValueFontColor=#53f8f5;dataValueFontSize=18;'
+                    + 'dataTitleUnit=%;rcDprop=erchenchiDataValues;regexField=' + c.regex + ';');
+                cCell.vertex = true;
+                panelCell.insert(cCell);
+            });
+
+            // 增加侧边栏条目 (尺寸同步修改为 455 x 925)
+            fns.push(sb.addEntry('组态数据面板', function () {
+                return sb.createVertexTemplateFromCells([panelCell], 455, 925, '组态数据面板');
+            }));
+        })();
+
         // 6. 区域分割线 (原先在控制面板-组件中，现按要求移入控制面板-背景中)
         fns.push(function (content) {
             var div = document.createElement('div');
@@ -370,7 +609,7 @@ import localforage from "../utils/localforage";
         fns.push(sb.createVertexTemplateEntry(sInfo, 280, 24, '${snSerial} ${deviceName}', '信息栏', null, null, '信息栏', mxUtils.staticImg('/rcscada/menu/ic_menu_info_bar.svg'), ''));
 
         // 7.5 进度滑块
-        var sSlider = 'shape=mxgraph.rc.mxRc_progressSlider;whiteSpace=wrap;html=1;fillColor=#FF8800;strokeColor=none;trackColor=#505050;thumbColor=#FF9900;fontColor=#CCCCCC;sliderMin=0;sliderMax=100;sliderValue=37;showThumb=1;ctrlPanel=1;connectable=0;rcDprop=progressSliderValues;sliderTextMode=percent;regexField=;';
+        var sSlider = 'shape=mxgraph.rc.mxRc_progressSlider;whiteSpace=wrap;html=1;fillColor=#FF8800;strokeColor=none;trackColor=#505050;thumbColor=#FF9900;fontColor=#CCCCCC;sliderMin=0;sliderMax=100;sliderValue=37;showThumb=1;ctrlPanel=1;connectable=0;rcDprop=progressSliderValues;sliderTextMode=value;regexField=;';
         fns.push(sb.createVertexTemplateEntry(sSlider, 220, 40, '', '进度滑块', null, null, '进度滑块', mxUtils.staticImg('/rcscada/menu/ic_menu_slider.svg'), ''));
 
         // === 新增效率组件 ===
@@ -439,6 +678,14 @@ import localforage from "../utils/localforage";
             'showMinMax=1;showValue=1;fontSize=10;fontColor=#00eeff;' +
             'rcDprop=gaugeValues;regexField=;';
         fns.push(sb.createVertexTemplateEntry(sMiniGauge, 100, 100, '', '圆形迷你仪表盘', null, null, '圆形迷你仪表盘 MiniGauge'));
+
+        // 11.6 百分比圆环 (薄环圆弧进度，隐藏指针，显示百分比数值，线端平头)
+        var sPercentageRing = 'shape=mxgraph.rc.mxRc_percentageRing;html=1;whiteSpace=wrap;ctrlPanel=1;connectable=0;' +
+            'gaugeMin=0;gaugeMax=100;gaugeValue=58.34;gaugeUnit=%;gaugeValueMode=percent;' +
+            'ringColor=#53f8f5;bgColor=#163460;innerColor=none;' +
+            'showValue=1;fontSize=14;fontColor=#53f8f5;' +
+            'rcDprop=gaugeValues;rcSprop=gaugeMin,gaugeMax,gaugeValueMode;regexField=;';
+        fns.push(sb.createVertexTemplateEntry(sPercentageRing, 100, 100, '', '百分比圆环', null, null, '百分比圆环 PercentageRing'));
 
         var sKnob = 'shape=mxgraph.rc.mxRc_panelKnob;html=1;whiteSpace=wrap;ctrlPanel=1;connectable=0;' +
             'knobMin=0;knobMax=100;knobValue=65;knobUnit=%;knobLabel=旋钮;' +

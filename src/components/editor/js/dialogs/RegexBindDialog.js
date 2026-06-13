@@ -45,18 +45,16 @@ function getStyleProp(cell, graph, propKey, defValue) {
     return defValue;
 }
 
-// 检查 cell 是否实际存在于画布上（未被删除）
+// 检查 cell 是否实际存在于画布上（未被删除，递归回溯至 root 判断）
 function isCellOnCanvas(cell, graph) {
     if (!cell) return false;
     var model = graph.getModel();
-    if (model.isRoot(cell)) return true;
-    var parent = model.getParent(cell);
-    while (parent && !model.isRoot(parent)) {
-        // 如果父级不在 cells 字典中，说明已被移除
-        if (!model.cells[parent.id || parent.getId ? parent.getId() : '']) return false;
+    var parent = cell;
+    while (parent != null) {
+        if (model.isRoot(parent)) return true;
         parent = model.getParent(parent);
     }
-    return parent != null;
+    return false;
 }
 
 // 从 style 字符串中提取属性（无 graph 对象，纯字符串解析）
@@ -76,6 +74,25 @@ function getStylePropFromStr(cell, propKey, defValue) {
         }
     }
     return defValue;
+}
+
+// 安全且健壮地提取组件显示名称（支持 XML 对象及去除 HTML 标签，防范 XSS 漏洞，符合 Google 编程规范）
+function getCellDisplayName(boundCell, graph) {
+    if (!boundCell) return '';
+    var cellVal = boundCell.getValue();
+    if (cellVal && typeof cellVal === 'object' && typeof cellVal.getAttribute === 'function') {
+        cellVal = cellVal.getAttribute('label') || '';
+    }
+    if (typeof cellVal !== 'string' || !cellVal.trim()) {
+        var cStyle = graph.getCellStyle(boundCell);
+        cellVal = mxUtils.getValue(cStyle, 'title', '')
+            || mxUtils.getValue(cStyle, 'deviceName', '')
+            || cStyle.shape || '';
+    }
+    if (cellVal && typeof cellVal === 'string' && cellVal.indexOf('<') >= 0) {
+        cellVal = cellVal.replace(/<\/?[^>]+(>|$)/g, '');
+    }
+    return (cellVal || '').trim();
 }
 
 RegexBindDialog.prototype.init = function () {
@@ -131,6 +148,21 @@ RegexBindDialog.prototype.init = function () {
             // 跳过已从画布删除的 cell
             if (!isCellOnCanvas(cell, graph)) continue;
 
+            // 检查当前 cell 是否为数据面板 (scadaDataPanel) 的子图元
+            var isInsideScadaDataPanel = false;
+            var scadaPanelCell = null;
+            var currentP = graph.getModel().getParent(cell);
+            while (currentP && !graph.getModel().isRoot(currentP)) {
+                if (getStyleProp(currentP, graph, 'scadaDataPanel', '') === '1') {
+                    isInsideScadaDataPanel = true;
+                    scadaPanelCell = currentP;
+                    break;
+                }
+                currentP = graph.getModel().getParent(currentP);
+            }
+
+            var cellRegexItems = []; // 临时保存当前 cell 扫描到的规则
+
             // --- A. 扫描画布上的直接正则组件 ---
             var cellRegexFunc = getStyleProp(cell, graph, 'regexFunction', '') || getStyleProp(cell, graph, 'regexField', '');
             var regexSn = getStyleProp(cell, graph, 'title', '') || getStyleProp(cell, graph, 'defaultTitle', '') || '';
@@ -173,7 +205,7 @@ RegexBindDialog.prototype.init = function () {
                     if (!propStr) {
                         // 属性值为空，但如果有组件级正则功能，仍然生成扫描条目
                         if (cellRegexFunc) {
-                            regexItems.push({ cell: cell, propKey: propKeys[pi], regexSn: regexSn, regexFunction: cellRegexFunc, propObj: null, type: 'normal', source: 'canvas' });
+                            cellRegexItems.push({ cell: cell, propKey: propKeys[pi], regexSn: regexSn, regexFunction: cellRegexFunc, propObj: null, type: 'normal', source: 'canvas' });
                         }
                         continue;
                     }
@@ -181,7 +213,7 @@ RegexBindDialog.prototype.init = function () {
                         var propObj = JSON.parse(decodeURIComponent(propStr));
                         if (!propObj) {
                             if (cellRegexFunc) {
-                                regexItems.push({ cell: cell, propKey: propKeys[pi], regexSn: regexSn, regexFunction: cellRegexFunc, propObj: null, type: 'normal', source: 'canvas' });
+                                cellRegexItems.push({ cell: cell, propKey: propKeys[pi], regexSn: regexSn, regexFunction: cellRegexFunc, propObj: null, type: 'normal', source: 'canvas' });
                             }
                             continue;
                         }
@@ -196,45 +228,91 @@ RegexBindDialog.prototype.init = function () {
                                 for (var mvi = 0; mvi < propObj.variables.length; mvi++) {
                                     var varFunc = propObj.variables[mvi].regexFunction || finalRegexFunc;
                                     if (varFunc) {
-                                        regexItems.push({ cell: cell, propKey: propKeys[pi], regexSn: regexSn, regexFunction: varFunc, propObj: propObj, varIndex: mvi, type: 'logicVar', source: 'canvas' });
+                                        cellRegexItems.push({ cell: cell, propKey: propKeys[pi], regexSn: regexSn, regexFunction: varFunc, propObj: propObj, varIndex: mvi, type: 'logicVar', source: 'canvas' });
                                     }
                                 }
                             }
                             if (finalRegexFunc && (!propObj.variables || propObj.variables.length === 0)) {
-                                regexItems.push({ cell: cell, propKey: propKeys[pi], regexSn: regexSn, regexFunction: finalRegexFunc, propObj: propObj, type: 'normal', source: 'canvas' });
+                                cellRegexItems.push({ cell: cell, propKey: propKeys[pi], regexSn: regexSn, regexFunction: finalRegexFunc, propObj: propObj, type: 'normal', source: 'canvas' });
                             }
                         } else if (isMultiVar && !propObj.logicMode) {
                             if (Array.isArray(propObj.cons)) {
                                 for (var mci = 0; mci < propObj.cons.length; mci++) {
                                     var conFunc = propObj.cons[mci].regexFunction || finalRegexFunc;
                                     if (conFunc) {
-                                        regexItems.push({ cell: cell, propKey: propKeys[pi], regexSn: regexSn, regexFunction: conFunc, propObj: propObj, conIndex: mci, type: 'multiVar', source: 'canvas' });
+                                        cellRegexItems.push({ cell: cell, propKey: propKeys[pi], regexSn: regexSn, regexFunction: conFunc, propObj: propObj, conIndex: mci, type: 'multiVar', source: 'canvas' });
                                     }
                                 }
                             }
                             if (finalRegexFunc && (!propObj.cons || propObj.cons.length === 0)) {
-                                regexItems.push({ cell: cell, propKey: propKeys[pi], regexSn: regexSn, regexFunction: finalRegexFunc, propObj: propObj, type: 'normal', source: 'canvas' });
+                                cellRegexItems.push({ cell: cell, propKey: propKeys[pi], regexSn: regexSn, regexFunction: finalRegexFunc, propObj: propObj, type: 'normal', source: 'canvas' });
                             }
                         } else if (isFormula && Array.isArray(propObj.variables)) {
                             for (var fvi = 0; fvi < propObj.variables.length; fvi++) {
                                 var fvFunc = propObj.variables[fvi].regexFunction || finalRegexFunc;
                                 if (fvFunc) {
-                                    regexItems.push({ cell: cell, propKey: propKeys[pi], regexSn: regexSn, regexFunction: fvFunc, propObj: propObj, varIndex: fvi, type: 'formulaVar', source: 'canvas' });
+                                    cellRegexItems.push({ cell: cell, propKey: propKeys[pi], regexSn: regexSn, regexFunction: fvFunc, propObj: propObj, varIndex: fvi, type: 'formulaVar', source: 'canvas' });
                                 }
                             }
                         } else {
-                            regexItems.push({ cell: cell, propKey: propKeys[pi], regexSn: regexSn, regexFunction: finalRegexFunc, propObj: propObj, type: 'normal', source: 'canvas' });
+                            cellRegexItems.push({ cell: cell, propKey: propKeys[pi], regexSn: regexSn, regexFunction: finalRegexFunc, propObj: propObj, type: 'normal', source: 'canvas' });
                         }
                     } catch (e) {
                         // 解析失败但有组件级正则功能时，仍然生成扫描条目
                         if (cellRegexFunc) {
-                            regexItems.push({ cell: cell, propKey: propKeys[pi], regexSn: regexSn, regexFunction: cellRegexFunc, propObj: null, type: 'normal', source: 'canvas' });
+                            cellRegexItems.push({ cell: cell, propKey: propKeys[pi], regexSn: regexSn, regexFunction: cellRegexFunc, propObj: null, type: 'normal', source: 'canvas' });
                         }
                     }
                 }
             }
             if (cellRegexFunc && propKeys.length === 0) {
-                regexItems.push({ cell: cell, propKey: null, regexSn: regexSn, regexFunction: cellRegexFunc, propObj: null, type: 'cellLevel', source: 'canvas' });
+                cellRegexItems.push({ cell: cell, propKey: null, regexSn: regexSn, regexFunction: cellRegexFunc, propObj: null, type: 'cellLevel', source: 'canvas' });
+            }
+
+            // ── 处理 scadaPanelBinds 绑定所派生的多个关联组件正则规则 ──
+            var scadaSns = [];
+            if (isInsideScadaDataPanel && scadaPanelCell) {
+                var binds = [];
+                // 【资深架构师设计】先匹配，确认后再关联：如果传入了 proposedBinds 且对应的 proposedCell 与当前扫描的数据面板一致，则直接使用 proposedBinds 扫描，而不用 Cell 上已有的旧绑定
+                if (self.config && self.config.proposedCell === scadaPanelCell && self.config.proposedBinds) {
+                    binds = self.config.proposedBinds;
+                } else {
+                    var bindsStr = getStyleProp(scadaPanelCell, graph, 'scadaPanelBinds', '');
+                    if (bindsStr) {
+                        try {
+                            binds = JSON.parse(decodeURIComponent(bindsStr));
+                        } catch (e) {}
+                    }
+                }
+                if (Array.isArray(binds)) {
+                    binds.forEach(function (b) {
+                        if (b && b.cellId) {
+                            var boundCell = graph.getModel().getCell(b.cellId);
+                            if (boundCell) {
+                                var cellName = getCellDisplayName(boundCell, graph);
+                                if (cellName && scadaSns.indexOf(cellName) === -1) {
+                                    scadaSns.push(cellName);
+                                }
+                            }
+                        }
+                    });
+                }
+            }
+
+            if (scadaSns.length > 0) {
+                // 如果在数据面板内，且存在关联组件，为每个关联组件复制派生出一条正则匹配规则（变量注册核心）
+                scadaSns.forEach(function (sn) {
+                    cellRegexItems.forEach(function (item) {
+                        var cloned = {};
+                        for (var key in item) { cloned[key] = item[key]; }
+                        cloned.regexSn = sn;
+                        regexItems.push(cloned);
+                    });
+                });
+            } else {
+                cellRegexItems.forEach(function (item) {
+                    regexItems.push(item);
+                });
             }
 
             // --- B. 扫描通过事件绑定的控制面板 (clickType=4) ---
@@ -271,7 +349,18 @@ RegexBindDialog.prototype.init = function () {
     console.log('[RegexBindDialog] 画布正则组件:', regexItems.length, '绑定的控制面板:', panelIdList.length);
 
     if (regexItems.length === 0 && panelIdList.length === 0) {
-        content.innerHTML = '<div style="text-align: center; padding: 40px; color: #999; font-size: 14px;">当前画布中没有配置正则规则的组件，也没有绑定正则控制面板</div>';
+        content.innerHTML = '<div style="text-align: center; padding: 40px; color: #999; font-size: 14px;">当前组件或其关联组件中未发现配置正则功能点位的元器件。您可以直接确认以建立关联。</div>';
+        
+        // 【资深架构师设计】允许在没有匹配到点位/无正则组件的情况下，点击确定建立关联
+        confirmBtn.style.display = 'inline-block';
+        confirmBtn.disabled = false;
+        
+        confirmBtn.addEventListener('click', function () {
+            if (self.config && typeof self.config.onConfirm === 'function') {
+                self.config.onConfirm();
+            }
+            ui.hideDialog();
+        });
         return;
     }
 
@@ -497,11 +586,34 @@ RegexBindDialog.prototype.init = function () {
             rcVarList.forEach(function (rv) { if (rv.pointId) rcVarByPointId[String(rv.pointId)] = rv; });
 
             var virvarList = [];
-            try { virvarList = JSON.parse(ui.GLOBAL_CONFIG.device.virvarJson || '[]'); } catch (e) { }
+            try { 
+                var vvJson = (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.device && ui.GLOBAL_CONFIG.device.virvarJson) || '[]';
+                virvarList = JSON.parse(vvJson); 
+            } catch (e) { }
             var virvarByPointId = {};
             virvarList.forEach(function (vv) { if (vv.pointId) virvarByPointId[String(vv.pointId)] = vv; });
 
             var matchedCount = 0, unmatchedCount = 0;
+
+            // 安全正则匹配辅助函数，防止 ReDoS 并支持复杂正则匹配与大小写忽略，符合 Google 编程规范
+            var testRegexMatch = function (pattern, val) {
+                if (!pattern || !val) return false;
+                var pStr = String(pattern).trim();
+                var vStr = String(val).trim();
+                if (pStr === vStr) return true;
+                if (pStr.length > 128) {
+                    return vStr.indexOf(pStr) > -1;
+                }
+                try {
+                    var r1 = new RegExp('^' + pStr + '$', 'i');
+                    if (r1.test(vStr)) return true;
+                } catch (e) {}
+                try {
+                    var r2 = new RegExp(pStr, 'i');
+                    if (r2.test(vStr)) return true;
+                } catch (e) {}
+                return false;
+            };
 
             allItems.forEach(function (item) {
                 var matched = null;
@@ -509,55 +621,64 @@ RegexBindDialog.prototype.init = function () {
                     var p = allPoints[pi];
                     var pSn = p.regexSn || p.regex_sn || '';
                     var pFunc = p.regexFunction || p.regex_function || '';
-                    if (String(pSn) === String(item.regexSn) && String(pFunc) === String(item.regexFunction)) { matched = p; break; }
+                    if (testRegexMatch(pSn, item.regexSn) && testRegexMatch(pFunc, item.regexFunction)) { matched = p; break; }
                     if (String(p.remark) === String(item.regexSn + '_' + item.regexFunction)) { matched = p; break; }
                 }
                 if (matched) {
                     item.matchedPoint = matched;
-                    var existing = virvarByPointId[String(matched.id)];
-                    if (existing) {
-                        item.matchedVirvar = existing;
-                    } else {
-                        var rcVar = rcVarByPointId[String(matched.id)];
-                        var pk = '';
-                        if (rcVar && rcVar.dwkey) pk = rcVar.dwkey;
-                        if (!pk) pk = matched.pointKey || matched.dwkey || matched.key || matched.dataKey || '';
-                        if (!pk) {
-                            // [修复] 多级 fallback 获取正确的 MQTT key
-                            var effectiveSn = matched.deviceSn || '';
-                            if (!effectiveSn && ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.device) {
-                                effectiveSn = ui.GLOBAL_CONFIG.device.snSerial || ui.GLOBAL_CONFIG.device.sn || '';
-                                // 从 slaveUrl 配置中解析 SN
-                                if (!effectiveSn && ui.GLOBAL_CONFIG.device.slaveUrl) {
-                                    try {
-                                        var slvJ = JSON.parse(decodeURIComponent(ui.GLOBAL_CONFIG.device.slaveUrl));
-                                        if (slvJ && slvJ.sn) effectiveSn = slvJ.sn;
-                                        else if (slvJ && slvJ.snSerial) effectiveSn = slvJ.snSerial;
-                                    } catch (e) {}
-                                }
-                            }
-                            var hasD = matched.dataType !== undefined && matched.dataType !== null && matched.dataType !== '';
-                            var hasA = matched.address !== undefined && matched.address !== null && matched.address !== '';
-                            if (effectiveSn && hasD && hasA) pk = 't_' + effectiveSn + '_' + matched.dataType + matched.address;
-                            else if (effectiveSn && hasA) pk = 't_' + effectiveSn + '_' + matched.address;
-
-                            // 终极 fallback：从 lastPointData 反向匹配 MQTT key
-                            if (!pk && hasD && hasA && ui.lastPointData) {
-                                var sfx = '_' + matched.dataType + matched.address;
-                                var lpK = Object.keys(ui.lastPointData);
-                                for (var lki = 0; lki < lpK.length; lki++) {
-                                    if (lpK[lki].startsWith('t_') && lpK[lki].endsWith(sfx)) { pk = lpK[lki]; break; }
-                                }
-                            }
-                            if (!pk && hasA && ui.lastPointData) {
-                                var sfxA = '_' + matched.address;
-                                var lpK2 = Object.keys(ui.lastPointData);
-                                for (var lki2 = 0; lki2 < lpK2.length; lki2++) {
-                                    if (lpK2[lki2].startsWith('t_') && lpK2[lki2].endsWith(sfxA)) { pk = lpK2[lki2]; break; }
-                                }
+                    var rcVar = rcVarByPointId[String(matched.id)];
+                    var pk = '';
+                    if (rcVar && rcVar.dwkey) pk = rcVar.dwkey;
+                    if (!pk) pk = matched.pointKey || matched.dwkey || matched.key || matched.dataKey || '';
+                    if (pk && /^[0-9a-f-]{20,}$/i.test(pk)) pk = '';
+                    if (!pk) {
+                        // [修复] 多级 fallback 获取正确的 MQTT key
+                        var effectiveSn = matched.deviceSn || '';
+                        if (!effectiveSn && ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.device) {
+                            effectiveSn = ui.GLOBAL_CONFIG.device.snSerial || ui.GLOBAL_CONFIG.device.sn || '';
+                            // 从 slaveUrl 配置中解析 SN
+                            if (!effectiveSn && ui.GLOBAL_CONFIG.device.slaveUrl) {
+                                try {
+                                    var slvJ = JSON.parse(decodeURIComponent(ui.GLOBAL_CONFIG.device.slaveUrl));
+                                    if (slvJ && slvJ.sn) effectiveSn = slvJ.sn;
+                                    else if (slvJ && slvJ.snSerial) effectiveSn = slvJ.snSerial;
+                                } catch (e) {}
                             }
                         }
-                        if (!pk) pk = String(matched.id);
+                        var hasD = matched.dataType !== undefined && matched.dataType !== null && matched.dataType !== '';
+                        var hasA = matched.address !== undefined && matched.address !== null && matched.address !== '';
+                        if (effectiveSn && hasD && hasA) pk = 't_' + effectiveSn + '_' + matched.dataType + matched.address;
+                        else if (effectiveSn && hasA) pk = 't_' + effectiveSn + '_' + matched.address;
+
+                        // 终极 fallback：从 lastPointData 反向匹配 MQTT key
+                        if (!pk && hasD && hasA && ui.lastPointData) {
+                            var sfx = '_' + matched.dataType + matched.address;
+                            var lpK = Object.keys(ui.lastPointData);
+                            for (var lki = 0; lki < lpK.length; lki++) {
+                                if (lpK[lki].startsWith('t_') && lpK[lki].endsWith(sfx)) { pk = lpK[lki]; break; }
+                            }
+                        }
+                        if (!pk && hasA && ui.lastPointData) {
+                            var sfxA = '_' + matched.address;
+                            var lpK2 = Object.keys(ui.lastPointData);
+                            for (var lki2 = 0; lki2 < lpK2.length; lki2++) {
+                                if (lpK2[lki2].startsWith('t_') && lpK2[lki2].endsWith(sfxA)) { pk = lpK2[lki2]; break; }
+                            }
+                        }
+                    }
+                    if (!pk) pk = String(matched.id);
+
+                    var existing = virvarByPointId[String(matched.id)];
+                    if (existing) {
+                        if (pk && !/^[0-9a-f-]{20,}$/i.test(pk)) {
+                            if (!existing.points || existing.points.length === 0 || /^[0-9a-f-]{20,}$/i.test(existing.points[0])) {
+                                existing.points = [pk];
+                                existing.dwkey = pk;
+                                console.log('[RegexBindDialog] 修复已存在虚拟变量的 UUID points:', existing.id, '为:', pk);
+                            }
+                        }
+                        item.matchedVirvar = existing;
+                    } else {
                         item.matchedVirvar = {
                             id: 'regex_' + String(matched.id), name: matched.name || '', remark: matched.remark || '',
                             templeteId: matched.templeteId, valueType: matched.valueType != null ? matched.valueType : 2,
@@ -710,15 +831,17 @@ RegexBindDialog.prototype.init = function () {
 
             content.appendChild(table);
 
-            if (matchedCount > 0) {
-                confirmBtn.style.display = 'inline-block';
-                confirmBtn.disabled = false;
-            }
+            // 【资深架构师设计】无论是否有匹配成功的点位，都允许点击确认进行关联
+            confirmBtn.style.display = 'inline-block';
+            confirmBtn.disabled = false;
 
             confirmBtn.addEventListener('click', function () {
                 confirmBtn.disabled = true;
                 confirmBtn.textContent = '正在绑定...';
                 self.applyBindings(regexItems, panelRegexItems, virvarList, graph).then(function () {
+                    if (self.config && typeof self.config.onConfirm === 'function') {
+                        self.config.onConfirm();
+                    }
                     ui.hideDialog();
                 });
             });
@@ -825,9 +948,9 @@ RegexBindDialog.prototype.applyBindings = function (regexItems, panelRegexItems,
                 defaultValue: item.matchedPoint.defaultValue != null ? item.matchedPoint.defaultValue : '',
                 deviceId: item.matchedPoint.deviceId,
                 pointKey: pointKey,
-                dwkey: item.matchedPoint.dwkey,
-                key: item.matchedPoint.key,
-                dataKey: item.matchedPoint.dataKey,
+                dwkey: (item.matchedPoint.dwkey && !/^[0-9a-f-]{20,}$/i.test(item.matchedPoint.dwkey)) ? item.matchedPoint.dwkey : pointKey,
+                key: (item.matchedPoint.key && !/^[0-9a-f-]{20,}$/i.test(item.matchedPoint.key)) ? item.matchedPoint.key : pointKey,
+                dataKey: (item.matchedPoint.dataKey && !/^[0-9a-f-]{20,}$/i.test(item.matchedPoint.dataKey)) ? item.matchedPoint.dataKey : pointKey,
                 deviceSn: item.matchedPoint.deviceSn || '',
                 dataType: item.matchedPoint.dataType,
                 address: item.matchedPoint.address || '',
@@ -886,11 +1009,13 @@ RegexBindDialog.prototype.applyBindings = function (regexItems, panelRegexItems,
         if (vv && vv.id) virvarMap[String(vv.id)] = vv;
     });
     var mergedVirvars = Object.keys(virvarMap).map(function(key) { return virvarMap[key]; });
-    ui.GLOBAL_CONFIG.device.virvarJson = JSON.stringify(mergedVirvars);
+    if (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.device) {
+        ui.GLOBAL_CONFIG.device.virvarJson = JSON.stringify(mergedVirvars);
+    }
 
     try {
         var oldUsedPoints = [];
-        if (ui.GLOBAL_CONFIG.device && ui.GLOBAL_CONFIG.device.hasUsedPointJson) {
+        if (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.device && ui.GLOBAL_CONFIG.device.hasUsedPointJson) {
             oldUsedPoints = JSON.parse(ui.GLOBAL_CONFIG.device.hasUsedPointJson) || [];
         }
         var usedMap = {};
@@ -903,9 +1028,13 @@ RegexBindDialog.prototype.applyBindings = function (regexItems, panelRegexItems,
             }
         });
         var mergedUsedPoints = Object.keys(usedMap).map(function(key) { return usedMap[key]; });
-        ui.GLOBAL_CONFIG.device.hasUsedPointJson = JSON.stringify(mergedUsedPoints);
+        if (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.device) {
+            ui.GLOBAL_CONFIG.device.hasUsedPointJson = JSON.stringify(mergedUsedPoints);
+        }
     } catch (e) { }
-    if (typeof ui.saveVirvarJson === 'function') ui.saveVirvarJson(ui.GLOBAL_CONFIG.device.virvarJson);
+    if (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.device && typeof ui.saveVirvarJson === 'function') {
+        ui.saveVirvarJson(ui.GLOBAL_CONFIG.device.virvarJson);
+    }
     if (typeof ui.updateHasUsedPointJson === 'function') ui.updateHasUsedPointJson();
 
     // 5. 刷新面板

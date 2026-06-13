@@ -84,11 +84,18 @@ api.saveCollect = function (params) {
     });
 };
 
-api.getConfigurationInfo = function (option) {
+/**
+ * 获取组态的基本配置信息
+ * @param {Object} option - 配置项，必须包含 deviceId 属性
+ * @param {Object} [extraConfig] - 可选的额外 Axios 配置，例如自定义超时时间 timeout 等
+ * @returns {Promise} Axios 请求 Promise 对象
+ */
+api.getConfigurationInfo = function (option, extraConfig = {}) {
     return request({
         url: `/app/none/configuration/${option.deviceId}`,
         method: 'get',
         params: {},
+        ...extraConfig,
     });
 };
 
@@ -108,6 +115,7 @@ api.getHistoryDataBySn = function (params) {
         url: `/app/none/configuration/getHistoryDataBySn`,
         method: 'get',
         params: params,
+        timeout: 15000, // 历史数据查询使用较短超时，避免阻塞实时数据渲染
     });
 };
 

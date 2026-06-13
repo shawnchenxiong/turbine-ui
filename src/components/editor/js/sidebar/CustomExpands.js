@@ -618,7 +618,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
         fns.push(sb.createVertexTemplateEntry(sInfo, 280, 24, '${snSerial} ${deviceName}', '信息栏', null, null, '信息栏', mxUtils.staticImg('/rcscada/menu/ic_menu_info_bar.svg'), ''));
 
         // 进度滑块
-        var sSlider = 'shape=mxgraph.rc.mxRc_progressSlider;whiteSpace=wrap;html=1;fillColor=#FF8800;strokeColor=none;trackColor=#505050;thumbColor=#FF9900;fontColor=#CCCCCC;sliderMin=0;sliderMax=100;sliderValue=37;showThumb=1;opacity=100;ctrlPanel=1;connectable=0;rcDprop=progressSliderValues;sliderTextMode=percent;regexField=;';
+        var sSlider = 'shape=mxgraph.rc.mxRc_progressSlider;whiteSpace=wrap;html=1;fillColor=#FF8800;strokeColor=none;trackColor=#505050;thumbColor=#FF9900;fontColor=#CCCCCC;sliderMin=0;sliderMax=100;sliderValue=37;showThumb=1;opacity=100;ctrlPanel=1;connectable=0;rcDprop=progressSliderValues;sliderTextMode=value;regexField=;';
         fns.push(sb.createVertexTemplateEntry(sSlider, 220, 40, '', '进度滑块', null, null, '进度滑块', mxUtils.staticImg('/rcscada/menu/ic_menu_slider.svg'), ''));
 
         // 圆形指示灯
@@ -670,6 +670,14 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
             'showMinMax=1;showValue=1;fontSize=10;fontColor=#00eeff;' +
             'rcDprop=gaugeValues;regexField=;';
         fns.push(sb.createVertexTemplateEntry(sMiniGauge, 100, 100, '', '圆形迷你仪表盘', null, null, '圆形迷你仪表盘 MiniGauge'));
+
+        // 百分比圆环
+        var sPercentageRing = 'shape=mxgraph.rc.mxRc_percentageRing;html=1;whiteSpace=wrap;opacity=100;ctrlPanel=1;connectable=0;' +
+            'gaugeMin=0;gaugeMax=100;gaugeValue=58.34;gaugeUnit=%;gaugeValueMode=percent;' +
+            'ringColor=#53f8f5;bgColor=#163460;innerColor=none;' +
+            'showValue=1;fontSize=14;fontColor=#53f8f5;' +
+            'rcDprop=gaugeValues;rcSprop=gaugeMin,gaugeMax,gaugeValueMode;regexField=;';
+        fns.push(sb.createVertexTemplateEntry(sPercentageRing, 100, 100, '', '百分比圆环', null, null, '百分比圆环'));
 
         // 旋钮组件
         var sKnob = 'shape=mxgraph.rc.mxRc_panelKnob;html=1;whiteSpace=wrap;opacity=100;ctrlPanel=1;connectable=0;' +
@@ -935,6 +943,15 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
             }
             return div;
         }));
+
+        // 轮播窗口组件 - 支持图片和组态页面轮播
+        defaultImg = `/rcscada/menu/ic_menu_carousel.svg`;
+        s = `shape=mxgraph.rc.mxRc_carouselWindow;readonly=1;igBackground=1;igStroke=1;igRound=1;`
+            + `rcSprop=carouselPages,carouselInterval,carouselAutoPlay,carouselShowArrows,carouselShowDots;`
+            + `carouselPages=[];carouselInterval=5000;carouselAutoPlay=1;carouselShowArrows=1;carouselShowDots=1;`
+            + `html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=#409eff;fillColor=#f0f0f0;`
+            + `title=轮播窗口;opacity=100;verticalLabelPosition=bottom;verticalAlign=top;`;
+        fns.push(this.createVertexTemplateEntry(s, 400, 300, '', '轮播窗口', true, '', '', mxUtils.staticImg(defaultImg), ''));
 
         this.addPaletteFunctions('mxRc_stateSwitch', '变量控制', null == expand || expand, fns);
     };

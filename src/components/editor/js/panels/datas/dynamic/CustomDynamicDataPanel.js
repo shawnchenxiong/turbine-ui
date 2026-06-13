@@ -165,8 +165,22 @@ ${(prop.hasVirvar || prop.dpropKey === 'singleDataBindValues') ? `<div class="rc
             }, mxUtils.bind(this, function () {
                 return this.prop.virvarId;
             }), mxUtils.bind(this, function (virvarId, virvar, regexFunction) {
+                // 清除之前的变量信息，更新变量地址、uuid 等信息
+                delete this.prop.pointId;
+                delete this.prop.address;
+                delete this.prop.sxDeviceId;
+                delete this.prop.deviceId;
+                delete this.prop.dwkey;
+
                 if (virvarId !== undefined && virvarId !== null) {
                     this.prop.virvarId = virvarId;
+                }
+                if (virvar) {
+                    this.prop.pointId = virvar.pointId || null;
+                    this.prop.address = virvar.address || null;
+                    this.prop.sxDeviceId = virvar.sxDeviceId || virvar.deviceId || null;
+                    this.prop.deviceId = virvar.sxDeviceId || virvar.deviceId || null;
+                    this.prop.dwkey = virvar.dwkey || null;
                 }
                 if (regexFunction !== undefined) {
                     this.prop.regexFunction = regexFunction;
@@ -631,8 +645,22 @@ CustomDynamicDataPanel.prototype.initFormulaPanel = function () {
                 return variable.virvarId || '';
             }),
             mxUtils.bind(this, function (virvarId, virvar, regexFunction) {
+                // 清除之前的变量信息，更新变量地址、uuid 等信息
+                delete variable.pointId;
+                delete variable.address;
+                delete variable.sxDeviceId;
+                delete variable.deviceId;
+                delete variable.dwkey;
+
                 if (virvarId !== undefined && virvarId !== null) {
                     variable.virvarId = virvarId;
+                }
+                if (virvar) {
+                    variable.pointId = virvar.pointId || null;
+                    variable.address = virvar.address || null;
+                    variable.sxDeviceId = virvar.sxDeviceId || virvar.deviceId || null;
+                    variable.deviceId = virvar.sxDeviceId || virvar.deviceId || null;
+                    variable.dwkey = virvar.dwkey || null;
                 }
                 if (regexFunction !== undefined) {
                     variable.regexFunction = regexFunction;
@@ -1207,8 +1235,26 @@ CustomDynamicDataPanel.prototype.initThreeAnimPanel = function () {
                 }, function () {
                     return prop.cons[idx].virvarId;
                 }, function (virvarId, virvar, regexFunction) {
+                    const con = prop.cons[idx];
+                    // 清除之前的变量信息，更新变量地址、uuid 等信息
+                    delete con.pointId;
+                    delete con.address;
+                    delete con.sxDeviceId;
+                    delete con.deviceId;
+                    delete con.dwkey;
+
                     if (virvarId !== undefined && virvarId !== null) {
-                        prop.cons[idx].virvarId = virvarId;
+                        con.virvarId = virvarId;
+                    }
+                    if (virvar) {
+                        con.pointId = virvar.pointId || null;
+                        con.address = virvar.address || null;
+                        con.sxDeviceId = virvar.sxDeviceId || virvar.deviceId || null;
+                        con.deviceId = virvar.sxDeviceId || virvar.deviceId || null;
+                        con.dwkey = virvar.dwkey || null;
+                    }
+                    if (regexFunction !== undefined) {
+                        con.regexFunction = regexFunction;
                     }
                     syncVirvarIds();
                     self.autoSave();
@@ -1746,8 +1792,22 @@ CustomDynamicDataPanel.prototype.initMultiVarStatePanel = function () {
                         return variable.virvarId || '';
                     }),
                     mxUtils.bind(this, function (virvarId, virvar, regexFunction) {
+                        // 清除之前的变量信息，更新变量地址、uuid 等信息
+                        delete variable.pointId;
+                        delete variable.address;
+                        delete variable.sxDeviceId;
+                        delete variable.deviceId;
+                        delete variable.dwkey;
+
                         if (virvarId !== undefined && virvarId !== null) {
                             variable.virvarId = virvarId;
+                        }
+                        if (virvar) {
+                            variable.pointId = virvar.pointId || null;
+                            variable.address = virvar.address || null;
+                            variable.sxDeviceId = virvar.sxDeviceId || virvar.deviceId || null;
+                            variable.deviceId = virvar.sxDeviceId || virvar.deviceId || null;
+                            variable.dwkey = virvar.dwkey || null;
                         }
                         if (regexFunction !== undefined) {
                             variable.regexFunction = regexFunction;
@@ -1957,11 +2017,26 @@ CustomDynamicDataPanel.prototype.initMultiVarStatePanel = function () {
                     }, mxUtils.bind(this, function () {
                         return prop.cons[i].virvarId;
                     }), mxUtils.bind(this, function (virvarId, virvar, regexFunction) {
+                        const con = prop.cons[i];
+                        // 清除之前的变量信息，更新变量地址、uuid 等信息
+                        delete con.pointId;
+                        delete con.address;
+                        delete con.sxDeviceId;
+                        delete con.deviceId;
+                        delete con.dwkey;
+
                         if (virvarId !== undefined && virvarId !== null) {
-                            prop.cons[i].virvarId = virvarId;
+                            con.virvarId = virvarId;
+                        }
+                        if (virvar) {
+                            con.pointId = virvar.pointId || null;
+                            con.address = virvar.address || null;
+                            con.sxDeviceId = virvar.sxDeviceId || virvar.deviceId || null;
+                            con.deviceId = virvar.sxDeviceId || virvar.deviceId || null;
+                            con.dwkey = virvar.dwkey || null;
                         }
                         if (regexFunction !== undefined) {
-                            prop.cons[i].regexFunction = regexFunction;
+                            con.regexFunction = regexFunction;
                         }
                         syncVirvarIds();
                         self.autoSave();

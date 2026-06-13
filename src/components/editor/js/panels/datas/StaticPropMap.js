@@ -235,8 +235,8 @@ export const StaticPointPropMap = {
         valDisable: true,
         cons: [
             { label: '静止', cot: 0, min: null, max: null, val: 0 },
-            { label: '正常', cot: 0, min: null, max: null, val: 1 },
-            { label: '慢速', cot: 0, min: null, max: null, val: 2 },
+            { label: '慢速', cot: 0, min: null, max: null, val: 1 },
+            { label: '正常', cot: 0, min: null, max: null, val: 2 },
             { label: '快速', cot: 0, min: null, max: null, val: 3 },
         ],
         // props: ['flowFluidWidth','flowFluidColor','flowPipWidth','flowPipDashWidth','flowPipColor','flowDirection', 'pipRound', 'flowRound'],
@@ -370,6 +370,31 @@ export const StaticPointPropMap = {
         ],
         props: ['twinkleSpeed', 'twinkleCustomSpeed'],
         category: 'anim',
+    },
+    'hoverEvent': { // 悬停事件
+        hasSaveClear: true,
+        hasVirvar: false,
+        dpropKey: 'hoverEvent',
+        name: '悬停事件',
+        consType: 3,
+        category: 'event',
+        clickType: null,
+        ctrlType: null,
+        pointKey: null,
+        pointValueDirect: null,
+        pointValueVirvarId: null,
+        pointValueConsProp: {
+            valType: 'input',
+            fixed: false,
+            hasLabelCol: false,
+            valDisable: false,
+            cons: [
+                { cot: 0, min: null, max: null, val: null },
+            ]
+        },
+        commandContent: null,
+        changePageId: null,
+        outerLink: null,
     },
     'singleClickEvent': { // 单击事件
         hasSaveClear: true,
@@ -687,7 +712,7 @@ export const StaticPointPropMap = {
         dpropKey: 'progressSliderValues',
         virvarId: null,
         name: '进度滑块',
-        outputType: 1, // 默认百分比输出
+        outputType: 0, // 默认原值输出
         key: 'style:sliderValue',
         consType: 4,
         prefix: null,
@@ -1244,7 +1269,7 @@ export const StaticStylePropMap = {
         name: '数值显示',
         type: 'select',
         key: 'sliderTextMode',
-        defVal: 'percent',
+        defVal: 'value',
         config: {
             options: [
                 { key: 'value', title: '原值输出' },
@@ -1788,10 +1813,28 @@ export const StaticStylePropMap = {
             falseLabel: '关闭'
         },
     },
+    // 流动条动画表现类型选择：normal(普通虚线流动), glow(发光亮闪流动), arrow(箭头流向流动), light(高亮光点穿梭)
+    'flowType': {
+        name: '流动条类型',
+        type: 'select',
+        key: 'flowType',
+        defVal: 'normal',
+        config: {
+            options: [
+                { key: 'normal', title: '普通' },
+                { key: 'glow', title: '发光' },
+                { key: 'arrow', title: '箭头' },
+                { key: 'light', title: '粒子穿梭' }
+            ]
+        },
+    },
+    // 发光频率输入框，仅在流动条类型为“发光”(glow)时展示
     'glowSpeed': {
         name: '发光频率',
         type: 'input',
         key: 'glowSpeed',
+        dependsOn: 'flowType',
+        dependsValue: 'glow',
         config: {
             type: 'number',
             min: 0.1,
@@ -1801,6 +1844,78 @@ export const StaticStylePropMap = {
             decimal: true,
             required: false,
             unit: '次/秒',
+        },
+    },
+    // ── 箭头模式专属属性（仅当 flowType=arrow 时显示）──
+    'arrowTrailWidth': {
+        name: '轨迹宽度',
+        type: 'input',
+        key: 'arrowTrailWidth',
+        dependsOn: 'flowType',
+        dependsValue: 'arrow',
+        config: {
+            type: 'number',
+            min: 1,
+            max: 50,
+            step: 1,
+            hideStep: false,
+            decimal: false,
+            required: false,
+            unit: 'px',
+        },
+    },
+    'arrowTrailColor': {
+        name: '轨迹颜色',
+        type: 'color',
+        key: 'arrowTrailColor',
+        dependsOn: 'flowType',
+        dependsValue: 'arrow',
+        config: {
+            required: false,
+        },
+    },
+    'arrowWidth': {
+        name: '箭头宽度',
+        type: 'input',
+        key: 'arrowWidth',
+        dependsOn: 'flowType',
+        dependsValue: 'arrow',
+        config: {
+            type: 'number',
+            min: 2,
+            max: 80,
+            step: 1,
+            hideStep: false,
+            decimal: false,
+            required: false,
+            unit: 'px',
+        },
+    },
+    'arrowLength': {
+        name: '箭头长度',
+        type: 'input',
+        key: 'arrowLength',
+        dependsOn: 'flowType',
+        dependsValue: 'arrow',
+        config: {
+            type: 'number',
+            min: 10,
+            max: 500,
+            step: 5,
+            hideStep: false,
+            decimal: false,
+            required: false,
+            unit: 'px',
+        },
+    },
+    'arrowColor': {
+        name: '箭头颜色',
+        type: 'color',
+        key: 'arrowColor',
+        dependsOn: 'flowType',
+        dependsValue: 'arrow',
+        config: {
+            required: false,
         },
     },
     'troughBubbles': {
@@ -2221,6 +2336,7 @@ export const StaticStylePropMap = {
         name: '数值模式',
         type: 'select',
         key: 'gaugeValueMode',
+        defVal: 'percent',
         config: {
             options: [
                 { key: 'raw', title: '原值' },
@@ -3029,6 +3145,7 @@ export const StaticStylePropMap = {
             unit: 'px',
         },
     },
+
     'fillColor': {
         name: '填充颜色',
         type: 'color',
@@ -3299,6 +3416,128 @@ export const StaticStylePropMap = {
         defVal: '0.15',
         config: { type: 'number', placeholder: '比例 0.05~0.3', step: 0.01, min: 0.05, max: 0.3 }
     },
+    // ── SVG热区层样式属性 ──────────────────────
+    'hotzoneFillColor': {
+        name: '填充颜色',
+        type: 'color',
+        key: 'hotzoneFillColor',
+        defVal: '#0078FF',
+        config: {}
+    },
+    'hotzoneHoverFillColor': {
+        name: '高亮填充颜色',
+        type: 'color',
+        key: 'hotzoneHoverFillColor',
+        defVal: '#0078FF',
+        config: {}
+    },
+    'hotzoneStrokeColor': {
+        name: '边框颜色',
+        type: 'color',
+        key: 'hotzoneStrokeColor',
+        defVal: '#0078FF',
+        config: {}
+    },
+    'hotzoneStrokeWidth': {
+        name: '边框宽度',
+        type: 'input',
+        key: 'hotzoneStrokeWidth',
+        defVal: '2',
+        config: { type: 'number', min: 0, max: 20, placeholder: '边框宽度' }
+    },
+    'hotzoneOpacity': {
+        name: '默认透明度',
+        type: 'input',
+        key: 'hotzoneOpacity',
+        defVal: '30',
+        config: { type: 'number', min: 0, max: 100, placeholder: '0-100' }
+    },
+    'hotzoneHoverOpacity': {
+        name: '悬停透明度',
+        type: 'input',
+        key: 'hotzoneHoverOpacity',
+        defVal: '70',
+        config: { type: 'number', min: 0, max: 100, placeholder: '0-100' }
+    },
+    'hotzoneEditBtn': {
+        name: '编辑形状',
+        type: 'button',
+        key: 'hotzoneEditBtn',
+        defVal: '',
+        config: {},
+        onClick: function(cell, graph, editorUi) {
+            window.__hotzoneStartDraw(cell);
+        }
+    },
+    'flowLineEditBtn': {
+        name: '编辑轨迹',
+        type: 'button',
+        key: 'flowLineEditBtn',
+        defVal: '',
+        config: {},
+        onClick: function(cell, graph, editorUi) {
+            if (window.__svgFlowLineStartDraw) {
+                window.__svgFlowLineStartDraw(cell);
+            }
+        }
+    },
+
+    // ── 轮播窗口组件 (mxRc_carouselWindow) 属性 ──────────────────────
+    'carouselPages': {
+        name: '编辑轮播页',
+        type: 'button',
+        key: 'carouselPages',
+        defVal: '',
+        config: {},
+        onClick: function(cell, graph, editorUi) {
+            if (window.__carouselWindowEditPages) {
+                window.__carouselWindowEditPages(cell, graph, editorUi);
+            }
+        }
+    },
+    'carouselInterval': {
+        name: '播放间隔(ms)',
+        type: 'input',
+        key: 'carouselInterval',
+        defVal: '5000',
+        config: { type: 'number', min: 1000, max: 60000, step: 1000 }
+    },
+    'carouselAutoPlay': {
+        name: '自动播放',
+        type: 'select',
+        key: 'carouselAutoPlay',
+        defVal: '1',
+        config: {
+            options: [
+                { key: '1', title: '开启' },
+                { key: '0', title: '关闭' }
+            ]
+        }
+    },
+    'carouselShowArrows': {
+        name: '显示箭头',
+        type: 'select',
+        key: 'carouselShowArrows',
+        defVal: '1',
+        config: {
+            options: [
+                { key: '1', title: '显示' },
+                { key: '0', title: '隐藏' }
+            ]
+        }
+    },
+    'carouselShowDots': {
+        name: '显示圆点',
+        type: 'select',
+        key: 'carouselShowDots',
+        defVal: '1',
+        config: {
+            options: [
+                { key: '1', title: '显示' },
+                { key: '0', title: '隐藏' }
+            ]
+        }
+    }
 };
 
 StaticStylePropMap['mxgraph.rc.mxRc_3dSevenSegmentDisplay'] = {
