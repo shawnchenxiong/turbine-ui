@@ -27,3 +27,26 @@ dist-ssr
 SFTP.json
 .env.local
 .env.*.local
+*.bak
+
+# === 本地大型资源 / 3D 模型（体积过大，仅保留本地，不纳入版本控制）===
+# 3D 模型目录与本地素材目录
+public/models/
+scratch/
+maps/
+/1/
+# 3D 模型源文件
+*.fbx
+*.glb
+*.gltf
+# 3D 纹理 / 散落素材图（本地素材）
+Lime._*
+3d66Model-*
+_3d66Model-*
+77ef3131af874e68ade03df9950c76ce.gif
+1.png
+1.awebp
+2.png
+wind.png
+# 本地文档（架构草案，按需自行纳入版本控制）
+plan.md

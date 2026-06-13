@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <!-- 泵站图标 - 紧凑建筑 + 水泵符号 -->
+  <!-- 颜色方案: 深蓝半透明主体(#0a2a4a) + 青色发光轮廓(#00d4ff) -->
+
+  <defs>
+    <!-- 青色外发光滤镜 -->
+    <filter id="ps-glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- 建筑主体渐变 -->
+    <linearGradient id="ps-body-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0a2a4a" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#061a2e" stop-opacity="0.85"/>
+    </linearGradient>
+  </defs>
+
+  <g filter="url(#ps-glow)">
+    <!-- 泵站建筑主体 -->
+    <rect x="12" y="30" width="72" height="50" rx="3"
+          fill="url(#ps-body-grad)" stroke="#00d4ff" stroke-width="1.8"/>
+
+    <!-- 屋顶 -->
+    <polygon points="8,30 48,12 88,30"
+             fill="#0a2a4a" fill-opacity="0.9" stroke="#00d4ff" stroke-width="1.5" stroke-linejoin="round"/>
+
+    <!-- 水泵符号 - 中心圆（泵体） -->
+    <circle cx="48" cy="52" r="14" fill="none" stroke="#00d4ff" stroke-width="2"/>
+
+    <!-- 泵叶轮 - 三片叶片旋转样式 -->
+    <line x1="48" y1="38" x2="48" y2="52" stroke="#00d4ff" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="36" y1="59" x2="48" y2="52" stroke="#00d4ff" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="60" y1="59" x2="48" y2="52" stroke="#00d4ff" stroke-width="1.5" stroke-linecap="round"/>
+
+    <!-- 泵中心点 -->
+    <circle cx="48" cy="52" r="3" fill="#00d4ff" fill-opacity="0.6"/>
+
+    <!-- 进水管道（左侧） -->
+    <rect x="4" y="48" width="14" height="8" rx="1"
+          fill="#0a2a4a" fill-opacity="0.7" stroke="#00d4ff" stroke-width="1.2"/>
+    <!-- 进水箭头指示 -->
+    <polyline points="8,52 12,50 12,54" fill="none" stroke="#00d4ff" stroke-width="1" stroke-opacity="0.7"/>
+
+    <!-- 出水管道（右侧） -->
+    <rect x="78" y="48" width="14" height="8" rx="1"
+          fill="#0a2a4a" fill-opacity="0.7" stroke="#00d4ff" stroke-width="1.2"/>
+    <!-- 出水箭头指示 -->
+    <polyline points="84,52 88,50 88,54" fill="none" stroke="#00d4ff" stroke-width="1" stroke-opacity="0.7"/>
+
+    <!-- 底部基座 -->
+    <rect x="16" y="76" width="64" height="6" rx="1"
+          fill="#0a2a4a" fill-opacity="0.7" stroke="#00d4ff" stroke-width="1" stroke-opacity="0.5"/>
+
+    <!-- 建筑窗户装饰 -->
+    <rect x="20" y="36" width="8" height="6" rx="1"
+          fill="none" stroke="#00d4ff" stroke-width="0.8" stroke-opacity="0.5"/>
+    <rect x="68" y="36" width="8" height="6" rx="1"
+          fill="none" stroke="#00d4ff" stroke-width="0.8" stroke-opacity="0.5"/>
+  </g>
+</svg>
