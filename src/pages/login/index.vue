@@ -2,8 +2,8 @@
   <div class="login-container">
     <!-- 中间标题横条 -->
     <div class="title-bar">
-      <div class="title-cn">鹤问湖水质净化厂综合管理系统</div>
-      <div class="title-en">Hewenhu Water Purification Plant Management System</div>
+      <div class="title-cn">{{ appNameCn }}</div>
+      <div class="title-en">{{ appNameEn }}</div>
     </div>
 
     <!-- 右侧：登录表单 -->
@@ -123,6 +123,10 @@ const route = useRoute()
 // Store
 const tenantStore = useTenantStore()
 const userStore = useUserStore()
+
+// 系统名称（从 .env 配置读取，未配置时回退到默认值）
+const appNameCn = import.meta.env.VITE_APP_NAME_CN || '鹤问湖水质净化厂综合管理系统'
+const appNameEn = import.meta.env.VITE_APP_NAME_EN || 'Hewenhu Water Purification Plant Management System'
 
 // 响应式数据
 const loading = ref(false)

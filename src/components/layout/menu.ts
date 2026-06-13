@@ -41,10 +41,7 @@ export const pvMenuList = [
   {
     id: 'pv-maintenance',
     name: '报表查询',
-    children: [
-      { id: 'pv-report-statistics', name: '统计报表', path: '/pv/report/statistics' },
-      { id: 'pv-report-custom', name: '自定义报表', path: '/pv/report/custom' },
-    ],
+    children: [], // 动态加载
   },
   {
     id: 'pv-user-management',
@@ -112,10 +109,7 @@ export const esMenuList = [
   {
     id: 'es-maintenance',
     name: '报表查询',
-    children: [
-      { id: 'es-report-statistics', name: '统计报表', path: '/es/report/statistics' },
-      { id: 'es-report-custom', name: '自定义报表', path: '/es/report/custom' },
-    ],
+    children: [], // 动态加载
   },
   {
     id: 'es-user-management',

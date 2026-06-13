@@ -116,6 +116,9 @@ const router = createRouter({
   routes,
 })
 
+// 应用标题（来自 .env 的 VITE_APP_TITLE，未配置时回退默认值）
+const APP_TITLE = import.meta.env.VITE_APP_TITLE || '鹤问湖水质净化厂'
+
 // 路由守卫
 router.beforeEach((to, _from, next) => {
   if (to.path.startsWith('/pv')) {
@@ -134,7 +137,7 @@ router.beforeEach((to, _from, next) => {
     document.title = '多能互补场景演示'
   } else {
     const phaseLabel = to.path.startsWith('/es') ? '（二期）' : ''
-    document.title = `${to.meta.title || '鹤问湖水质净化厂'}${phaseLabel} - 鹤问湖水质净化厂`
+    document.title = `${to.meta.title || APP_TITLE}${phaseLabel} - ${APP_TITLE}`
   }
 
   // 权限验证（使用 localStorage 的登录标记或 token）

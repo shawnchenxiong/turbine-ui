@@ -419,6 +419,7 @@ import MessageCenter from '@/components/common/MessageCenter.vue'
 import TagsView from '@/components/layout/TagsView.vue'
 import { getMessageStatistics } from '@/api/common/messageCenterApi'
 import { getScadaList } from '@/api/scadaApi'
+import { getReportOptions } from '@/api/reportApi'
 import { pvMenuList, esMenuList } from './menu'
 import { getAllMonitorList, transformToMenuItems, type ProcessMenuItem } from '@/api/monitorApi'
 
@@ -513,6 +514,19 @@ const fetchScadaList = async () => {
   }
 }
 
+// 获取动态报表列表
+const reportMenus = ref<any[]>([])
+const fetchReportList = async () => {
+  try {
+    const res = await getReportOptions()
+    if (res.data && (res.data.code === 0 || res.data.code === 200 || res.data.success)) {
+      reportMenus.value = res.data.result || res.data.data || []
+    }
+  } catch (error) {
+    console.error('获取报表列表失败:', error)
+  }
+}
+
 // ==================== 二期工艺流程动态菜单 ====================
 /** 后端返回的二期工艺流程菜单项 */
 const esMonitorMenus = ref<ProcessMenuItem[]>([])
@@ -591,6 +605,28 @@ const menuList = computed(() => {
           })
           break
         }
+      }
+    }
+  }
+
+  // === 动态注入报表菜单 ===
+  if (reportMenus.value.length > 0) {
+    for (const menu of finalMenu) {
+      if (menu.id === 'pv-maintenance' || menu.id === 'es-maintenance' || menu.id === 'turbine-maintenance') {
+        // 清空原有的静态报表菜单
+        menu.children = []
+        reportMenus.value.forEach((report: any) => {
+          let basePath = '/pv'
+          if (menu.id === 'es-maintenance') basePath = '/es'
+          if (menu.id === 'turbine-maintenance') basePath = '/turbine'
+          
+          menu.children.push({
+            id: `report-${report.id}`,
+            name: report.name,
+            path: `${basePath}/report/${report.id}`
+          })
+        })
+        break
       }
     }
   }
@@ -692,6 +728,11 @@ const updateMenuState = () => {
   // 更新一级菜单激活状态
   for (const topMenu of menuList.value) {
     if (topMenu.path && currentPath.startsWith(topMenu.path)) {
+      activeMenu.value = topMenu.id
+      break
+    }
+    // 特殊处理报表查询（因为其 ID 是 pv-maintenance，但路径包含 report）
+    if ((topMenu.id === 'pv-maintenance' || topMenu.id === 'es-maintenance' || topMenu.id === 'turbine-maintenance') && currentPath.includes('/report/')) {
       activeMenu.value = topMenu.id
       break
     }
@@ -989,6 +1030,7 @@ onMounted(() => {
   systemStore.restoreFromStorage()
   
   fetchScadaList()
+  fetchReportList()
   fetchEsMonitorMenu() // 加载二期工艺流程动态菜单
   updateMenuState()
   loadUnreadMessageCount()
