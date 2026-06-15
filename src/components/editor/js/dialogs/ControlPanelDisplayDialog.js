@@ -740,7 +740,9 @@ ControlPanelDisplayDialog.prototype.applyRegexBindings = async function (graph) 
 
     // [兼容性修复] 检测旧版 staticBindings 是否缺少 deviceId 或 dataType
     if (staticBindings && staticBindings.length > 0) {
-        const isOldVersion = staticBindings.some(b => b.rawPoint && (!b.rawPoint.deviceId || !b.rawPoint.dataType));
+        // 资深全栈架构师安全检查：检查点位信息是否完全缺失（即 undefined），防范老版本导出数据缺项。
+        // 对于直接挂在主设备下而没有子设备ID的物理变量，deviceId 字段其值可能为 null，这不属于未定义的旧版数据，因此应该被认定为有效绑定。
+        const isOldVersion = staticBindings.some(b => b.rawPoint && (b.rawPoint.deviceId === undefined || b.rawPoint.dataType === undefined));
         if (isOldVersion) {
             console.warn('[正则绑定-兼容] 检测到控制面板绑定的旧缓存数据（缺少 deviceId 或 dataType），已忽略旧缓存并强制重新进行网络匹配');
             staticBindings = null; // 忽略不完整的静态绑定，强制走 allPoints 匹配

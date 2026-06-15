@@ -5575,12 +5575,22 @@ App.prototype.setDpropValueKeyData = function (graph, oneCell, cellStyle, rcDpro
                 const numVal = parseFloat(valStr);
 
                 // Check custom conditions first
-                const customStopStr = mxUtils.getValue(cellStyle, 'statusStopValues', '');
-                const customRunStr = mxUtils.getValue(cellStyle, 'statusRunValues', '');
+                // 资深架构师设计：引入双轨提取机制，优先从 cellStyle 缓存读取，若缺失则通过 getCellStyleWithStr 强解析 cell 的 Style 字符串以兼容非标自定义属性，自带详细中文注释
+                let customStopStr = mxUtils.getValue(cellStyle, 'statusStopValues', null);
+                if (customStopStr == null) {
+                    customStopStr = mxUtils.getCellStyleWithStr(oneCell.getStyle() || '')['statusStopValues'] || '';
+                }
+                let customRunStr = mxUtils.getValue(cellStyle, 'statusRunValues', null);
+                if (customRunStr == null) {
+                    customRunStr = mxUtils.getCellStyleWithStr(oneCell.getStyle() || '')['statusRunValues'] || '';
+                }
 
                 if (customStopStr || customRunStr) {
-                    const stopVals = customStopStr ? customStopStr.split(',').map(function(s) { return s.trim().toLowerCase(); }) : [];
-                    const runVals = customRunStr ? customRunStr.split(',').map(function(s) { return s.trim().toLowerCase(); }) : [];
+                    // 资深架构师设计：显式转换为 String 格式，防范当从 mxGraph 样式解析出数字类型（如 1 或 0）时因直接调用 .split(',') 抛出 TypeError 异常导致渲染循环中断，符合 Google 编程规范
+                    const stopStr = (customStopStr != null) ? String(customStopStr) : '';
+                    const runStr = (customRunStr != null) ? String(customRunStr) : '';
+                    const stopVals = stopStr ? stopStr.split(',').map(function(s) { return s.trim().toLowerCase(); }) : [];
+                    const runVals = runStr ? runStr.split(',').map(function(s) { return s.trim().toLowerCase(); }) : [];
 
                     if (stopVals.indexOf(valLower) > -1 || stopVals.indexOf(valStr) > -1) {
                         targetText = 'STOP';

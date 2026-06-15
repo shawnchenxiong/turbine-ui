@@ -109,8 +109,8 @@
               :total="total"
               layout="prev, pager, next, sizes, jumper"
               small
-              @current-change="loadHistoryAlarms"
-              @size-change="loadHistoryAlarms"
+              @current-change="handlePageChange"
+              @size-change="handleSizeChange"
             />
           </div>
         </div>
@@ -194,6 +194,12 @@ const detailVisible = ref(false)
 const selectedAlarm = ref<DeviceLogItem | null>(null)
 const alarmList = ref<DeviceLogItem[]>([])
 
+// ==================== 分页缓存与自适应策略 ====================
+// 是否为前端分页（当后端未进行正确的分页，一次性返回大量数据时开启）
+const isClientSidePagination = ref(false)
+// 缓存的完整历史告警列表（在前端分页模式下使用）
+const allAlarmsCache = ref<DeviceLogItem[]>([])
+
 // ==================== 工具方法 ====================
 const getLevelText = (level: number | string) => {
   const levelNum = typeof level === 'string' ? parseInt(level) : level;
@@ -207,11 +213,26 @@ const formatType = (type: string | number) => {
 };
 
 // ==================== 真实API：加载事件记录列表 ====================
-async function loadHistoryAlarms() {
+/**
+ * 加载历史告警列表数据
+ * @param options.isPageChange 是否仅是翻页操作。如果是前端分页且仅是翻页，则直接从本地缓存中读取数据
+ */
+async function loadHistoryAlarms(options: { isPageChange?: boolean } = {}) {
+  // 在前端分页模式下，如果只是翻页，直接使用本地缓存进行裁剪渲染，避免重复请求
+  if (options.isPageChange && isClientSidePagination.value) {
+    const start = (currentPage.value - 1) * pageSize.value
+    const end = currentPage.value * pageSize.value
+    alarmList.value = allAlarmsCache.value.slice(start, end)
+    return
+  }
+
   loading.value = true
   try {
+    // 构造请求参数，传入多种可能的分页参数名，最大程度争取后端分页支持
     const params: Record<string, any> = {
       page: currentPage.value,
+      pageNo: currentPage.value,
+      pageNum: currentPage.value,
       pageSize: pageSize.value,
     }
     if (filter.value.source) params.source = filter.value.source
@@ -220,38 +241,68 @@ async function loadHistoryAlarms() {
     if (filter.value.isConfirm !== '') params.isConfirm = filter.value.isConfirm
 
     const raw: any = await request.get('/api/operation-logs/alarmList', { params })
-    let list: DeviceLogItem[] = [];
-    let tot = 0;
+    let list: DeviceLogItem[] = []
+    let tot = 0
     
     if (raw) {
       if (raw.code === 200) {
         if (raw.data && Array.isArray(raw.data.records)) {
-          list = raw.data.records;
-          tot = raw.data.total;
+          list = raw.data.records
+          tot = raw.data.total
         } else if (Array.isArray(raw.data)) {
-          list = raw.data;
-          tot = raw.total || list.length;
+          list = raw.data
+          tot = raw.total || list.length
         } else if (raw.result && Array.isArray(raw.result.data)) {
-          list = raw.result.data;
-          tot = raw.result.total || list.length;
+          list = raw.result.data
+          tot = raw.result.total || list.length
         } else if (raw.result && Array.isArray(raw.result.records)) {
-          list = raw.result.records;
-          tot = raw.result.total || list.length;
+          list = raw.result.records
+          tot = raw.result.total || list.length
         }
       } else if (Array.isArray(raw)) {
-        list = raw;
-        tot = raw.length;
+        list = raw
+        tot = raw.length
       }
     }
 
-    alarmList.value = list
-    total.value = tot
+    // 自适应判定：若返回的数据长度大于请求的每页条数，说明后端未做真正的分页过滤，返回了全量数据
+    if (list.length > pageSize.value) {
+      isClientSidePagination.value = true
+      allAlarmsCache.value = list
+      total.value = list.length
+      
+      // 前端进行裁剪分页，避免一次性向 DOM 树插入成千上万条数据导致浏览器崩溃
+      const start = (currentPage.value - 1) * pageSize.value
+      const end = currentPage.value * pageSize.value
+      alarmList.value = list.slice(start, end)
+    } else {
+      // 若返回的数据长度小于等于单页大小，视为后端支持并正确执行了分页，或者总数据量较少
+      isClientSidePagination.value = false
+      allAlarmsCache.value = []
+      alarmList.value = list
+      total.value = tot
+    }
   } catch (error: any) {
     console.error('[事件记录] 加载失败:', error)
     ElMessage.error('获取事件记录列表失败')
   } finally {
     loading.value = false
   }
+}
+
+/**
+ * 翻页事件处理
+ */
+const handlePageChange = () => {
+  loadHistoryAlarms({ isPageChange: true })
+}
+
+/**
+ * 单页容量改变事件处理
+ */
+const handleSizeChange = () => {
+  currentPage.value = 1
+  loadHistoryAlarms({ isPageChange: false })
 }
 
 // ==================== 事件处理 ====================

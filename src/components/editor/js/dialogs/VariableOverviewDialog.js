@@ -1419,6 +1419,17 @@ VariableOverviewDialog.prototype.runRegexFix = async function () {
                                testRegexMatch(fItem.field, pt.name) || 
                                testRegexMatch(fItem.field, pt.remark);
                     });
+                    
+                    // 资深全栈架构师安全设计：若正则匹配未命中，且老版本存在已保存的有效绑定字段，则自动补全老版本点位，防止点位绑定丢失
+                    var matchedFromOld = false;
+                    if (!matchedPoint && oldBinding && oldBinding.matched && oldBinding.rawPoint) {
+                        matchedPoint = oldBinding.rawPoint;
+                        if (oldBinding.pointKey && !matchedPoint.dwkey) {
+                            matchedPoint.dwkey = oldBinding.pointKey;
+                        }
+                        matchedFromOld = true;
+                    }
+                    
                     var newAddress = matchedPoint ? (matchedPoint.dwkey || matchedPoint.pointKey || matchedPoint.key || matchedPoint.dataKey || '(无key)') : '(未匹配到)';
                     
                     details.push({
@@ -1426,7 +1437,8 @@ VariableOverviewDialog.prototype.runRegexFix = async function () {
                         regex: fItem.field,
                         oldAddress: oldAddress,
                         newAddress: newAddress,
-                        matched: !!matchedPoint
+                        matched: !!matchedPoint,
+                        matchedFromOld: matchedFromOld
                     });
                 });
             }
@@ -1467,6 +1479,9 @@ VariableOverviewDialog.prototype.runRegexFix = async function () {
                                          diffStyle = 'background-color:#feffe6;font-weight:bold;color:#d46b08;';
                                      }
                                      var newAddrText = d.matched ? d.newAddress : '<span style="color:#f5222d;">' + d.newAddress + '</span>';
+                                     if (d.matchedFromOld) {
+                                         newAddrText += ' <span style="color:#52c41a;font-size:10px;">(已自动补全老版本)</span>';
+                                     }
                                      return '<tr style="border-bottom:1px solid #f0f0f0;' + diffStyle + '">' +
                                             '<td style="padding:6px;border:1px solid #e8e8e8;">' + mxUtils.htmlEntities(d.title) + '</td>' +
                                             '<td style="padding:6px;border:1px solid #e8e8e8;color:#8c8c8c;">' + mxUtils.htmlEntities(d.regex) + '</td>' +
@@ -1721,11 +1736,30 @@ VariableOverviewDialog.prototype.executeBatchControlPanelRebind = async function
                 var bindingInfoList = [];
                 
                 fields.forEach(function(fItem) {
+                    // 查找老绑定，用于在正则匹配失败时自动补全/复用
+                    var oldBinding = null;
+                    if (item.eventProp && Array.isArray(item.eventProp.controlPanelBindings)) {
+                        oldBinding = item.eventProp.controlPanelBindings.find(function(b) {
+                            return String(b.cellId) === String(fItem.cellId) && 
+                                   b.propKey === fItem.propKey && 
+                                   (fItem.variableName ? b.variableName === fItem.variableName : true);
+                        });
+                    }
+
                     var matchedPoint = pointsForSn.find(function(pt) {
                         return testRegexMatch(fItem.field, pt.regexFunction) || 
                                testRegexMatch(fItem.field, pt.name) || 
                                testRegexMatch(fItem.field, pt.remark);
                     });
+                    
+                    // 资深全栈架构师安全设计：若正则匹配未命中，且老版本存在已保存的有效绑定字段，则自动补全老版本点位，防止点位绑定丢失
+                    if (!matchedPoint && oldBinding && oldBinding.matched && oldBinding.rawPoint) {
+                        matchedPoint = oldBinding.rawPoint;
+                        if (oldBinding.pointKey && !matchedPoint.dwkey) {
+                            matchedPoint.dwkey = oldBinding.pointKey;
+                        }
+                        console.log('[正则修复-自动补全] 正则匹配未命中，已成功自动补全老版本点位:', fItem.field, '→', oldBinding.pointKey);
+                    }
                     
                     if (matchedPoint) {
                         var pointKey = matchedPoint.dwkey || matchedPoint.pointKey || matchedPoint.key || matchedPoint.dataKey;
