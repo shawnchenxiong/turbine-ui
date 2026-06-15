@@ -315,17 +315,28 @@
         <!-- ==================== 告警数据 ==================== -->
         <el-tab-pane v-if="isEditMode" label="告警数据" name="alarmData">
           <el-table :data="alarmDataList" size="small" :header-cell-style="headerCellStyle" :cell-style="cellStyle" max-height="400" v-loading="alarmDataLoading">
-            <el-table-column prop="time" label="告警时间" width="170" />
-            <el-table-column prop="monitorName" label="监控点" min-width="120" show-overflow-tooltip />
-            <el-table-column prop="content" label="告警内容" min-width="160" show-overflow-tooltip />
-            <el-table-column prop="level" label="级别" width="80">
+            <el-table-column type="index" label="序号" width="55" align="center" />
+            <el-table-column prop="sn" label="设备SN" width="100" align="center" />
+            <el-table-column prop="logLevel" label="告警级别" width="80" align="center">
               <template #default="{ row }">
-                <el-tag :type="row.level === '紧急' ? 'danger' : row.level === '严重' ? 'warning' : 'info'" size="small">{{ row.level }}</el-tag>
+                {{ getAlarmLevelText(row.logLevel) }}
               </template>
             </el-table-column>
-            <el-table-column prop="status" label="状态" width="70">
+            <el-table-column prop="isConfirm" label="告警状态" width="90" align="center">
               <template #default="{ row }">
-                <span :style="{ color: row.status === '已处理' ? '#52c41a' : '#ff4d4f' }">{{ row.status }}</span>
+                <span :style="{ color: ['0', '0'].includes(row.isConfirm + '') ? 'red' : 'green' }">
+                  {{ ['0', '0'].includes(row.isConfirm + '') ? '未确认' : '已确认' }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="time" label="产生时间" width="150" align="center" />
+            <el-table-column prop="eliminationTime" label="消除时间" width="150" align="center" />
+            <el-table-column prop="content" label="告警详情" min-width="180" show-overflow-tooltip />
+            <el-table-column label="操作" width="220" align="center" fixed="right">
+              <template #default="{ row }">
+                <el-button v-if="String(row.isConfirm) !== '1'" type="primary" link size="small" @click="handleConfirmAlarm(row.id)">确认</el-button>
+                <el-button v-if="!row.eliminationTime" type="warning" link size="small" @click="handleEliminateAlarm(row.id)">消除</el-button>
+                <el-button type="danger" link size="small" @click="handleDeleteAlarm(row.id)">删除事件</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -382,6 +393,7 @@
 import { ref, reactive, computed, onMounted, nextTick, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Refresh, Plus } from '@element-plus/icons-vue'
+import request from '@/utils/request'
 import * as echarts from 'echarts'
 import {
   listDevice, addDevice, editDevice, deleteDevice,
@@ -834,12 +846,119 @@ const loadAlarmRules = async () => {
 const alarmDataList = ref<any[]>([])
 const alarmDataLoading = ref(false)
 
+const getAlarmLevelText = (level: number | string) => {
+  const levelNum = typeof level === 'string' ? parseInt(level) : level
+  if (levelNum === 1) return '紧急'
+  if (levelNum === 2) return '严重'
+  return '一般'
+}
+
 const loadAlarmData = async () => {
+  if (!deviceForm.id) return
   alarmDataLoading.value = true
   try {
-    alarmDataList.value = []
+    const params = {
+      page: 1,
+      pageSize: 1000, // 查询该设备下的全量事件进行聚类展示
+      deviceId: deviceForm.id
+    }
+    
+    let res: any
+    try {
+      res = await request.get('/deviceLog/list', { params })
+    } catch {
+      // 容错处理：若 /deviceLog/list 接口失效，则尝试调用通用接口
+      res = await request.get('/api/operation-logs/alarmList', { params })
+    }
+
+    let list: any[] = []
+    if (res) {
+      if (res.code === 200) {
+        if (res.data && Array.isArray(res.data.records)) {
+          list = res.data.records
+        } else if (Array.isArray(res.data)) {
+          list = res.data
+        } else if (res.result && Array.isArray(res.result.data)) {
+          list = res.result.data
+        } else if (res.result && Array.isArray(res.result.records)) {
+          list = res.result.records
+        }
+      } else if (Array.isArray(res)) {
+        list = res
+      }
+    }
+    alarmDataList.value = list
+  } catch (error) {
+    console.error('加载设备告警数据失败:', error)
   } finally {
     alarmDataLoading.value = false
+  }
+}
+
+/** 确认告警事件 */
+const handleConfirmAlarm = async (id: any) => {
+  try {
+    const { value } = await ElMessageBox.prompt('请输入确认意见', '确认操作', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      inputPlaceholder: '请输入确认意见（选填）'
+    })
+    
+    const res: any = await request.put('/api/operation-logs/confirm', {
+      id: id,
+      confirmOpinions: value || ''
+    })
+    
+    if (res && (res.code === 200 || res.success === true)) {
+      ElMessage.success('确认成功')
+      loadAlarmData()
+    } else {
+      ElMessage.error(res?.message || '确认失败')
+    }
+  } catch {
+    // 取消
+  }
+}
+
+/** 消除告警事件 */
+const handleEliminateAlarm = async (id: any) => {
+  try {
+    await ElMessageBox.confirm('是否确认消除该告警事件?', '提示', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+    
+    const res: any = await request.put('/api/operation-logs/eliminate', { id })
+    if (res && (res.code === 200 || res.success === true)) {
+      ElMessage.success('消除成功')
+      loadAlarmData()
+    } else {
+      ElMessage.error(res?.message || '消除失败')
+    }
+  } catch {
+    // 取消
+  }
+}
+
+/** 删除告警事件 */
+const handleDeleteAlarm = async (id: any) => {
+  try {
+    await ElMessageBox.confirm('是否确认删除该告警记录?', '警告', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+    
+    const res: any = await request.delete('/deviceLog/delete', { params: { id } })
+    if (res && (res.code === 200 || res.success === true)) {
+      ElMessage.success('删除成功')
+      loadAlarmData()
+    } else {
+      ElMessage.error(res?.message || '删除失败')
+    }
+  } catch {
+    // 取消
   }
 }
 

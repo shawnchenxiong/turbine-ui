@@ -291,13 +291,36 @@ async function loadAlarmList(options: { isPageChange?: boolean } = {}) {
     // 自适应判定：若返回的数据长度大于请求的每页条数，说明后端未做真正的分页过滤，返回了全量数据
     if (list.length > pageSize.value) {
       isClientSidePagination.value = true
-      allAlarmsCache.value = list
-      total.value = list.length
+      
+      // 在前端应用过滤条件，防止后端忽略参数导致筛选失效
+      let filtered = list
+      // 实时告警强制过滤未确认状态（isConfirm === 0）
+      filtered = filtered.filter(item => String(item.isConfirm) !== '1')
+      
+      if (filter.value.source) {
+        filtered = filtered.filter(item => 
+          item.source && item.source.toLowerCase().includes(filter.value.source.toLowerCase())
+        )
+      }
+      if (filter.value.content) {
+        filtered = filtered.filter(item => 
+          (item.operationalInformation && item.operationalInformation.toLowerCase().includes(filter.value.content.toLowerCase())) ||
+          (item.content && item.content.toLowerCase().includes(filter.value.content.toLowerCase()))
+        )
+      }
+      if (filter.value.level) {
+        filtered = filtered.filter(item => 
+          String(item.logLevel) === String(filter.value.level)
+        )
+      }
+
+      allAlarmsCache.value = filtered
+      total.value = filtered.length
       
       // 前端进行裁剪分页，避免一次性向 DOM 树插入成千上万条数据导致浏览器崩溃
       const start = (currentPage.value - 1) * pageSize.value
       const end = currentPage.value * pageSize.value
-      alarmList.value = list.slice(start, end)
+      alarmList.value = filtered.slice(start, end)
     } else {
       // 若返回的数据长度小于等于单页大小，视为后端支持并正确执行了分页，或者总数据量较少
       isClientSidePagination.value = false
@@ -355,46 +378,68 @@ const handleBatchConfirm = async () => {
   }
 
   try {
-    await ElMessageBox.confirm(`确认批量确认 ${unconfirmedRows.length} 条事件？`, '批量确认', {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
+    const { value } = await ElMessageBox.prompt(
+      `确认批量确认 ${unconfirmedRows.length} 条事件吗？请输入确认意见：`,
+      '批量确认告警',
+      {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        inputPlaceholder: '请输入确认意见（选填）',
+      }
+    )
 
     let successCount = 0
     for (const row of unconfirmedRows) {
       if (row.id) {
         try {
-          const res: any = await request.post('/deviceLog/confirm', { id: row.id })
-          if (res && res.code === 200) successCount++
-        } catch { /* 单条失败继续 */ }
+          // 调用正确的 PUT /api/operation-logs/confirm 接口，携带确认意见
+          const res: any = await request.put('/api/operation-logs/confirm', {
+            id: row.id,
+            confirmOpinions: value || ''
+          })
+          if (res && (res.code === 200 || res.success === true)) {
+            successCount++
+          }
+        } catch {
+          // 单条失败继续处理下一条
+        }
       }
     }
     ElMessage.success(`成功确认 ${successCount} 条事件`)
     loadAlarmList()
   } catch {
-    // 用户取消
+    // 用户取消操作
   }
 }
 
-/** 确认告警 */
+/** 确认单条告警 */
 const handleConfirm = async (row: DeviceLogItem) => {
   if (!row.id) return
   try {
-    await ElMessageBox.confirm('是否确认该告警事件?', '确认告警', {
-      confirmButtonText: '确认',
-      cancelButtonText: '取消',
-      type: 'warning',
+    const { value } = await ElMessageBox.prompt(
+      '请输入对该告警事件的确认意见：',
+      '确认告警',
+      {
+        confirmButtonText: '确认',
+        cancelButtonText: '取消',
+        inputPlaceholder: '请输入确认意见（选填）',
+      }
+    )
+    
+    // 调用正确的 PUT /api/operation-logs/confirm 接口，携带确认意见
+    const res: any = await request.put('/api/operation-logs/confirm', {
+      id: row.id,
+      confirmOpinions: value || ''
     })
-    const res: any = await request.post('/deviceLog/confirm', { id: row.id })
-    if (res && res.code === 200) {
-      ElMessage.success('告警已确认')
+    
+    if (res && (res.code === 200 || res.success === true)) {
+      ElMessage.success('告警确认成功')
       loadAlarmList()
     } else {
       ElMessage.error(res?.message || '确认失败')
     }
   } catch {
-    // 用户取消
+    // 用户取消操作
   }
 }
 

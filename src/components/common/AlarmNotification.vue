@@ -196,6 +196,12 @@ const pageSize = ref(10)
 const hasMore = ref(false)
 const loading = ref(false)
 
+// 分页自适应策略相关
+// 是否为前端分页（当后端未进行正确的分页，一次性返回大量数据时开启）
+const isClientSidePagination = ref(false)
+// 缓存的完整未确认告警列表（在前端分页模式下使用）
+const allAlarmsCache = ref<DeviceLogItem[]>([])
+
 // 拖拽相关
 const position = ref({ x: 0, y: 0 })
 const isDragging = ref(false)
@@ -333,10 +339,23 @@ const loadMore = async () => {
  * 加载告警数据
  */
 const loadAlarmData = async () => {
+  // 如果是前端分页模式且仅是加载更多页，则直接从缓存获取并追加，无需发送网络请求
+  if (currentPage.value > 1 && isClientSidePagination.value) {
+    const start = (currentPage.value - 1) * pageSize.value
+    const end = currentPage.value * pageSize.value
+    const nextPageList = allAlarmsCache.value.slice(start, end)
+    alarmList.value = [...alarmList.value, ...nextPageList]
+    hasMore.value = alarmList.value.length < totalCount.value
+    return
+  }
+
   try {
+    // 构造请求参数，传入多种可能的分页参数名，最大程度争取后端分页支持
     const raw: any = await request.get('/api/operation-logs/alarmList', {
       params: {
         page: currentPage.value,
+        pageNo: currentPage.value,
+        pageNum: currentPage.value,
         pageSize: pageSize.value,
         _t: new Date().getTime()
       }
@@ -345,6 +364,8 @@ const loadAlarmData = async () => {
     const unconfirmRaw: any = await request.get('/api/operation-logs/alarmList', {
       params: {
         page: 1,
+        pageNo: 1,
+        pageNum: 1,
         pageSize: 1,
         isConfirm: 0,
         _t: new Date().getTime()
@@ -378,20 +399,48 @@ const loadAlarmData = async () => {
     let unconfirmedTot = 0
     if (unconfirmRaw) {
       if (unconfirmRaw.code === 200) {
-        if (unconfirmRaw.data?.total !== undefined) unconfirmedTot = unconfirmRaw.data.total
-        else if (unconfirmRaw.result?.total !== undefined) unconfirmedTot = unconfirmRaw.result.total
-        else if (unconfirmRaw.total !== undefined) unconfirmedTot = unconfirmRaw.total
+        if (unconfirmRaw.data && Array.isArray(unconfirmRaw.data.records)) {
+          unconfirmedTot = unconfirmRaw.data.total
+        } else if (Array.isArray(unconfirmRaw.data)) {
+          unconfirmedTot = unconfirmRaw.data.length
+        } else if (unconfirmRaw.result && Array.isArray(unconfirmRaw.result.data)) {
+          unconfirmedTot = unconfirmRaw.result.total
+        } else if (unconfirmRaw.result && Array.isArray(unconfirmRaw.result.records)) {
+          unconfirmedTot = unconfirmRaw.result.total
+        } else if (unconfirmRaw.data?.total !== undefined) {
+          unconfirmedTot = unconfirmRaw.data.total
+        } else if (unconfirmRaw.result?.total !== undefined) {
+          unconfirmedTot = unconfirmRaw.result.total
+        } else if (unconfirmRaw.total !== undefined) {
+          unconfirmedTot = unconfirmRaw.total
+        }
+      } else if (Array.isArray(unconfirmRaw)) {
+        unconfirmedTot = unconfirmRaw.length
       }
     }
 
-    if (currentPage.value === 1) {
-      alarmList.value = list
+    // 自适应判定：若返回的数据长度大于单页大小，说明后端未做真正的分页过滤，返回了全量数据
+    if (list.length > pageSize.value) {
+      isClientSidePagination.value = true
+      allAlarmsCache.value = list
+      totalCount.value = list.length
+      
+      // 前端进行裁剪分页
+      alarmList.value = list.slice(0, pageSize.value)
     } else {
-      alarmList.value = [...alarmList.value, ...list]
+      isClientSidePagination.value = false
+      allAlarmsCache.value = []
+      
+      if (currentPage.value === 1) {
+        alarmList.value = list
+      } else {
+        alarmList.value = [...alarmList.value, ...list]
+      }
+      totalCount.value = total
     }
-    totalCount.value = total
+
     unconfirmedCount.value = unconfirmedTot
-    hasMore.value = alarmList.value.length < total
+    hasMore.value = alarmList.value.length < totalCount.value
   } catch (error) {
     console.error('获取告警数据失败', error)
   }
