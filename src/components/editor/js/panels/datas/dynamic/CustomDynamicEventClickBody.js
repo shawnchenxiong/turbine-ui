@@ -980,8 +980,8 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
 
         var virvarMap = {};
         oldVirvars.forEach(function(vv) {
-            // 核心修改：仅保留非控制面板正则绑定的虚拟变量，擦除所有已存的历史 'regex_' 变量
-            if (vv && vv.id && !String(vv.id).startsWith('regex_')) {
+            // 资深架构师修复：直接保留所有已存的历史 'regex_' 变量，防止覆盖其他控制面板绑定的虚拟变量
+            if (vv && vv.id) {
                 virvarMap[String(vv.id)] = vv;
             }
         });
@@ -1011,19 +1011,9 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
         var newVirvarJson = JSON.stringify(mergedVirvars);
         edUi.GLOBAL_CONFIG.device.virvarJson = newVirvarJson;
 
-        // 核心修改：同步从 hasUsedPointJson 中也彻底擦除之前的所有以 'regex_' 开头的控制面板虚拟变量绑定信息
-        try {
-            var usedJsonStr = edUi.GLOBAL_CONFIG.device && edUi.GLOBAL_CONFIG.device.hasUsedPointJson;
-            if (usedJsonStr) {
-                var oldUsedPoints = JSON.parse(usedJsonStr) || [];
-                var cleanedUsedPoints = oldUsedPoints.filter(function(up) {
-                    return up && up.id && !String(up.id).startsWith('regex_');
-                });
-                edUi.GLOBAL_CONFIG.device.hasUsedPointJson = JSON.stringify(cleanedUsedPoints);
-            }
-        } catch(e) {}
+        // 资深架构师修复：无需从 hasUsedPointJson 中擦除之前以 'regex_' 开头的控制面板点位，保持全局点位的完整性，updateHasUsedPointJson 会自动合并新老点位
 
-        // 重新扫描画布以同步更新 hasUsedPointJson，此时由于旧的 'regex_' 已被过滤清除，将仅合并本次新绑定的 'regex_' 变量
+        // 重新扫描画布以同步更新 hasUsedPointJson
         if (typeof edUi.updateHasUsedPointJson === 'function') {
             edUi.updateHasUsedPointJson();
         }

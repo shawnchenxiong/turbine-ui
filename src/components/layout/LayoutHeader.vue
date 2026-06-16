@@ -404,6 +404,8 @@
     <!-- 消息中心弹窗 -->
     <MessageCenter v-model="messageCenterVisible" />
     
+    <!-- 组态排序与屏蔽弹窗 -->
+    <ScadaSortDialog ref="scadaSortDialogRef" @ok="handleSortOk" />
   </header>
 </template>
 
@@ -416,6 +418,7 @@ import { useTenantStore } from '@/stores/tenant'
 import { ElMessageBox, ElMessage } from 'element-plus'
 import { Message, ArrowRight, HomeFilled, Setting, Bell, ArrowDown, Menu as MenuIcon, Close, SwitchButton } from '@element-plus/icons-vue'
 import MessageCenter from '@/components/common/MessageCenter.vue'
+import ScadaSortDialog from '@/components/common/ScadaSortDialog.vue'
 import TagsView from '@/components/layout/TagsView.vue'
 import { getMessageStatistics } from '@/api/common/messageCenterApi'
 import { getScadaList } from '@/api/scadaApi'
@@ -465,6 +468,12 @@ let thirdMenuTimer: ReturnType<typeof setTimeout> | null = null
 const wrapperRefs = new Map<string, HTMLElement>()
 const menuDropdownRefs = new Map<string, any>()
 
+// 组态排序与屏蔽弹窗 Ref
+const scadaSortDialogRef = ref<any>(null)
+const handleSortOk = () => {
+  fetchScadaList()
+}
+
 // 消息中心相关
 const messageCenterVisible = ref(false)
 const unreadMessageCount = ref(0)
@@ -507,7 +516,11 @@ const fetchScadaList = async () => {
   try {
     const res = await getScadaList()
     if (res.data && (res.data.code === 0 || res.data.code === 200 || res.data.success)) {
-      scadaMenus.value = res.data.data || res.data.result || []
+      const list = res.data.data || res.data.result || []
+      // 从本地存储读取屏蔽的组态 ID 列表
+      const shieldedIds = JSON.parse(localStorage.getItem('scada_shielded_ids') || '[]') as string[]
+      // 过滤掉已被屏蔽的组态
+      scadaMenus.value = list.filter((item: any) => !shieldedIds.includes(String(item.id)))
     }
   } catch (error) {
     console.error('获取组态列表失败:', error)
@@ -576,35 +589,43 @@ const menuList = computed(() => {
     }
   }
 
-  // === 一期和二期系统：统一追加 SCADA 组态菜单 ===
-  if (scadaMenus.value.length > 0) {
-    if (systemStore.isPVSystem) {
-      for (const menu of finalMenu) {
-        if (menu.id === 'pv-monitor') {
-          if (!menu.children) menu.children = []
-          scadaMenus.value.forEach((scada: any) => {
-            menu.children.push({
-              id: `scada-${scada.id}`,
-              name: scada.name,
-              path: `/pv/monitor/scada/${scada.id}?templeteId=${scada.templeteId || ''}&title=${encodeURIComponent(scada.name)}`
-            })
+  // === 一期和二期系统：统一追加 SCADA 组态菜单与排序选项 ===
+  if (systemStore.isPVSystem) {
+    for (const menu of finalMenu) {
+      if (menu.id === 'pv-monitor') {
+        if (!menu.children) menu.children = []
+        scadaMenus.value.forEach((scada: any) => {
+          menu.children.push({
+            id: `scada-${scada.id}`,
+            name: scada.name,
+            path: `/pv/monitor/scada/${scada.id}?templeteId=${scada.templeteId || ''}&title=${encodeURIComponent(scada.name)}`
           })
-          break
-        }
+        })
+        menu.children.push({
+          id: 'scada-sort-trigger',
+          name: '菜单排序',
+          path: '#scada-sort'
+        })
+        break
       }
-    } else if (systemStore.isESSystem) {
-      for (const menu of finalMenu) {
-        if (menu.id === 'es-monitor') {
-          if (!menu.children) menu.children = []
-          scadaMenus.value.forEach((scada: any) => {
-            menu.children.push({
-              id: `scada-${scada.id}`,
-              name: scada.name,
-              path: `/es/monitor/scada/${scada.id}?templeteId=${scada.templeteId || ''}&title=${encodeURIComponent(scada.name)}`
-            })
+    }
+  } else if (systemStore.isESSystem) {
+    for (const menu of finalMenu) {
+      if (menu.id === 'es-monitor') {
+        if (!menu.children) menu.children = []
+        scadaMenus.value.forEach((scada: any) => {
+          menu.children.push({
+            id: `scada-${scada.id}`,
+            name: scada.name,
+            path: `/es/monitor/scada/${scada.id}?templeteId=${scada.templeteId || ''}&title=${encodeURIComponent(scada.name)}`
           })
-          break
-        }
+        })
+        menu.children.push({
+          id: 'scada-sort-trigger',
+          name: '菜单排序',
+          path: '#scada-sort'
+        })
+        break
       }
     }
   }
@@ -842,6 +863,8 @@ const handleCommand = (command: string | undefined) => {
   closeOtherTopMenus()
   if (command === 'logout') {
     logout()
+  } else if (command === '#scada-sort') {
+    scadaSortDialogRef.value?.open()
   } else {
     // command 可能带 query，直接 push
     router.push(command)
