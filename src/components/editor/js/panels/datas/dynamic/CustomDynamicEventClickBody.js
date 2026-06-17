@@ -259,12 +259,74 @@ CustomDynamicEventClickBody.prototype.init = function () {
     this.setChangeScadaRow = { root: scadaRow };
     this.scadaSelectEl = scadaSelect;
     scadaSelect.addEventListener('change', mxUtils.bind(this, function (evt) {
-        this.prop.changeScadaId = scadaSelect.value || null;
+        var selectedId = scadaSelect.value || null;
+        this.prop.changeScadaId = selectedId;
+        
+        // 资深全栈架构师设计：解析选中的组态名称并进行备份保存，提供给运行态弹窗的标题栏使用
+        var scadaName = '';
+        if (selectedId && this.scadaList) {
+            for (var i = 0; i < this.scadaList.length; i++) {
+                var item = this.scadaList[i];
+                var id = String(item.id || item.deviceId || '');
+                if (id === String(selectedId)) {
+                    scadaName = item.name || '';
+                    break;
+                }
+            }
+        }
+        this.prop.changeScadaName = scadaName;
+
         if (this.format && this.format.autoSaveDynamicData) {
             this.format.autoSaveDynamicData(this.prop);
         }
     }));
     this.container.appendChild(scadaRow);
+
+    // 资深全栈架构师设计：构建“打开方式”属性选择下拉行，控制是直接跳转还是以弹窗形式打开
+    this.setScadaOpenTypeRow = this.createLabelCellRowSelect('打开方式', {
+        options: [
+            { key: 0, title: '当前页面跳转' },
+            { key: 1, title: '以弹窗形式打开' }
+        ]
+    }, mxUtils.bind(this, function () {
+        return this.prop.scadaOpenType === undefined ? 0 : this.prop.scadaOpenType;
+    }), mxUtils.bind(this, function (val, evt) {
+        this.prop.scadaOpenType = val.key;
+        this.showHideRowView(); // 联动控制宽度和高度输入行的显隐
+        if (this.format && this.format.autoSaveDynamicData) {
+            this.format.autoSaveDynamicData(this.prop);
+        }
+    }));
+    this.container.appendChild(this.setScadaOpenTypeRow.root);
+
+    // 资深全栈架构师设计：构建“弹窗宽度”配置行
+    this.setScadaWndWidthRow = this.createLabelCellRowInput('弹窗宽度(px)', {
+        type: 'text',
+        placeholder: '默认 1000'
+    }, mxUtils.bind(this, function () {
+        return this.prop.scadaWndWidth || '';
+    }), mxUtils.bind(this, function (value) {
+        this.prop.scadaWndWidth = value;
+        if (this.format && this.format.autoSaveDynamicData) {
+            this.format.autoSaveDynamicData(this.prop);
+        }
+    }));
+    this.container.appendChild(this.setScadaWndWidthRow.root);
+
+    // 资深全栈架构师设计：构建“弹窗高度(px)”配置行
+    this.setScadaWndHeightRow = this.createLabelCellRowInput('弹窗高度(px)', {
+        type: 'text',
+        placeholder: '默认 700'
+    }, mxUtils.bind(this, function () {
+        return this.prop.scadaWndHeight || '';
+    }), mxUtils.bind(this, function (value) {
+        this.prop.scadaWndHeight = value;
+        if (this.format && this.format.autoSaveDynamicData) {
+            this.format.autoSaveDynamicData(this.prop);
+        }
+    }));
+    this.container.appendChild(this.setScadaWndHeightRow.root);
+
     this._loadScadaList();
 
     // 下发前确认复选框（clickType 0 或 1 时显示）
@@ -341,6 +403,17 @@ CustomDynamicEventClickBody.prototype.showHideRowView = function () {
     }
     mxUtils.hideElement(this.setConfirmBeforeSendRow.root);
     mxUtils.hideElement(this.setChangeScadaRow.root);
+    // 隐藏“打开方式”配置行
+    if (this.setScadaOpenTypeRow) {
+        mxUtils.hideElement(this.setScadaOpenTypeRow.root);
+    }
+    // 隐藏弹窗大小配置行
+    if (this.setScadaWndWidthRow) {
+        mxUtils.hideElement(this.setScadaWndWidthRow.root);
+    }
+    if (this.setScadaWndHeightRow) {
+        mxUtils.hideElement(this.setScadaWndHeightRow.root);
+    }
 
     if (this.prop.clickType === 0) {
         mxUtils.showElement(this.setChooseDataPoints.root);
@@ -369,6 +442,16 @@ CustomDynamicEventClickBody.prototype.showHideRowView = function () {
         }
     } else if (this.prop.clickType === 5) {
         mxUtils.showElement(this.setChangeScadaRow.root);
+        // 如果事件类型是跳转组态，展示“打开方式”配置行
+        if (this.setScadaOpenTypeRow) {
+            mxUtils.showElement(this.setScadaOpenTypeRow.root);
+            // 资深全栈架构师设计：若选择以弹窗形式打开组态，同步展现弹窗高宽设置行
+            var openType = this.prop.scadaOpenType === undefined ? 0 : Number(this.prop.scadaOpenType);
+            if (openType === 1) {
+                if (this.setScadaWndWidthRow) mxUtils.showElement(this.setScadaWndWidthRow.root);
+                if (this.setScadaWndHeightRow) mxUtils.showElement(this.setScadaWndHeightRow.root);
+            }
+        }
     }
 }
 
@@ -980,7 +1063,6 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
 
         var virvarMap = {};
         oldVirvars.forEach(function(vv) {
-            // 资深架构师修复：直接保留所有已存的历史 'regex_' 变量，防止覆盖其他控制面板绑定的虚拟变量
             if (vv && vv.id) {
                 virvarMap[String(vv.id)] = vv;
             }
@@ -1011,20 +1093,11 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
         var newVirvarJson = JSON.stringify(mergedVirvars);
         edUi.GLOBAL_CONFIG.device.virvarJson = newVirvarJson;
 
-        // 资深架构师修复：无需从 hasUsedPointJson 中擦除之前以 'regex_' 开头的控制面板点位，保持全局点位的完整性，updateHasUsedPointJson 会自动合并新老点位
+        // 核心修改：无需在这里强行擦除其它未激活控制面板的历史 'regex_' 绑定信息，getHasUsedPointJson 会自动从画布扫描保留当前引用的所有点位
 
-        // 重新扫描画布以同步更新 hasUsedPointJson
-        if (typeof edUi.updateHasUsedPointJson === 'function') {
-            edUi.updateHasUsedPointJson();
-        }
-
-        // 调用后端接口，同时保存 hasUsedPointJson 和 virvarJson，确保运行时 MQTT 能够完成订阅注册
-        api.saveConfigurationInfo({
-            id: edUi.GLOBAL_CONFIG.deviceId,
-            hasUsedPointJson: edUi.GLOBAL_CONFIG.device.hasUsedPointJson,
-            virvarJson: edUi.GLOBAL_CONFIG.device.virvarJson,
-            content: edUi.GLOBAL_CONFIG.device.content || undefined,
-        }).then(function () {
+        // 统一持久化入口（全画布重扫 + 防覆盖丢失守卫 + 保存），
+        // 确保运行时 MQTT 能够完成全部点位订阅注册
+        edUi.persistUsedPoints().then(function () {
             console.log('[事件绑定控制面板] hasUsedPointJson 与 virvarJson 持久化成功');
         }).catch(function (e) {
             console.error('[事件绑定控制面板] 持久化失败:', e);

@@ -515,6 +515,8 @@ EditorUi.prototype.refreshCellPip = function (cell) {
             const enableGlow = mxUtils.getValue(state.style, 'enableGlow', null);
             flowType = (enableGlow == '1') ? 'glow' : 'normal';
         }
+        
+        console.log('[refreshCellPip] cell ID:', cell.id, 'flowType:', flowType, 'pipDash (raw):', pipDash, 'dash (scaled):', dash, 'style:', state.style);
 
         // 保存箭头动画位置，以便重绘时恢复（避免选中/取消选中时动画跳变）
         var savedArrowPos = state.shape.node._arrowAnimPos || 0;
@@ -600,7 +602,17 @@ EditorUi.prototype.refreshCellPip = function (cell) {
             if (pathLen <= 0) return;
             var tailLen = arrowLen * 3;
             var arrowHeadH = Math.max(2, Math.floor(arrowW * 0.75));
-            var arrowCount = Math.max(2, Math.min(6, Math.floor(pathLen / (tailLen + arrowLen + 20))));
+            // 计算目标头头间距（即流体间距本身），若未设置默认 150
+            var targetSpacing = dash > 0 ? dash : Math.floor(scale * 150);
+            var minCycleLen = pathLen + tailLen * 2 + arrowLen;
+            var arrowCount = Math.ceil(minCycleLen / targetSpacing);
+            // 限制最大箭头数量为 80，以防极端小间距（如 1）导致海量 DOM 节点卡死浏览器，并在达到上限时重算安全间距兜底
+            if (arrowCount > 80) {
+                arrowCount = 80;
+                targetSpacing = minCycleLen / arrowCount;
+            }
+            var cycleLen = arrowCount * targetSpacing;
+            console.log('[refreshCellPip] arrow mode details - pathLen:', pathLen, 'targetSpacing:', targetSpacing, 'arrowCount:', arrowCount, 'cycleLen:', cycleLen);
 
             // 4. 为每个箭头创建独立的渐变 + 尾迹路径 + 三角形头部
             var arrows = [];
@@ -652,16 +664,16 @@ EditorUi.prototype.refreshCellPip = function (cell) {
             // 5. requestAnimationFrame 驱动动画（多箭头）
             var isReverse = (flowDirection == '1');
             var pxPerSec = 60;
-            if (pipSpeed == '1') pxPerSec = 25;
+            if (flowDirection == '2') pxPerSec = 0; // 停止流动方向
+            else if (pipSpeed == '1') pxPerSec = 25;
             else if (pipSpeed == '2') pxPerSec = 60;
             else if (pipSpeed == '3') pxPerSec = 140;
 
-            var cycleLen = pathLen + tailLen * 2 + arrowLen;
-            var spacing = cycleLen / arrowCount;
+            var spacing = targetSpacing;
             var pos = savedArrowPos;
             var lastTs = null;
 
-            if (pxPerSec > 0) {
+            if (pxPerSec >= 0) {
                 var frame = function (ts) {
                     if (!arrows[0] || !arrows[0].group.parentNode) return;
                     if (lastTs === null) lastTs = ts;
@@ -716,11 +728,24 @@ EditorUi.prototype.refreshCellPip = function (cell) {
                                     'translate(' + pt.x + ',' + pt.y + ') rotate(' + angle + ')');
                             } catch (e) {}
                         }
+
+                        // ── 尾迹：超出有效范围时隐藏，防止在大间距下尾迹发生环绕重叠（幻影尾迹），符合 Google 规范且自带中文注释 ──
+                        if (aPos < -tailLen || aPos > pathLen + tailLen) {
+                            arrows[a].tail.setAttribute('visibility', 'hidden');
+                        } else {
+                            arrows[a].tail.removeAttribute('visibility');
+                        }
                     }
 
-                    arrows[0].group._rafId = requestAnimationFrame(frame);
+                    if (pxPerSec > 0) {
+                        arrows[0].group._rafId = requestAnimationFrame(frame);
+                    }
                 };
-                arrows[0].group._rafId = requestAnimationFrame(frame);
+                if (pxPerSec > 0) {
+                    arrows[0].group._rafId = requestAnimationFrame(frame);
+                } else {
+                    frame(performance.now()); // 静态渲染单帧
+                }
             }
 
         } else if (flowType === 'light') {
@@ -735,7 +760,8 @@ EditorUi.prototype.refreshCellPip = function (cell) {
             if (lightPathLen <= 0) return;
             var lightIsReverse = (flowDirection == '1');
             var lightPxPerSec = 60;
-            if (pipSpeed == '1') lightPxPerSec = 25;
+            if (flowDirection == '2') lightPxPerSec = 0; // 停止流动方向
+            else if (pipSpeed == '1') lightPxPerSec = 25;
             else if (pipSpeed == '2') lightPxPerSec = 60;
             else if (pipSpeed == '3') lightPxPerSec = 140;
 
@@ -766,11 +792,18 @@ EditorUi.prototype.refreshCellPip = function (cell) {
             var R_core = Math.max(2.0, pipWidth * 0.4);      // 白色核心粒子半径 (减小点大小)
             var R_glow = R_core * 2.2;                       // 发光区域半径
 
-            // 根据路径长度自适应计算粒子穿梭数量
-            var shuttleCount = 1;
-            if (lightPathLen > 350) {
-                shuttleCount = Math.floor(lightPathLen / 250);
+            // 计算粒子中心点目标间距（即流体间距本身），若未设置默认 150
+            var scale2 = graph.getView().scale;
+            var targetSpacing2 = dash > 0 ? dash : Math.floor(scale2 * 150);
+            var minCycleRange = lightPathLen + tailLen;
+            var shuttleCount = Math.ceil(minCycleRange / targetSpacing2);
+            // 限制最大粒子数为 50，以防极端小间距（如 1）导致卡顿，并在达到上限时重算安全间距兜底
+            if (shuttleCount > 50) {
+                shuttleCount = 50;
+                targetSpacing2 = minCycleRange / shuttleCount;
             }
+            var cycleRange = shuttleCount * targetSpacing2;
+            console.log('[refreshCellPip] light mode details - lightPathLen:', lightPathLen, 'targetSpacing2:', targetSpacing2, 'shuttleCount:', shuttleCount, 'cycleRange:', cycleRange);
 
             var shuttles = [];
 
@@ -865,9 +898,8 @@ EditorUi.prototype.refreshCellPip = function (cell) {
             // 4. 初始化动画参数与帧循环
             var lightPos = 0;
             var lightLastTs = null;
-            var cycleRange = lightPathLen + tailLen + 20;
 
-            if (lightPxPerSec > 0) {
+            if (lightPxPerSec >= 0) {
                 var lightFrame = function (ts) {
                     // 安全性审查：若底色管道已被DOM移出，终止RAF，防止内存泄露
                     if (!lightBasePath.parentNode) return;
@@ -942,9 +974,15 @@ EditorUi.prototype.refreshCellPip = function (cell) {
                         } catch (e) {}
                     }
 
-                    lightBasePath._rafId = requestAnimationFrame(lightFrame);
+                    if (lightPxPerSec > 0) {
+                        lightBasePath._rafId = requestAnimationFrame(lightFrame);
+                    }
                 };
-                lightBasePath._rafId = requestAnimationFrame(lightFrame);
+                if (lightPxPerSec > 0) {
+                    lightBasePath._rafId = requestAnimationFrame(lightFrame);
+                } else {
+                    lightFrame(performance.now()); // 静态渲染单帧
+                }
             }
 
         } else {
@@ -962,7 +1000,7 @@ EditorUi.prototype.refreshCellPip = function (cell) {
             const el = document.getElementsByName(styleId);
             if (!el || el.length <= 0) {
                 const keyframes = `${styleId}_keyframes`;
-                const animProp = (duration === '0.0' || duration === 0 || time === 0) ? 'none' : `${keyframes} ${duration}s linear infinite`;
+                const animProp = (duration === '0.0' || duration === 0 || time === 0 || flowDirection == '2') ? 'none' : `${keyframes} ${duration}s linear infinite`;
                 const styleBody = `.${styleId} {
                     stroke-dasharray: ${dash};
                     stroke-linecap:${linecap};
@@ -1770,6 +1808,13 @@ EditorUi.prototype.init = function () {
                 this.refreshCellTwinkleAnim(cell);
             }
         };
+        // 注册全局 Model 与 Selection 监听，确保在无 toolbar 架构下（如 Vue3 自定义属性面板）修改样式也能实时更新流动条样式
+        graph.getModel().addListener(mxEvent.CHANGE, mxUtils.bind(this, function () {
+            this.ruochenResetPipStyle();
+        }));
+        graph.getSelectionModel().addListener(mxEvent.CHANGE, mxUtils.bind(this, function () {
+            this.ruochenResetPipStyle();
+        }));
         graph.view.addListener(
             mxEvent.SCALE,
             mxUtils.bind(this, function () {

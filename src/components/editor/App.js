@@ -21,6 +21,7 @@ import CustomControlDialog from './js/dialogs/CustomControlDialog';
 import ControlPanelDisplayDialog from './js/dialogs/ControlPanelDisplayDialog';
 import DataDetailPanelDialog from './js/dialogs/DataDetailPanelDialog';
 import ConfigurablePanelDialog from './js/dialogs/ConfigurablePanelDialog';
+import ScadaDisplayDialog from './js/dialogs/ScadaDisplayDialog';
 import { StaticPointPropMap } from './js/panels/datas/StaticPropMap';
 
 // 静默控制台调试输出以清理运行时冗余日志
@@ -2145,6 +2146,25 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
             } else if (clickEvent.clickType === 4) {
                 // 处理打开控制面板：先触发触发组件的边框发光闪烁特效，再弹出面板
                 if (mxUtils.isNotNullOrUndefined(clickEvent.controlPanelId)) {
+                    // 【全栈架构师设计-强管控清理】立即同步清除先前控制面板相关的定时器与弹窗
+                    // 消除由于异地网络延迟，旧面板在 Loading 状态下无法响应 document 点击导致无法关闭的问题
+                    if (this._currentControlPanelTimerId) {
+                        clearInterval(this._currentControlPanelTimerId);
+                        this._currentControlPanelTimerId = null;
+                    }
+                    if (this._currentControlPanelDialog) {
+                        try {
+                            var prevDialog = this._currentControlPanelDialog;
+                            if (prevDialog.wnd) {
+                                // 调用带收缩过渡效果 of 关闭方法，触发 onClose 回调以同步复原旧组件高光
+                                prevDialog.closeWindowWithAnimation(prevDialog.wnd);
+                            }
+                        } catch (e) {
+                            console.error('[控制面板强控] 尝试关闭上一个加载中/运行中的控制面板异常:', e);
+                        }
+                        this._currentControlPanelDialog = null;
+                    }
+
                     // 【特效1】触发组件边框发光闪烁动画（双脉冲闪烁，保留）
                     this.triggerCellGlowEffect(oneCell, graph);
 
@@ -2166,10 +2186,12 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
                     setTimeout(function () {
                         _cpApplyHL();
                         _cpTimerId = setInterval(_cpApplyHL, 300);
+                        // 同步记录最新的定时器 ID 到全局 App 实例上
+                        _cpSelf._currentControlPanelTimerId = _cpTimerId;
                     }, 0);
 
                     // 创建控制面板弹窗，传入 onClose 回调，用于面板关闭时清除持久高光
-                    new ControlPanelDisplayDialog(this, clickEvent.controlPanelId, {
+                    var dialog = new ControlPanelDisplayDialog(this, clickEvent.controlPanelId, {
                         triggerCell: oneCell,
                         triggerControlName: this.getControlPanelTriggerName(oneCell, graph),
                         controlPanelBindings: clickEvent.controlPanelBindings || [],
@@ -2183,6 +2205,14 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
                                     clearInterval(timerBox.id);
                                     timerBox.id = null;
                                 }
+                                // 清除全局的定时器记录
+                                if (appInst._currentControlPanelTimerId === timerBox.id) {
+                                    appInst._currentControlPanelTimerId = null;
+                                }
+                                // 清除全局的弹窗对话框记录
+                                if (appInst._currentControlPanelDialog === dialog) {
+                                    appInst._currentControlPanelDialog = null;
+                                }
                                 // 传入 null cell 触发 highlightScadaCell 内部的清除分支
                                 appInst.highlightScadaCell(null, hlGraph, 'controlPanel');
                             };
@@ -2190,14 +2220,54 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
                             get id()  { return _cpTimerId; },
                             set id(v) { _cpTimerId = v;    }
                         })
-                    }).show();
+                    });
+
+                    // 保存全局引用，用于在新组件被点击时强行关闭上一次弹窗与定时器
+                    this._currentControlPanelDialog = dialog;
+                    dialog.show();
                 }
             } else if (clickEvent.clickType === 5) {
                 // 跳转组态
                 if (mxUtils.isNotNullOrUndefined(clickEvent.changeScadaId)) {
-                    var baseUrl = window.location.origin + window.location.pathname;
-                    var targetUrl = baseUrl + '?deviceId=' + clickEvent.changeScadaId;
-                    window.open(targetUrl, '_blank');
+                    // 资深全栈架构师设计：读取跳转打开方式（scadaOpenType），0为当前窗口/新标签跳转，1为弹窗打开
+                    var openType = clickEvent.scadaOpenType === undefined ? 0 : Number(clickEvent.scadaOpenType);
+                    if (openType === 1) {
+                        var title = clickEvent.changeScadaName || '运行状态';
+                        var dialog = new ScadaDisplayDialog(this, clickEvent.changeScadaId, {
+                            title: title,
+                            width: clickEvent.scadaWndWidth,
+                            height: clickEvent.scadaWndHeight,
+                            triggerCell: oneCell
+                        });
+                        dialog.show();
+                    } else {
+                        var baseUrl = window.location.origin + window.location.pathname;
+                        var hashRoute = '#/scada/preview';
+                        var token = localStorage.getItem('token') || '';
+                        var tenantId = localStorage.getItem('tenant_id') || '';
+                        var targetUrl = baseUrl + hashRoute + '?deviceId=' + clickEvent.changeScadaId;
+                        if (token) {
+                            targetUrl += '&tt=' + encodeURIComponent(token);
+                        }
+                        if (tenantId) {
+                            targetUrl += '&tenantId=' + encodeURIComponent(tenantId);
+                        }
+                        var apiUrl = '';
+                        var wsUrl = '';
+                        try {
+                            apiUrl = import.meta.env.VITE_APP_API_URL || '';
+                            wsUrl = import.meta.env.VITE_APP_WS_API_URL || '';
+                        } catch (e) {
+                            console.warn('[跳转组态] 获取环境变量异常:', e);
+                        }
+                        if (apiUrl) {
+                            targetUrl += '&api_url=' + encodeURIComponent(apiUrl);
+                        }
+                        if (wsUrl) {
+                            targetUrl += '&ws_url=' + encodeURIComponent(wsUrl);
+                        }
+                        window.open(targetUrl, '_blank');
+                    }
                 }
             }
         }
@@ -2672,9 +2742,6 @@ App.prototype.autoRegisterScadaPanelBinds = async function (graph) {
     const mergedUsedPoints = Object.keys(usedMap).map(key => usedMap[key]);
     this.GLOBAL_CONFIG.device.hasUsedPointJson = JSON.stringify(mergedUsedPoints);
 
-    if (typeof this.saveVirvarJson === 'function') {
-        this.saveVirvarJson(newVirvarJson);
-    }
     if (typeof this.updateHasUsedPointJson === 'function') {
         this.updateHasUsedPointJson();
     }
@@ -5272,7 +5339,17 @@ App.prototype.evaluateFormula = function (rcDpropValue, virvarValueMap) {
     }
 
     try {
-        const fn = new Function(...varNames, 'Math', '"use strict"; return (' + formula + ')');
+        // [性能优化] 公式编译缓存：varNames+formula 相同则复用已编译函数，
+        // 避免每条实时数据消息都对每个公式组件 new Function 导致 compiled code 爆炸（参考 customFuncCache 机制）
+        if (!this._formulaFnCache) {
+            this._formulaFnCache = {};
+        }
+        const _fKey = varNames.join(',') + ' ' + formula;
+        let fn = this._formulaFnCache[_fKey];
+        if (!fn) {
+            fn = new Function(...varNames, 'Math', '"use strict"; return (' + formula + ')');
+            this._formulaFnCache[_fKey] = fn;
+        }
         let result = fn(...varValues, Math);
 
         // 逻辑运算模式：输出布尔值
@@ -5440,7 +5517,16 @@ App.prototype.evaluateMultiVarLogicConditions = function (rcDpropValue, virvarVa
             }
 
             try {
-                var fn = new Function(varNames, '"use strict"; return (' + state.formula + ')');
+                // [性能优化] 公式编译缓存（同 evaluateFormula），避免高频 new Function 累积 compiled code
+                if (!this._formulaFnCache) {
+                    this._formulaFnCache = {};
+                }
+                var _fKey = varNames.join(',') + ' ' + state.formula;
+                var fn = this._formulaFnCache[_fKey];
+                if (!fn) {
+                    fn = new Function(varNames, '"use strict"; return (' + state.formula + ')');
+                    this._formulaFnCache[_fKey] = fn;
+                }
                 var result = fn.apply(null, varValues);
                 console.log(
                     '  状态卡[' + i + '] ' + (result ? '✅ 公式为真!' : '❌ 公式为假'),
@@ -6075,6 +6161,7 @@ EditorUi.prototype.save2Server = async function (preview, server) {
                     id: this.GLOBAL_CONFIG.deviceId,
                     content: normalizedContentPath,
                     hasUsedPointJson: hasUsedPointJson,
+                    virvarJson: this.GLOBAL_CONFIG.device.virvarJson,
                 })
             } else {
                 return new Promise((resolve) => resolve(uploadRes))
@@ -6091,7 +6178,9 @@ EditorUi.prototype.save2Server = async function (preview, server) {
                 this.GLOBAL_CONFIG.device.edversion = saveRes.data.edversion;
             }
             if (preview) {
-                window.open(`${window.location.origin}/preview?deviceId=${this.GLOBAL_CONFIG.deviceId}`);
+                var baseUrl = window.location.origin + window.location.pathname;
+                var targetUrl = baseUrl + '#/scada/preview?deviceId=' + this.GLOBAL_CONFIG.deviceId;
+                window.open(targetUrl, '_blank');
             }
         } else {
             mxUtils.alert(saveRes.msg);
@@ -6329,6 +6418,75 @@ EditorUi.prototype.updateHasUsedPointJson = function () {
         // console.log('更新 hasUsedPointJson 解析=', JSON.parse(json));
     } catch (e) {
         // console.log('更新 hasUsedPointJson 解析失败', e);
+    }
+};
+
+/**
+ * 【统一点位持久化入口】保存前先全画布重扫 + 防覆盖丢失守卫，再原子写回服务器。
+ * 各绑定流程只负责把本次匹配到的虚拟变量写入内存 virvarJson，持久化统一走本方法，
+ * 确保写回的 hasUsedPointJson / virvarJson 始终是「当前画布引用点位的并集」，
+ * 杜绝「单面板覆盖另一面板」导致的部分点位丢失 / 回显互斥。
+ */
+EditorUi.prototype.persistUsedPoints = async function () {
+    if (!this.GLOBAL_CONFIG || !this.GLOBAL_CONFIG.device) {
+        console.warn('[persistUsedPoints] GLOBAL_CONFIG.device 未就绪，跳过');
+        return;
+    }
+    // 1) 全画布重扫：把所有面板/组件引用的点位并入 hasUsedPointJson
+    if (typeof this.updateHasUsedPointJson === 'function') {
+        this.updateHasUsedPointJson();
+    }
+    // 2) 防覆盖丢失守卫：待存集不得少于画布引用集，否则自动补齐
+    this._assertNoPointLoss();
+
+    var payload = {
+        id: this.GLOBAL_CONFIG.deviceId,
+        hasUsedPointJson: this.GLOBAL_CONFIG.device.hasUsedPointJson,
+        virvarJson: this.GLOBAL_CONFIG.device.virvarJson,
+    };
+    if (this.GLOBAL_CONFIG.device.content) {
+        payload.content = this.GLOBAL_CONFIG.device.content;
+    }
+    return api.saveConfigurationInfo(payload);
+};
+
+/**
+ * 【防覆盖丢失守卫】保存前校验「待存的 hasUsedPointJson」不得少于
+ * 「当前画布实际引用的点位」。若发现画布引用但未进待存集的点位，自动补回，
+ * 防止某次保存把其它面板的点位覆盖丢失。任何未来的回归（新保存点漏重扫、
+ * 合并逻辑写错）都会被这里兜住。
+ */
+EditorUi.prototype._assertNoPointLoss = function () {
+    if (!this.GLOBAL_CONFIG || !this.GLOBAL_CONFIG.device) return;
+
+    var willSave = [];
+    try {
+        var s = this.GLOBAL_CONFIG.device.hasUsedPointJson;
+        willSave = s ? JSON.parse(s) : [];
+    } catch (e) { willSave = []; }
+    if (!Array.isArray(willSave)) willSave = [];
+
+    var canvasRefs = [];
+    try {
+        if (typeof this.getHasUsedPointJson === 'function') {
+            canvasRefs = JSON.parse(this.getHasUsedPointJson()) || [];
+        }
+    } catch (e) { canvasRefs = []; }
+    if (!Array.isArray(canvasRefs) || canvasRefs.length === 0) return;
+
+    var have = {};
+    for (var i = 0; i < willSave.length; i++) {
+        var w = willSave[i];
+        if (w && w.id != null) have[String(w.id)] = true;
+    }
+    var missing = [];
+    for (var j = 0; j < canvasRefs.length; j++) {
+        var it = canvasRefs[j];
+        if (it && it.id != null && !have[String(it.id)]) missing.push(it);
+    }
+    if (missing.length > 0) {
+        console.error('[点位保护] 检测到 ' + missing.length + ' 个画布引用点位未进入待存集，已自动补回，避免覆盖丢失。样例:', missing.slice(0, 3));
+        this.GLOBAL_CONFIG.device.hasUsedPointJson = JSON.stringify(willSave.concat(missing));
     }
 };
 

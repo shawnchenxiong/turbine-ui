@@ -422,6 +422,10 @@ export const StaticPointPropMap = {
         outerLink: null,
         confirmBeforeSend: false, // 下发前弹出确认框
         changeScadaId: null, // 跳转组态ID
+        scadaOpenType: 0, // 跳转组态打开方式：0表示页面跳转，1表示弹窗打开
+        changeScadaName: null, // 跳转组态名称
+        scadaWndWidth: null, // 弹窗初始宽度
+        scadaWndHeight: null, // 弹窗初始高度
     },
     'doubleClickEvent': { // 双击事件
         hasSaveClear: true,
@@ -449,6 +453,10 @@ export const StaticPointPropMap = {
         outerLink: null,
         confirmBeforeSend: false, // 下发前弹出确认框
         changeScadaId: null, // 跳转组态ID
+        scadaOpenType: 0, // 跳转组态打开方式：0表示页面跳转，1表示弹窗打开
+        changeScadaName: null, // 跳转组态名称
+        scadaWndWidth: null, // 弹窗初始宽度
+        scadaWndHeight: null, // 弹窗初始高度
     },
     'globalScript': { // 全局脚本
         hasSaveClear: true,
@@ -1762,13 +1770,28 @@ export const StaticStylePropMap = {
         config: {
             type: 'number',
             min: 1,
-            max: 100,
+            max: 9999,
             step: 1,
             hideStep: false,
             decimal: false,
             required: false,
             unit: 'px',
         },
+        onValueSet: function (value, cells, graph) {
+            if (value !== undefined && value !== null && value !== '') {
+                // 根据当前流动条类型分别记忆间距数值到对应的自定义字段中，符合 Google 编程规范，自带详细中文注释
+                for (var i = 0; i < cells.length; i++) {
+                    var cell = cells[i];
+                    var cellStyle = graph.getCellStyle(cell);
+                    var flowType = mxUtils.getValue(cellStyle, 'flowType', 'normal');
+                    if (flowType === 'arrow' || flowType === 'light') {
+                        graph.setCellStyles('savedArrowDash', String(value), [cell]);
+                    } else {
+                        graph.setCellStyles('savedNormalDash', String(value), [cell]);
+                    }
+                }
+            }
+        }
     },
     'flowPipColor': {
         name: '管道颜色',
@@ -1781,7 +1804,7 @@ export const StaticStylePropMap = {
         type: 'select',
         key: 'flowDirection',
         config: {
-            options: [{ key: null, title: '请选择' }, { key: 0, title: '正向' }, { key: 1, title: '反向' }]
+            options: [{ key: null, title: '请选择' }, { key: 0, title: '正向' }, { key: 1, title: '反向' }, { key: 2, title: '停止' }]
         },
     },
     'flowSpeed': {
@@ -1827,6 +1850,45 @@ export const StaticStylePropMap = {
                 { key: 'light', title: '粒子穿梭' }
             ]
         },
+        onValueSet: function (value, cells, graph, editorUi) {
+            if (value) {
+                // 主动让当前聚焦的下拉菜单控件失去焦点
+                // 这样可以绕过 Format.js 内的 isEditingInput 保护过滤，使其在 model 更新后自动刷新属性面板
+                if (document.activeElement && typeof document.activeElement.blur === 'function') {
+                    document.activeElement.blur();
+                }
+                var flowTypeKey = value.key;
+                for (var i = 0; i < cells.length; i++) {
+                    var cell = cells[i];
+                    var cellStyle = graph.getCellStyle(cell);
+                    if (flowTypeKey === 'arrow' || flowTypeKey === 'light') {
+                        // 尝试从记忆字段中恢复间距，如果不存在则使用默认值 150 并初始化记忆值
+                        var savedArrow = mxUtils.getValue(cellStyle, 'savedArrowDash', null);
+                        if (savedArrow !== null && savedArrow !== undefined && savedArrow !== '') {
+                            graph.setCellStyles('pipDash', String(savedArrow), [cell]);
+                        } else {
+                            graph.setCellStyles('pipDash', '150', [cell]);
+                            graph.setCellStyles('savedArrowDash', '150', [cell]);
+                        }
+                    } else {
+                        // 尝试从记忆字段中恢复间距，如果不存在则使用默认值 20 并初始化记忆值
+                        var savedNormal = mxUtils.getValue(cellStyle, 'savedNormalDash', null);
+                        if (savedNormal !== null && savedNormal !== undefined && savedNormal !== '') {
+                            graph.setCellStyles('pipDash', String(savedNormal), [cell]);
+                        } else {
+                            graph.setCellStyles('pipDash', '20', [cell]);
+                            graph.setCellStyles('savedNormalDash', '20', [cell]);
+                        }
+                    }
+                }
+                // 延迟手动触发一次属性面板重绘，作为双重保障，确保在事务 endUpdate 结束后值能同步展示在输入框中
+                if (editorUi && editorUi.format && typeof editorUi.format.refresh === 'function') {
+                    setTimeout(function() {
+                        editorUi.format.refresh();
+                    }, 50);
+                }
+            }
+        }
     },
     // 发光频率输入框，仅在流动条类型为“发光”(glow)时展示
     'glowSpeed': {

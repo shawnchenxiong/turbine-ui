@@ -44,6 +44,7 @@ CustomStaticStyleView.prototype.init = function () {
                         if (!origProp) continue;
                         let prop = JSON.parse(JSON.stringify(origProp));
                         if (origProp && origProp.onClick) prop.onClick = origProp.onClick;
+                        if (origProp && origProp.onValueSet) prop.onValueSet = origProp.onValueSet;
                         console.log('[CustomStaticStyleView] 加载属性:', rcSprop[i], prop);
                         if (mxUtils.isNotNullOrUndefined(prop) && shouldRender(prop)) {
                             this.genCellWithProp(prop);
@@ -87,6 +88,7 @@ CustomStaticStyleView.prototype.init = function () {
             if (!origProp) continue;
             let prop = JSON.parse(JSON.stringify(origProp));
             if (origProp && origProp.onClick) prop.onClick = origProp.onClick;
+            if (origProp && origProp.onValueSet) prop.onValueSet = origProp.onValueSet;
             if (mxUtils.isNotNullOrUndefined(prop) && shouldRender(prop)) {
                 this.genCellWithProp(prop);
             }
@@ -107,6 +109,7 @@ CustomStaticStyleView.prototype.init = function () {
             if (!origProp) continue;
             let prop = JSON.parse(JSON.stringify(origProp));
             if (origProp && origProp.onClick) prop.onClick = origProp.onClick;
+            if (origProp && origProp.onValueSet) prop.onValueSet = origProp.onValueSet;
             if (mxUtils.isNotNullOrUndefined(prop) && shouldRender(prop)) {
                 this.genCellWithProp(prop);
             }
@@ -149,7 +152,7 @@ CustomStaticStyleView.prototype.genCellWithProp = function (prop) {
             try {
                 graph.setCellStyles(prop.key, value.key, ss.cells);
                 if (prop.onValueSet) {
-                    prop.onValueSet(value, ss.cells, graph);
+                    prop.onValueSet(value, ss.cells, graph, this.editorUi);
                 }
                 this.editorUi.fireEvent(new mxEventObject('styleChanged', 'keys', [prop.key], 'values', [value.key], 'cells', ss.cells));
                 if (this._dependentRows && this._dependentRows[prop.key]) {
@@ -175,7 +178,7 @@ CustomStaticStyleView.prototype.genCellWithProp = function (prop) {
             try {
                 graph.setCellStyles(prop.key, value, ss.cells);
                 if (prop.onValueSet) {
-                    prop.onValueSet(value, ss.cells, graph);
+                    prop.onValueSet(value, ss.cells, graph, this.editorUi);
                 }
                 this.editorUi.fireEvent(new mxEventObject('styleChanged', 'keys', [prop.key], 'values', [value], 'cells', ss.cells));
             } finally {

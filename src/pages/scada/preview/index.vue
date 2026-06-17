@@ -11,6 +11,17 @@ import SJEditor from '@/components/editor/index.vue'
 const { proxy } = getCurrentInstance();
 const route = useRoute();
 
+// 增加全局异常捕获与日志投递，确保 iframe 内的任何 JS 崩溃均能原样投递至父控制台
+if (typeof window !== 'undefined') {
+    window.onerror = function (message, source, lineno, colno, error) {
+        console.error('[Iframe-SCADA-崩溃警告]', message, 'at', source, 'line', lineno, 'col', colno, error);
+        return false;
+    };
+    window.addEventListener('unhandledrejection', function (event) {
+        console.error('[Iframe-SCADA-Promise拒绝]', event.reason);
+    });
+}
+
 const initOptions = ref({});
 
 function createdInit(){
