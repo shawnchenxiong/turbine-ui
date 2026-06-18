@@ -5762,7 +5762,10 @@ App.prototype.setDpropValueKeyData = function (graph, oneCell, cellStyle, rcDpro
                             }
                         }
 
-                        if (!domHasFocus && child.getValue() != outputValue) {
+                        // 资深全栈架构师设计：使用强类型字符串比对，防止 JavaScript 弱类型转换下 "" == 0 误判导致 0 值无法正确同步至输入框的问题，符合 Google 编程规范
+                        var currentChildVal = child.getValue();
+                        var hasChildValChanged = String(currentChildVal !== null && currentChildVal !== undefined ? currentChildVal : '') !== String(outputValue !== null && outputValue !== undefined ? outputValue : '');
+                        if (!domHasFocus && hasChildValChanged) {
                             graph.getModel().beginUpdate();
                             try {
                                 graph.getModel().setValue(child, outputValue);
@@ -5806,13 +5809,19 @@ App.prototype.setDpropValueKeyData = function (graph, oneCell, cellStyle, rcDpro
                 var isNodeValue = mxUtils.isNode(oneCell.value);
                 var hasChanged = false;
 
+                // 资深全栈架构师设计：使用强类型字符串比对，防止 JavaScript 弱类型比较 "" == 0 误判导致 0 值无法回显的问题，符合 Google 编程规范
                 if (isNodeValue) {
                     var currentLabel = oneCell.value.getAttribute('label');
-                    if (currentLabel != outputValue) {
+                    var normLabel = currentLabel !== null && currentLabel !== undefined ? String(currentLabel) : '';
+                    var normOut = outputValue !== null && outputValue !== undefined ? String(outputValue) : '';
+                    if (normLabel !== normOut) {
                         hasChanged = true;
                     }
                 } else {
-                    if (oneCell.getValue() != outputValue) {
+                    var currentVal = oneCell.getValue();
+                    var normVal = currentVal !== null && currentVal !== undefined ? String(currentVal) : '';
+                    var normOut = outputValue !== null && outputValue !== undefined ? String(outputValue) : '';
+                    if (normVal !== normOut) {
                         hasChanged = true;
                     }
                 }

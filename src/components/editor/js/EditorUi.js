@@ -765,13 +765,26 @@ EditorUi.prototype.refreshCellPip = function (cell) {
             else if (pipSpeed == '2') lightPxPerSec = 60;
             else if (pipSpeed == '3') lightPxPerSec = 140;
 
+            // ── 读取与应用粒子穿梭模式专属属性 ──
+            var scale2 = graph.getView().scale;
+            var particleTrailColor = mxUtils.getValue(state.style, 'particleTrailColor', null) || lightColor;
+            var particleTrailWidthRaw = mxUtils.getValue(state.style, 'particleTrailWidth', null);
+            var trailLineWidth = particleTrailWidthRaw ? Math.max(1, Math.floor(scale2 * parseInt(particleTrailWidthRaw, 10)))
+                                                       : Math.max(2, Math.floor(pipWidth * 0.6));
+            var particleSizeRaw = mxUtils.getValue(state.style, 'particleSize', null);
+            var R_core = particleSizeRaw ? Math.max(1.0, scale2 * parseInt(particleSizeRaw, 10))
+                                         : Math.max(2.0, pipWidth * 0.4);
+            var R_glow = R_core * 2.2;
+            var animatingTrailWidth = particleTrailWidthRaw ? Math.max(3.0, Math.floor(trailLineWidth * 1.58))
+                                                            : Math.max(3.0, pipWidth * 0.95);
+
             // 1. 创建半透明底色管道（底线）
             var lightBasePath = fluidPath.cloneNode(true);
             lightBasePath.removeAttribute('id');
             lightBasePath.setAttribute('class', 'flow-light-particles');
-            lightBasePath.setAttribute('stroke', lightColor);
+            lightBasePath.setAttribute('stroke', particleTrailColor);
             lightBasePath.setAttribute('stroke-opacity', '0.12');
-            lightBasePath.setAttribute('stroke-width', String(Math.max(2, Math.floor(pipWidth * 0.6))));
+            lightBasePath.setAttribute('stroke-width', String(trailLineWidth));
             lightBasePath.setAttribute('fill', 'none');
             lightBasePath.removeAttribute('visibility');
             fluidPath.parentNode.appendChild(lightBasePath);
@@ -789,8 +802,6 @@ EditorUi.prototype.refreshCellPip = function (cell) {
 
             // 3. 计算穿梭体参数
             var tailLen = Math.min(150, lightPathLen * 0.8); // 拖尾长度
-            var R_core = Math.max(2.0, pipWidth * 0.4);      // 白色核心粒子半径 (减小点大小)
-            var R_glow = R_core * 2.2;                       // 发光区域半径
 
             // 计算粒子中心点目标间距（即流体间距本身），若未设置默认 150
             var scale2 = graph.getView().scale;
@@ -874,7 +885,7 @@ EditorUi.prototype.refreshCellPip = function (cell) {
                 trailPath.removeAttribute('id');
                 trailPath.setAttribute('class', 'flow-light-particles');
                 trailPath.setAttribute('stroke', 'url(#' + trailGradId + ')');
-                trailPath.setAttribute('stroke-width', String(Math.max(3.0, pipWidth * 0.95))); // 调粗拖尾，使其明显
+                trailPath.setAttribute('stroke-width', String(animatingTrailWidth)); // 调粗拖尾，使其明显
                 trailPath.setAttribute('stroke-linecap', 'round');
                 trailPath.setAttribute('fill', 'none');
                 trailPath.setAttribute('stroke-dasharray', tailLen + ' ' + (lightPathLen * 2));

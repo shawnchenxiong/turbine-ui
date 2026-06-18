@@ -1752,6 +1752,8 @@ export const StaticStylePropMap = {
         name: '管道宽度',
         type: 'input',
         key: 'pipWidth',
+        dependsOn: 'flowType',
+        dependsNot: ['arrow', 'light'],
         config: {
             type: 'number',
             min: 1,
@@ -1797,6 +1799,8 @@ export const StaticStylePropMap = {
         name: '管道颜色',
         type: 'color',
         key: 'strokeBgColor',
+        dependsOn: 'flowType',
+        dependsNot: ['arrow', 'light'],
         config: {},
     },
     'flowDirection': {
@@ -1978,6 +1982,50 @@ export const StaticStylePropMap = {
         dependsValue: 'arrow',
         config: {
             required: false,
+        },
+    },
+    'particleTrailWidth': {
+        name: '轨迹宽度',
+        type: 'input',
+        key: 'particleTrailWidth',
+        dependsOn: 'flowType',
+        dependsValue: 'light',
+        config: {
+            type: 'number',
+            min: 1,
+            max: 50,
+            step: 1,
+            hideStep: false,
+            decimal: false,
+            required: false,
+            unit: 'px',
+        },
+    },
+    'particleTrailColor': {
+        name: '轨迹颜色',
+        type: 'color',
+        key: 'particleTrailColor',
+        dependsOn: 'flowType',
+        dependsValue: 'light',
+        config: {
+            required: false,
+        },
+    },
+    'particleSize': {
+        name: '粒子大小',
+        type: 'input',
+        key: 'particleSize',
+        dependsOn: 'flowType',
+        dependsValue: 'light',
+        config: {
+            type: 'number',
+            min: 1,
+            max: 50,
+            step: 1,
+            hideStep: false,
+            decimal: false,
+            required: false,
+            unit: 'px',
         },
     },
     'troughBubbles': {

@@ -54,7 +54,9 @@ mxRc_htmlInput.prototype.foreground = function (c, x, y, w, h) {
         const fontSize = style.fontSize || 14;
         const fontColor = style.fontColor || '#333333';
         const placeholderText = style.placeholderText || '';
-        let text = cell.getValue() || '';
+        // 资深全栈架构师设计：保证回显值或绑定值数字 0 时能正确输出为 '0'，不被 JS 逻辑或误判为空，符合 Google 编程规范，自带详细中文注释
+        let rawVal = cell.getValue();
+        let text = (rawVal !== null && rawVal !== undefined) ? String(rawVal) : '';
         let fontStyle = style.fontStyle || '';
         fontStyle = mxUtils.cssForFontStyle(fontStyle);
 

@@ -67,7 +67,8 @@ CustomStaticStyleView.prototype.init = function () {
                 'flowPipDashWidth','flowPipColor','flowDirection',
                 'pipRound', 'flowRound', 'glowSpeed',
                 'arrowTrailWidth', 'arrowTrailColor',
-                'arrowWidth', 'arrowLength', 'arrowColor'
+                'arrowWidth', 'arrowLength', 'arrowColor',
+                'particleTrailWidth', 'particleTrailColor', 'particleSize'
             ]);
         }
         let rcSpropStr = mxUtils.getValue(cellStyle, 'rcSprop', null);
@@ -158,7 +159,21 @@ CustomStaticStyleView.prototype.genCellWithProp = function (prop) {
                 if (this._dependentRows && this._dependentRows[prop.key]) {
                     for (var _di = 0; _di < this._dependentRows[prop.key].length; _di++) {
                         var _dep = this._dependentRows[prop.key][_di];
-                        _dep.row.style.display = (value.key === _dep.value) ? '' : 'none';
+                        var isMatch = true;
+                        if (_dep.value !== undefined) {
+                            if (Array.isArray(_dep.value)) {
+                                isMatch = _dep.value.indexOf(value.key) !== -1;
+                            } else {
+                                isMatch = (value.key === _dep.value);
+                            }
+                        } else if (_dep.notValue !== undefined) {
+                            if (Array.isArray(_dep.notValue)) {
+                                isMatch = _dep.notValue.indexOf(value.key) === -1;
+                            } else {
+                                isMatch = (value.key !== _dep.notValue);
+                            }
+                        }
+                        _dep.row.style.display = isMatch ? '' : 'none';
                     }
                 }
             } finally {
@@ -307,8 +322,26 @@ CustomStaticStyleView.prototype.genCellWithProp = function (prop) {
         if (!this._dependentRows[prop.dependsOn]) this._dependentRows[prop.dependsOn] = [];
         for (var _di = _childCount; _di < this.container.children.length; _di++) {
             var _el = this.container.children[_di];
-            _el.style.display = (_depVal === prop.dependsValue) ? '' : 'none';
-            this._dependentRows[prop.dependsOn].push({row: _el, value: prop.dependsValue});
+            var isMatch = true;
+            if (prop.dependsValue !== undefined) {
+                if (Array.isArray(prop.dependsValue)) {
+                    isMatch = prop.dependsValue.indexOf(_depVal) !== -1;
+                } else {
+                    isMatch = (_depVal === prop.dependsValue);
+                }
+            } else if (prop.dependsNot !== undefined) {
+                if (Array.isArray(prop.dependsNot)) {
+                    isMatch = prop.dependsNot.indexOf(_depVal) === -1;
+                } else {
+                    isMatch = (_depVal !== prop.dependsNot);
+                }
+            }
+            _el.style.display = isMatch ? '' : 'none';
+            this._dependentRows[prop.dependsOn].push({
+                row: _el, 
+                value: prop.dependsValue, 
+                notValue: prop.dependsNot
+            });
         }
     }
 }

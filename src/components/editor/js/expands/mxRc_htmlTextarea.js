@@ -74,9 +74,7 @@ mxRc_htmlTextarea.prototype.foreground = function (c, x, y, w, h) {
         const pointerEvents = isEditor ? 'none' : 'auto';
 
         htmlStr = `<div id="${divId}" class="rc_custom_view_outer_div singleImage" style="width: ${w}px;height: ${h}px;padding:10px;box-sizing:border-box;overflow: hidden;pointer-events: ${pointerEvents} !important;">
-    <textarea class="inputEle rcui-textarea" rows="${textareaRows ? textareaRows : '4'}" placeholder="${placeholderText ? placeholderText : ''}" style="${hasBorder ? `border: ${border}; ${borderSpace ? `border-spacing:${borderSpace};` : ''}` : ''} ${hasRadius ? `border-radius:${borderRadius}px;` : ''} width: 100%;height: 100%;background: ${background};padding:${style.perimeterSpacing || 0}px;box-sizing:border-box;font-size: ${fontSize}px;color: ${fontColor};${fontStyle};pointer-events: ${pointerEvents} !important;">
-        ${text ? text : ''}
-    </textarea>
+    <textarea class="inputEle rcui-textarea" rows="${textareaRows ? textareaRows : '4'}" placeholder="${placeholderText ? placeholderText : ''}" style="${hasBorder ? `border: ${border}; ${borderSpace ? `border-spacing:${borderSpace};` : ''}` : ''} ${hasRadius ? `border-radius:${borderRadius}px;` : ''} width: 100%;height: 100%;background: ${background};padding:${style.perimeterSpacing || 0}px;box-sizing:border-box;font-size: ${fontSize}px;color: ${fontColor};${fontStyle};pointer-events: ${pointerEvents} !important;">${(text !== null && text !== undefined && text !== '') ? text : ''}</textarea>
 </div>`;
         c.text(x, y, w, h, htmlStr, mxConstants.ALIGN_LEFT, mxConstants.ALIGN_TOP, 0, 'html', 0, 0, 0);
 
