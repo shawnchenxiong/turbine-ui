@@ -14,11 +14,13 @@ export interface AlarmTrendData {
 
 // 设备告警排名项
 export interface AlarmRankItem {
-  deviceType: string
-  regionId: string
-  alarmcount: number
+  deviceType?: string
+  regionId?: string
+  alarmcount?: number
+  alarmCount?: number
   deviceId: string
   deviceName: string
+  snSerial?: string
 }
 
 // API请求参数

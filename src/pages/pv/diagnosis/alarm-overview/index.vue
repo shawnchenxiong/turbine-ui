@@ -280,7 +280,7 @@ async function loadAlarmTrendData() {
 
 /**
  * 加载设备告警排名TOP（横向柱状图）
- * 调用真实API: /auxsysAlarm/alarmQuery/selectAlarmRank
+ * 调用真实API: /api/operation-logs/topAlarmDevices
  */
 async function loadAlarmRankData() {
   try {
@@ -290,8 +290,23 @@ async function loadAlarmRankData() {
       dateType: topPeriod.value
     })
     
-    if (result.code === 200 && result.data) {
-      nextTick(() => initTopChart(result.data))
+    // 兼容返回数据的多层嵌套: 优先取 result.result, 然后取 result.data, 最后取 result
+    if (result) {
+      let dataToRender: any[] = []
+      
+      if (Array.isArray(result)) {
+        dataToRender = result
+      } else if (result.result && Array.isArray(result.result)) {
+        dataToRender = result.result
+      } else if (result.data && Array.isArray(result.data)) {
+        dataToRender = result.data
+      } else if (result.data && result.data.result && Array.isArray(result.data.result)) {
+        // 兼容外层多包了一层 data 的情况
+        dataToRender = result.data.result
+      }
+      
+      console.log('获取到的排名数据: ', dataToRender)
+      nextTick(() => initTopChart(dataToRender))
     }
   } catch (error) {
     console.error('[告警概览] 获取告警排名失败:', error)
@@ -566,9 +581,18 @@ const initTopChart = (rankData?: any[]) => {
   let values: number[] = []
   
   if (rankData && rankData.length > 0) {
-    const top10 = rankData.slice(0, 10).reverse()
+    // 按告警次数降序排序，取前10个，然后再反转用于横向柱状图渲染（底部为第一名）
+    const sortedData = [...rankData].sort((a, b) => {
+      const aVal = a.alarmCount ?? a.alarmcount ?? 0
+      const bVal = b.alarmCount ?? b.alarmcount ?? 0
+      return bVal - aVal
+    })
+    
+    const top10 = sortedData.slice(0, 10).reverse()
+    
     devices = top10.map(item => item.deviceName || '未知设备')
-    values = top10.map(item => item.alarmcount || 0)
+    // 兼容 alarmCount 和 alarmcount
+    values = top10.map(item => item.alarmCount ?? item.alarmcount ?? 0)
   }
 
   topChart.setOption({

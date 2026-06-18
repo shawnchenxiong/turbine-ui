@@ -63,46 +63,47 @@ export async function getAlarmCountTrend(
   return response.data
 }
 
-// 获取设备告警排名TOP20
+// 获取设备告警排名TOP20 (使用新的接口)
 export async function getAlarmRank(
-  params: AlarmQueryParams
+  params: { range?: string, regionId?: string }
 ): Promise<ApiResponse<AlarmRankItem[]>> {
-  // 检查是否使用Mock数据
-  if (import.meta.env.MOCK !== 'false') {
-    return new Promise((resolve) => {
-      setTimeout(() => {
-        const mockDevices = [
-          '1#逆变器', '2#逆变器', '3#逆变器', '4#逆变器', '5#逆变器',
-          '1#电能表', '2#电能表', '3#电能表', '4#电能表', '5#电能表',
-          '汇流箱1', '汇流箱2', '汇流箱3', '汇流箱4', '汇流箱5',
-          '气象站', '环境监测1', '环境监测2', '箱变1', '箱变2'
-        ]
-        
-        const data: AlarmRankItem[] = mockDevices.map((name, index) => ({
-          deviceType: index < 5 ? '0919' : index < 10 ? '0917' : '0921',
-          regionId: params.regionId,
-          alarmcount: Math.floor(Math.random() * 50) + (20 - index),
-          deviceId: `device_${index + 1}`,
-          deviceName: name
-        }))
-        
-        // 按告警次数降序排序
-        data.sort((a, b) => b.alarmcount - a.alarmcount)
-        
-        resolve({
-          code: 200,
-          message: 'success',
-          data
-        })
-      }, 500)
-    })
+  // 根据 dateType 映射到 range 参数
+  let range = 'week'
+  if (params.range) {
+    range = params.range
+  } else if ((params as any).dateType === 0) {
+    range = 'week'
+  } else if ((params as any).dateType === 1) {
+    range = 'month'
+  } else if ((params as any).dateType === 2) {
+    range = 'year'
   }
   
   // 真实API调用
-  const response = await request.get('/auxsysAlarm/alarmQuery/selectAlarmRank', {
-    params
+  const response = await request.get('/api/operation-logs/topAlarmDevices', {
+    params: { range }
   })
-  return response.data
+  
+  // 兼容返回格式 (针对 axios 响应进行解包)
+  const resData = response.data || response // 兼容某些 request 拦截器已经解包了 data 的情况
+  
+  if (resData && Array.isArray(resData.data)) {
+    return resData
+  } else if (resData && Array.isArray(resData.result)) {
+    return {
+      code: resData.code || 200,
+      message: resData.message || 'success',
+      data: resData.result
+    }
+  } else if (Array.isArray(resData)) {
+    return {
+      code: 200,
+      message: 'success',
+      data: resData
+    }
+  }
+  
+  return resData
 }
 
 /**
