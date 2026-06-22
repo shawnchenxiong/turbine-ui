@@ -210,68 +210,75 @@
 
         <!-- 统计信息区已移除，避免与左侧树选中状态不一致的问题 -->
 
-        <!-- 图表区域 -->
-        <div class="chart-wrapper">
-          <div class="chart-mode-tip">{{ chartModeTip }}</div>
-          <div v-if="chartViewMode === 'heatmap'" class="heatmap-config-bar">
-            <div class="heatmap-config-item">
-              <span class="config-label">平滑窗口</span>
-              <el-input-number v-model="heatmapSmoothingWindow" :min="1" :max="30" :step="1" size="small" style="width: 110px;" controls-position="right" />
+        <!-- 分页签展示：趋势图表与数据明细，分别撑满整个窗口 -->
+        <el-tabs v-model="activeTab" class="trend-tabs" @tab-change="handleTabChange">
+          <!-- 趋势图表页签 -->
+          <el-tab-pane label="趋势图表" name="chart">
+            <div class="chart-wrapper">
+              <div class="chart-mode-tip">{{ chartModeTip }}</div>
+              <div v-if="chartViewMode === 'heatmap'" class="heatmap-config-bar">
+                <div class="heatmap-config-item">
+                  <span class="config-label">平滑窗口</span>
+                  <el-input-number v-model="heatmapSmoothingWindow" :min="1" :max="30" :step="1" size="small" style="width: 110px;" controls-position="right" />
+                </div>
+                <div class="heatmap-config-item">
+                  <span class="config-label">阈值1</span>
+                  <el-input-number v-model="thresholdBreak1" :min="-99999" :max="99999" :step="1" size="small" style="width: 110px;" controls-position="right" />
+                  <el-color-picker v-model="thresholdColor1" size="small" />
+                </div>
+                <div class="heatmap-config-item">
+                  <span class="config-label">阈值2</span>
+                  <el-input-number v-model="thresholdBreak2" :min="-99999" :max="99999" :step="1" size="small" style="width: 110px;" controls-position="right" />
+                  <el-color-picker v-model="thresholdColor2" size="small" />
+                </div>
+                <div class="heatmap-config-item">
+                  <span class="config-label">阈值3</span>
+                  <el-input-number v-model="thresholdBreak3" :min="-99999" :max="99999" :step="1" size="small" style="width: 110px;" controls-position="right" />
+                  <el-color-picker v-model="thresholdColor3" size="small" />
+                </div>
+                <div class="heatmap-config-item">
+                  <span class="config-label">高值颜色</span>
+                  <el-color-picker v-model="thresholdColor4" size="small" />
+                </div>
+              </div>
+              <div ref="chartRef" class="trend-chart" v-loading="chartLoading"></div>
             </div>
-            <div class="heatmap-config-item">
-              <span class="config-label">阈值1</span>
-              <el-input-number v-model="thresholdBreak1" :min="-99999" :max="99999" :step="1" size="small" style="width: 110px;" controls-position="right" />
-              <el-color-picker v-model="thresholdColor1" size="small" />
-            </div>
-            <div class="heatmap-config-item">
-              <span class="config-label">阈值2</span>
-              <el-input-number v-model="thresholdBreak2" :min="-99999" :max="99999" :step="1" size="small" style="width: 110px;" controls-position="right" />
-              <el-color-picker v-model="thresholdColor2" size="small" />
-            </div>
-            <div class="heatmap-config-item">
-              <span class="config-label">阈值3</span>
-              <el-input-number v-model="thresholdBreak3" :min="-99999" :max="99999" :step="1" size="small" style="width: 110px;" controls-position="right" />
-              <el-color-picker v-model="thresholdColor3" size="small" />
-            </div>
-            <div class="heatmap-config-item">
-              <span class="config-label">高值颜色</span>
-              <el-color-picker v-model="thresholdColor4" size="small" />
-            </div>
-          </div>
-          <div ref="chartRef" class="trend-chart" v-loading="chartLoading"></div>
-        </div>
+          </el-tab-pane>
 
-        <!-- 数据表格 -->
-        <div class="table-container">
-          <div class="table-header">
-            <span class="table-title">数据明细（{{ dataMode === 'realtime' ? `最近 ${tableMaxPoints} 条` : `共 ${mergedTableData.length} 条` }}）</span>
-            <el-button type="primary" size="small" @click="handleExport" :disabled="mergedTableData.length === 0">
-              <el-icon><Download /></el-icon>
-              导出
-            </el-button>
-          </div>
+          <!-- 数据明细页签 -->
+          <el-tab-pane label="数据明细" name="table">
+            <div class="table-container">
+              <div class="table-header">
+                <span class="table-title">数据明细（{{ dataMode === 'realtime' ? `最近 ${tableMaxPoints} 条` : `共 ${mergedTableData.length} 条` }}）</span>
+                <el-button type="primary" size="small" @click="handleExport" :disabled="mergedTableData.length === 0">
+                  <el-icon><Download /></el-icon>
+                  导出
+                </el-button>
+              </div>
 
-          <el-table
-            :data="mergedTableData"
-            stripe
-            :max-height="400"
-            :header-cell-style="headerCellStyle"
-            :cell-style="cellStyle"
-          >
-            <el-table-column prop="time" label="时间" width="200" />
-            <el-table-column prop="pointName" label="监控点" width="180" show-overflow-tooltip>
-              <template #default="{ row }">
-                <span :style="{ color: getSeriesColor(row.pointId, 1) }">{{ row.pointName }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column prop="value" label="数值" width="150" align="right">
-              <template #default="{ row }">
-                {{ typeof row.value === 'number' ? row.value.toFixed(2) : row.value }}
-              </template>
-            </el-table-column>
-            <el-table-column prop="pointId" label="监控点ID" width="120" />
-          </el-table>
-        </div>
+              <el-table
+                :data="mergedTableData"
+                stripe
+                height="100%"
+                :header-cell-style="headerCellStyle"
+                :cell-style="cellStyle"
+              >
+                <el-table-column prop="time" label="时间" width="200" />
+                <el-table-column prop="pointName" label="监控点" width="180" show-overflow-tooltip>
+                  <template #default="{ row }">
+                    <span :style="{ color: getSeriesColor(row.pointId, 1) }">{{ row.pointName }}</span>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="value" label="数值" width="150" align="right">
+                  <template #default="{ row }">
+                    {{ typeof row.value === 'number' ? row.value.toFixed(2) : row.value }}
+                  </template>
+                </el-table-column>
+                <el-table-column prop="pointId" label="监控点ID" width="120" />
+              </el-table>
+            </div>
+          </el-tab-pane>
+        </el-tabs>
       </div>
     </template>
   </DeviceMonitorLayout>
@@ -429,6 +436,56 @@ const filteredTreeData = computed(() => {
     return result
   }
   return filterNodes(treeData.value)
+})
+
+// 监听搜索词的变化，在搜索词非空时自动展开所有过滤后的匹配节点，在清除搜索词时自动收起并恢复仅展开根节点
+watch(treeSearch, (newValue) => {
+  nextTick(() => {
+    // 检查树组件实例是否已经挂载就绪
+    if (!treeRef.value) return
+    
+    /**
+     * 递归获取指定树节点列表下的所有节点 key/value 的辅助函数
+     * @param nodes 树节点数组
+     * @returns 所有子节点的 key 数组
+     */
+    const getAllNodeKeys = (nodes: any[]): any[] => {
+      const keys: any[] = []
+      const traverse = (list: any[]) => {
+        for (const node of list) {
+          keys.push(node.value)
+          if (node.children && node.children.length > 0) {
+            traverse(node.children)
+          }
+        }
+      }
+      traverse(nodes)
+      return keys
+    }
+    
+    if (newValue) {
+      // 当有检索词输入时，收集过滤后所有包含匹配结果的节点 ID
+      const activeKeys = getAllNodeKeys(filteredTreeData.value)
+      activeKeys.forEach((key) => {
+        const node = treeRef.value.getNode(key)
+        if (node) {
+          // 将节点状态设为已展开，确保匹配的叶子节点完全可见
+          node.expanded = true
+        }
+      })
+    } else {
+      // 当清空搜索框时，恢复最初状态：仅展开顶级根节点，其余收起
+      const rootKeys = treeData.value.map(n => n.value)
+      const allKeys = getAllNodeKeys(treeData.value)
+      allKeys.forEach((key) => {
+        const node = treeRef.value.getNode(key)
+        if (node) {
+          // 如果是顶级根节点则保持展开，其他节点折叠收起
+          node.expanded = rootKeys.includes(key)
+        }
+      })
+    }
+  })
 })
 
 const loadTreeData = async () => {
@@ -1276,9 +1333,21 @@ const applyChartBaseOption = () => {
 
 const initChart = () => {
   if (!chartRef.value) return
+  
+  // 打印调试日志，记录容器渲染尺寸
+  console.log('[ECharts Init] Container size:', chartRef.value.clientWidth, 'x', chartRef.value.clientHeight)
+  
   chartInstance = echarts.init(chartRef.value)
   applyChartBaseOption()
   window.addEventListener('resize', handleChartResize)
+  
+  // 延迟触发一次 resize，防止初始化时因 DOM 尺寸尚未就绪导致图表高度为 0
+  setTimeout(() => {
+    if (chartInstance) {
+      console.log('[ECharts Resize] Delayed container size:', chartRef.value?.clientWidth, 'x', chartRef.value?.clientHeight)
+      handleChartResize()
+    }
+  }, 150)
 }
 
 const flushLineChartUpdate = () => {
@@ -1496,6 +1565,19 @@ const scheduleChartUpdate = (immediate = false) => {
 
 const handleChartResize = () => chartInstance?.resize()
 
+// ==================== 页签切换逻辑 ====================
+// 当前激活的页签：'chart' 为趋势图表，'table' 为数据明细
+const activeTab = ref<'chart' | 'table'>('chart')
+
+// 监听页签切换事件，若切换回图表页签则在下一帧触发 resize 保持图表尺寸正常自适应
+const handleTabChange = (name: any) => {
+  if (name === 'chart') {
+    nextTick(() => {
+      handleChartResize()
+    })
+  }
+}
+
 watch(chartMaxPoints, (value) => {
   for (const [pointId, points] of multiDataMap.value.entries()) {
     if (points.length > value) {
@@ -1687,8 +1769,7 @@ onBeforeUnmount(() => {
   height: 100%;
   display: flex;
   flex-direction: column;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: hidden;
 }
 
 /* 控制栏 */
@@ -1865,15 +1946,67 @@ onBeforeUnmount(() => {
   }
 }
 
+/* ========== 页签切换样式 ========== */
+.trend-tabs {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-top: 10px;
+
+  :deep(.el-tabs__header) {
+    margin: 0;
+    padding: 0 20px;
+    background: rgba(10, 24, 45, 0.4);
+    border-bottom: 1px solid rgba(0, 212, 255, 0.15);
+
+    .el-tabs__item {
+      color: rgba(255, 255, 255, 0.75);
+      font-size: 14px;
+      height: 40px;
+      line-height: 40px;
+
+      &:hover {
+        color: #00d4ff;
+      }
+      &.is-active {
+        color: #00d4ff;
+        font-weight: bold;
+      }
+    }
+
+    .el-tabs__active-bar {
+      background-color: #00d4ff;
+    }
+  }
+
+  :deep(.el-tabs__content) {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: rgba(10, 24, 45, 0.2);
+
+    .el-tab-pane {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+  }
+}
+
 /* 图表区域 */
 .chart-wrapper {
-  flex-shrink: 0;
-  height: 420px;
+  flex: 1;
+  min-height: 0;
   padding: 16px 20px;
   background: rgba(10, 24, 45, 0.3);
   display: flex;
   flex-direction: column;
 }
+
+
 
 .chart-mode-tip {
   margin-bottom: 10px;
@@ -1912,14 +2045,19 @@ onBeforeUnmount(() => {
 
 /* 数据表格 */
 .table-container {
-  flex-shrink: 0;
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
   padding: 16px 20px;
+  min-height: 0;
 
   .table-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
     margin-bottom: 12px;
+    flex-shrink: 0;
   }
 
   .table-title {
@@ -1928,6 +2066,8 @@ onBeforeUnmount(() => {
   }
 
   :deep(.el-table) {
+    flex: 1;
+    min-height: 0;
     background: rgba(10, 24, 45, 0.4);
     color: rgba(255, 255, 255, 0.85);
 

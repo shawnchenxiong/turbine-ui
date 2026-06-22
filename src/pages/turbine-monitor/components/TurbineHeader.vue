@@ -401,23 +401,38 @@ const handleMessageCenterClick = () => {
   messageCenterVisible.value = true
 }
 
-// 系统设置点击
+// 系统设置点击处理函数
 const handleSystemSettingsClick = () => {
+  // 获取用户认证的 token 信息
   const token = localStorage.getItem('token') || userStore.token || ''
+  // 获取租户 ID，若无则默认为 '1'
   const tenantId = tenantStore.currentTenantId || localStorage.getItem('tenant_id') || '1'
+  // 获取序列化后的用户信息字符串
   const userInfoStr = localStorage.getItem('userInfo')
   
+  // 检查 token 是否有效，如果无效则提示并返回
   if (!token) {
     ElMessage.warning('未找到登录凭证，请重新登录')
     return
   }
   
-  let systemSettingsUrl = `https://ypt.ccswkj.cn/#/dashboard/analysis?token=${token}&tenantId=${tenantId}`
+  // 从环境变量中获取配置的目标跳转基础 URL，若未配置则默认使用生产环境地址 'https://ypt.ccswkj.cn'
+  let baseUrl = import.meta.env.VITE_APP_DEVICE_JUMP_URL || 'https://ypt.ccswkj.cn'
   
+  // 去除 baseUrl 末尾可能存在的斜杠，以确保拼接后的 URL 格式规范
+  if (baseUrl.endsWith('/')) {
+    baseUrl = baseUrl.slice(0, -1)
+  }
+  
+  // 拼接完整的跳转链接，附带 token 与 tenantId 参数
+  let systemSettingsUrl = `${baseUrl}/#/dashboard/analysis?token=${token}&tenantId=${tenantId}`
+  
+  // 如果用户信息存在，将其追加到跳转 URL 的查询参数中
   if (userInfoStr) {
     systemSettingsUrl += `&userInfo=${userInfoStr}`
   }
   
+  // 在新窗口中打开系统设置页面
   window.open(systemSettingsUrl, '_blank')
 }
 

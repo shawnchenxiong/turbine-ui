@@ -88,60 +88,67 @@
           </div>
         </div>
 
-        <!-- 图表区域 -->
-        <div class="chart-wrapper">
-          <PowerChart ref="powerChartRef" :option="chartOption" :loading="chartLoading" />
-        </div>
+        <!-- 分页签展示：趋势图表与数据明细，分别撑满整个窗口 -->
+        <el-tabs v-model="activeTab" class="trend-tabs" @tab-change="handleTabChange">
+          <!-- 趋势图表页签 -->
+          <el-tab-pane label="趋势图表" name="chart">
+            <div class="chart-wrapper">
+              <PowerChart ref="powerChartRef" :option="chartOption" :loading="chartLoading" />
+            </div>
+          </el-tab-pane>
 
-        <!-- 数据表格 -->
-        <div class="table-container">
-          <div class="table-header">
-            <el-button type="primary" @click="handleExport" :loading="exportLoading">
-              <el-icon><Download /></el-icon>
-              导出
-            </el-button>
-          </div>
+          <!-- 数据明细页签 -->
+          <el-tab-pane label="数据明细" name="table">
+            <div class="table-container">
+              <div class="table-header">
+                <el-button type="primary" @click="handleExport" :loading="exportLoading">
+                  <el-icon><Download /></el-icon>
+                  导出
+                </el-button>
+              </div>
 
-          <el-table
-            :data="tableData"
-            stripe
-            :max-height="500"
-            v-loading="loading"
-            :header-cell-style="headerCellStyle"
-            :cell-style="cellStyle"
-          >
-            <el-table-column prop="stationName" label="电站名称" width="200" fixed />
-            <el-table-column prop="time" label="时间" width="180" />
-            
-            <!-- 发电曲线模式的列 -->
-            <template v-if="chartType === 'curve'">
-              <el-table-column :label="energyColumnLabel" width="150" align="right">
-                <template #default="{ row }">
-                  {{ formatNumber(row.dailyEnergy) }}
+              <el-table
+                :data="tableData"
+                stripe
+                height="100%"
+                v-loading="loading"
+                :header-cell-style="headerCellStyle"
+                :cell-style="cellStyle"
+              >
+                <el-table-column prop="stationName" label="电站名称" width="200" fixed />
+                <el-table-column prop="time" label="时间" width="180" />
+                
+                <!-- 发电曲线模式的列 -->
+                <template v-if="chartType === 'curve'">
+                  <el-table-column :label="energyColumnLabel" width="150" align="right">
+                    <template #default="{ row }">
+                      {{ formatNumber(row.dailyEnergy) }}
+                    </template>
+                  </el-table-column>
+                  <el-table-column prop="power" label="发电功率(kW)" width="130" align="right">
+                    <template #default="{ row }">
+                      {{ formatNumber(row.power) }}
+                    </template>
+                  </el-table-column>
+                  <el-table-column prop="radiation" label="瞬时辐照(W/m²)" width="150" align="right" />
                 </template>
-              </el-table-column>
-              <el-table-column prop="power" label="发电功率(kW)" width="130" align="right">
-                <template #default="{ row }">
-                  {{ formatNumber(row.power) }}
+              
+                <!-- 分时电量模式的列 -->
+                <template v-else>
+                  <el-table-column label="小时发电量(kWh)" width="150" align="right">
+                    <template #default="{ row }">
+                      {{ formatNumber(row.hourlyEnergy) }}
+                    </template>
+                  </el-table-column>
                 </template>
-              </el-table-column>
-              <el-table-column prop="radiation" label="瞬时辐照(W/m²)" width="150" align="right" />
-            </template>
-          
-            <!-- 分时电量模式的列 -->
-            <template v-else>
-              <el-table-column label="小时发电量(kWh)" width="150" align="right">
-                <template #default="{ row }">
-                  {{ formatNumber(row.hourlyEnergy) }}
-                </template>
-              </el-table-column>
-            </template>
-          
-            <el-table-column prop="weather" label="电站天气" width="100" align="center" />
-            <el-table-column prop="temperature" label="温度(°C)" width="100" align="right" />
-            <el-table-column prop="windSpeed" label="风速(km/h)" width="110" align="right" />
-          </el-table>
-        </div>
+              
+                <el-table-column prop="weather" label="电站天气" width="100" align="center" />
+                <el-table-column prop="temperature" label="温度(°C)" width="100" align="right" />
+                <el-table-column prop="windSpeed" label="风速(km/h)" width="110" align="right" />
+              </el-table>
+            </div>
+          </el-tab-pane>
+        </el-tabs>
       </div>
     </template>
   </DeviceMonitorLayout>
@@ -187,6 +194,19 @@ const exportLoading = ref(false)
 // 移动端检测
 const isMobile = ref(false)
 const powerChartRef = ref()
+
+// ==================== 页签切换逻辑 ====================
+// 当前激活的页签：'chart' 为趋势图表，'table' 为数据明细
+const activeTab = ref<'chart' | 'table'>('chart')
+
+// 监听页签切换事件，若切换回图表页签则在下一帧触发 resize 保持图表尺寸正常自适应
+const handleTabChange = (name: any) => {
+  if (name === 'chart') {
+    nextTick(() => {
+      powerChartRef.value?.resize()
+    })
+  }
+}
 
 // 计算属性
 const datePickerType = computed<'date' | 'month' | 'year'>(() => {
@@ -641,6 +661,13 @@ onMounted(() => {
   }
   checkIsMobile()
   window.addEventListener('resize', checkIsMobile)
+  
+  // 延迟触发一次 resize，防止初始化时因 DOM 尺寸尚未就绪导致图表宽度或高度计算为 0
+  setTimeout(() => {
+    if (powerChartRef.value) {
+      powerChartRef.value?.resize()
+    }
+  }, 150)
 })
 
 onBeforeUnmount(() => {
@@ -655,8 +682,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: hidden;
 }
 
 .control-bar {
@@ -845,26 +871,84 @@ onBeforeUnmount(() => {
   }
 }
 
+/* ========== 页签切换样式 ========== */
+.trend-tabs {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-top: 10px;
+
+  :deep(.el-tabs__header) {
+    margin: 0;
+    padding: 0 20px;
+    background: rgba(10, 24, 45, 0.4);
+    border-bottom: 1px solid rgba(0, 212, 255, 0.15);
+
+    .el-tabs__item {
+      color: rgba(255, 255, 255, 0.75);
+      font-size: 14px;
+      height: 40px;
+      line-height: 40px;
+
+      &:hover {
+        color: #00d4ff;
+      }
+      &.is-active {
+        color: #00d4ff;
+        font-weight: bold;
+      }
+    }
+
+    .el-tabs__active-bar {
+      background-color: #00d4ff;
+    }
+  }
+
+  :deep(.el-tabs__content) {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: rgba(10, 24, 45, 0.2);
+
+    .el-tab-pane {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+  }
+}
+
+/* 图表区域 */
 .chart-wrapper {
-  flex-shrink: 0;
-  height: 460px;
+  flex: 1;
+  min-height: 0;
   padding: 20px;
   background: rgba(10, 24, 45, 0.3);
+  display: flex;
+  flex-direction: column;
   
   @media (max-width: 768px) {
-    height: 300px;
     padding: 16px;
   }
   
   @media (max-width: 480px) {
-    height: 250px;
     padding: 12px;
   }
 }
 
+
+
+/* 数据表格 */
 .table-container {
-  flex-shrink: 0;
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
   padding: 20px;
+  min-height: 0;
   
   @media (max-width: 768px) {
     padding: 16px;
@@ -878,6 +962,7 @@ onBeforeUnmount(() => {
     display: flex;
     justify-content: flex-end;
     margin-bottom: 16px;
+    flex-shrink: 0;
     
     @media (max-width: 768px) {
       justify-content: center;
@@ -886,6 +971,8 @@ onBeforeUnmount(() => {
   }
 
   :deep(.el-table) {
+    flex: 1;
+    min-height: 0;
     background: rgba(10, 24, 45, 0.4);
     color: rgba(255, 255, 255, 0.85);
 
