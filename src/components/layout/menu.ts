@@ -43,25 +43,7 @@ export const pvMenuList = [
     name: '报表查询',
     children: [], // 动态加载
   },
-  {
-    id: 'pv-user-management',
-    name: '用户管理',
-    children: [
-      { id: 'pv-user-list', name: '用户列表', path: '/pv/user-management' },
-      { id: 'pv-role-management', name: '角色管理', path: '/pv/role-management' }
-    ]
-  },
-  {
-    id: 'pv-system-management',
-    name: '系统管理',
-    children: [
-      { id: 'pv-sys-message-center', name: '消息中心', path: '/pv/system/message-center' },
-      { id: 'pv-sys-notifications', name: '通知管理', path: '/pv/system/notifications' },
-      { id: 'pv-sys-settings', name: '系统设置', path: '/pv/system/settings' },
-      { id: 'pv-sys-operation-log', name: '操作记录', path: '/pv/system/operation-log' },
-      { id: 'pv-sys-device-manage', name: '设备管理', path: '/es/device/manage' },
-    ],
-  },
+
 ]
 
 /**
@@ -111,25 +93,7 @@ export const esMenuList = [
     name: '报表查询',
     children: [], // 动态加载
   },
-  {
-    id: 'es-user-management',
-    name: '用户管理',
-    children: [
-      { id: 'es-user-list', name: '用户列表', path: '/es/user-management' },
-      { id: 'es-role-management', name: '角色管理', path: '/es/role-management' }
-    ]
-  },
-  {
-    id: 'es-system-management',
-    name: '系统管理',
-    children: [
-      { id: 'es-sys-message-center', name: '消息中心', path: '/es/system/message-center' },
-      { id: 'es-sys-notifications', name: '通知管理', path: '/es/system/notifications' },
-      { id: 'es-sys-settings', name: '系统设置', path: '/es/system/settings' },
-      { id: 'es-sys-operation-log', name: '操作记录', path: '/es/system/operation-log' },
-      { id: 'es-sys-device-manage', name: '设备管理', path: '/es/device/manage' },
-    ],
-  },
+
 ]
 
 /**

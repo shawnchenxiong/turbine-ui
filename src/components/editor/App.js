@@ -2241,32 +2241,72 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
                         });
                         dialog.show();
                     } else {
-                        var baseUrl = window.location.origin + window.location.pathname;
-                        var hashRoute = '#/scada/preview';
-                        var token = localStorage.getItem('token') || '';
-                        var tenantId = localStorage.getItem('tenant_id') || '';
-                        var targetUrl = baseUrl + hashRoute + '?deviceId=' + clickEvent.changeScadaId;
-                        if (token) {
-                            targetUrl += '&tt=' + encodeURIComponent(token);
-                        }
-                        if (tenantId) {
-                            targetUrl += '&tenantId=' + encodeURIComponent(tenantId);
-                        }
-                        var apiUrl = '';
-                        var wsUrl = '';
+                        // 资深全栈架构师设计：实现“当前页面跳转”时保留原项目框架（Vue Tabs 标签页路由切换）
+                        var parentWindow = window.parent || window;
+                        var isSameOrigin = false;
                         try {
-                            apiUrl = import.meta.env.VITE_APP_API_URL || '';
-                            wsUrl = import.meta.env.VITE_APP_WS_API_URL || '';
+                            // 安全审计：检测同源策略，避免第三方跨域嵌套引起 parent location 属性访问错误
+                            isSameOrigin = parentWindow.location.origin === window.location.origin;
                         } catch (e) {
-                            console.warn('[跳转组态] 获取环境变量异常:', e);
+                            console.warn('[跳转组态] 跨域安全限制，无法读取父窗口 URL:', e);
                         }
-                        if (apiUrl) {
-                            targetUrl += '&api_url=' + encodeURIComponent(apiUrl);
+
+                        var parentHash = '';
+                        if (isSameOrigin) {
+                            parentHash = parentWindow.location.hash || '';
                         }
-                        if (wsUrl) {
-                            targetUrl += '&ws_url=' + encodeURIComponent(wsUrl);
+
+                        // 判断父窗口是否处于 Vue 主应用的项目大框架路由中（路由包含 /es 或 /pv）
+                        var isInsideFramework = isSameOrigin && (
+                            parentHash.indexOf('#/es') === 0 || 
+                            parentHash.indexOf('#/pv') === 0 || 
+                            parentHash.indexOf('/es/') > -1 || 
+                            parentHash.indexOf('/pv/') > -1
+                        );
+
+                        if (isInsideFramework) {
+                            // 如果在项目框架内，提取当前使用的路由前缀，并修改父窗口 hash 实现 SPA 标签页切换
+                            var routePrefix = (parentHash.indexOf('#/pv') === 0 || parentHash.indexOf('/pv/') > -1) ? '/pv' : '/es';
+                            var targetHash = '#' + routePrefix + '/monitor/scada/' + clickEvent.changeScadaId;
+                            if (clickEvent.changeScadaName) {
+                                // 安全审计：对包含中文字符的标题进行 URL 安全编码，防范 XSS 及乱码风险
+                                targetHash += '?title=' + encodeURIComponent(clickEvent.changeScadaName);
+                            }
+                            parentWindow.location.hash = targetHash;
+                        } else {
+                            // 如果不在项目框架内（即作为独立大屏或编辑器直接打开），则降级在当前窗口完成页面重定向
+                            var baseUrl = window.location.origin + window.location.pathname;
+                            var hashRoute = '#/scada/preview';
+                            var token = localStorage.getItem('token') || '';
+                            var tenantId = localStorage.getItem('tenant_id') || '';
+                            var targetUrl = baseUrl + hashRoute + '?deviceId=' + clickEvent.changeScadaId;
+                            if (token) {
+                                targetUrl += '&tt=' + encodeURIComponent(token);
+                            }
+                            if (tenantId) {
+                                targetUrl += '&tenantId=' + encodeURIComponent(tenantId);
+                            }
+                            var apiUrl = '';
+                            var wsUrl = '';
+                            try {
+                                apiUrl = import.meta.env.VITE_APP_API_URL || '';
+                                wsUrl = import.meta.env.VITE_APP_WS_API_URL || '';
+                            } catch (e) {
+                                console.warn('[跳转组态] 获取环境变量异常:', e);
+                            }
+                            if (apiUrl) {
+                                targetUrl += '&api_url=' + encodeURIComponent(apiUrl);
+                            }
+                            if (wsUrl) {
+                                targetUrl += '&ws_url=' + encodeURIComponent(wsUrl);
+                            }
+                            // 降级重定向，替换当前页面（若处于 iframe 则跳转父页面，否则跳转自身）
+                            if (isSameOrigin) {
+                                parentWindow.location.href = targetUrl;
+                            } else {
+                                window.location.href = targetUrl;
+                            }
                         }
-                        window.open(targetUrl, '_blank');
                     }
                 }
             }
