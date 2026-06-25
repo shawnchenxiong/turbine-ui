@@ -14,7 +14,7 @@
     </template>
 
     <template #right-panels>
-      <WidgetPanel07 :name="currentEquipment" />
+      <WidgetCommandHistory />
       <WidgetPanel06 />
       <WidgetPanel04 />
     </template>
@@ -37,7 +37,7 @@ import TurbineLoading from './components/TurbineLoading.vue'
 import TurbineIOPanel from './components/TurbineIOPanel.vue'
 import WidgetPanel04 from './components/WidgetPanel04.vue'
 import WidgetPanel06 from './components/WidgetPanel06.vue'
-import WidgetPanel07 from './components/WidgetPanel07.vue'
+import WidgetCommandHistory from './components/WidgetCommandHistory.vue'
 import WidgetTrendChart from './components/WidgetTrendChart.vue'
 
 const containerRef = ref<HTMLDivElement>()

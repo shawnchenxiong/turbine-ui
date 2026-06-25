@@ -2,13 +2,12 @@
   <header class="layout-header">
     <!-- 顶部导航栏 -->
     <div class="header-top">
-    <div class="header-content">
+      <div class="header-content">
         <!-- Logo & 系统标题 -->
         <div class="sys-info">
           <!-- PC端Logo系统切换下拉菜单 -->
           <div v-if="!isMobile" class="logo-dropdown-wrapper">
             <el-dropdown
-              @command="handleSystemSwitch"
               trigger="hover"
               class="logo-system-dropdown"
               popper-class="new-dropdown-popper"
@@ -16,6 +15,7 @@
               :show-timeout="100"
               :hide-timeout="200"
               :hide-on-click="false"
+              @command="handleSystemSwitch"
             >
               <button class="logo-btn">
                 <img src="/images/layout/logo.svg" alt="logo" class="logo-icon" />
@@ -24,26 +24,17 @@
                 <el-dropdown-menu class="new-dropdown-menu">
                   <div class="drop-menu-top"></div>
                   <div class="drop-menu-center">
-                    <el-dropdown-item
-                      command="pv"
-                      :class="{ 'is-active': false }"
-                    >
+                    <el-dropdown-item command="pv" :class="{ 'is-active': false }">
                       <div class="el-dropdown-item-inner">
                         <span class="menu-name">鹤问湖一期工厂</span>
                       </div>
                     </el-dropdown-item>
-                    <el-dropdown-item
-                      command="es"
-                      :class="{ 'is-active': false }"
-                    >
+                    <el-dropdown-item command="es" :class="{ 'is-active': false }">
                       <div class="el-dropdown-item-inner">
                         <span class="menu-name">鹤问湖二期工厂</span>
                       </div>
                     </el-dropdown-item>
-                    <el-dropdown-item
-                      command="turbine"
-                      :class="{ 'is-active': true }"
-                    >
+                    <el-dropdown-item command="turbine" :class="{ 'is-active': true }">
                       <div class="el-dropdown-item-inner">
                         <span class="menu-name">多能互补场景演示</span>
                       </div>
@@ -58,7 +49,6 @@
           <!-- 移动端Logo系统切换下拉菜单 -->
           <div v-if="isMobile" class="mobile-logo-dropdown-wrapper">
             <el-dropdown
-              @command="handleSystemSwitch"
               trigger="click"
               class="mobile-logo-system-dropdown"
               popper-class="new-dropdown-popper"
@@ -66,6 +56,7 @@
               :hide-timeout="200"
               :hide-on-click="true"
               placement="bottom-end"
+              @command="handleSystemSwitch"
             >
               <button class="mobile-logo-btn">
                 <img src="/images/layout/logo.svg" alt="logo" class="logo-icon" />
@@ -74,26 +65,17 @@
                 <el-dropdown-menu class="new-dropdown-menu">
                   <div class="drop-menu-top"></div>
                   <div class="drop-menu-center">
-                    <el-dropdown-item
-                      command="pv"
-                      :class="{ 'is-active': false }"
-                    >
+                    <el-dropdown-item command="pv" :class="{ 'is-active': false }">
                       <div class="el-dropdown-item-inner">
                         <span class="menu-name">鹤问湖一期工厂</span>
                       </div>
                     </el-dropdown-item>
-                    <el-dropdown-item
-                      command="es"
-                      :class="{ 'is-active': false }"
-                    >
+                    <el-dropdown-item command="es" :class="{ 'is-active': false }">
                       <div class="el-dropdown-item-inner">
                         <span class="menu-name">鹤问湖二期工厂</span>
                       </div>
                     </el-dropdown-item>
-                    <el-dropdown-item
-                      command="turbine"
-                      :class="{ 'is-active': true }"
-                    >
+                    <el-dropdown-item command="turbine" :class="{ 'is-active': true }">
                       <div class="el-dropdown-item-inner">
                         <span class="menu-name">多能互补场景演示</span>
                       </div>
@@ -105,14 +87,22 @@
             </el-dropdown>
           </div>
 
-          <div class="system-title" :class="{ 'mobile-title': isMobile }" style="display: flex; align-items: center; gap: 12px;">
-            <img src="/images/layout/hewenhu_logo.png" alt="logo" style="height: 1.5em; width: auto; object-fit: contain; display: block;" />
+          <div
+            class="system-title"
+            :class="{ 'mobile-title': isMobile }"
+            style="display: flex; align-items: center; gap: 12px"
+          >
+            <img
+              src="/images/layout/hewenhu_logo.png"
+              alt="logo"
+              style="height: 1.5em; width: auto; object-fit: contain; display: block"
+            />
             {{ getSystemTitle() }}
           </div>
         </div>
 
         <!-- 移动端汉堡菜单按钮 -->
-        <div class="mobile-menu-toggle" v-if="isMobile" @click="toggleMobileMenu">
+        <div v-if="isMobile" class="mobile-menu-toggle" @click="toggleMobileMenu">
           <el-icon :size="24" class="menu-icon">
             <MenuIcon v-if="!mobileMenuVisible" />
             <Close v-else />
@@ -120,35 +110,31 @@
         </div>
 
         <!-- 桌面端一级菜单 -->
-        <div class="menu-content" v-show="!isMobile">
+        <div v-show="!isMobile" class="menu-content">
           <div class="menu-wrapper">
             <div class="new-menu-list">
-              <div 
-                v-for="menu in menuList" 
-                :key="menu.id"
-                class="new-menu cp"
-              >
-                <el-dropdown 
+              <div v-for="menu in menuList" :key="menu.id" class="new-menu cp">
+                <el-dropdown
                   trigger="hover"
-                  @command="handleCommand"
                   class="menu-el-dropdown"
                   popper-class="new-dropdown-popper"
                   :show-timeout="50"
                   :hide-timeout="300"
                   :hide-on-click="false"
+                  @command="handleCommand"
                 >
-                  <div 
+                  <div
                     class="new-menu-item el-dropdown-selfdefine"
                     :class="{ active: activeMenu === menu.id }"
                     @click="handleMenuClick(menu)"
                   >
                     {{ menu.name }}
                   </div>
-                  <template #dropdown v-if="menu.children && menu.children.length > 0">
+                  <template v-if="menu.children && menu.children.length > 0" #dropdown>
                     <el-dropdown-menu class="new-dropdown-menu">
                       <div class="drop-menu-top"></div>
                       <div class="drop-menu-center">
-                        <el-dropdown-item 
+                        <el-dropdown-item
                           v-for="child in menu.children"
                           :key="child.id"
                           :command="child.path"
@@ -177,9 +163,9 @@
               </el-icon>
             </div>
           </el-tooltip>
-           <!-- 消息中心 -->
-           <el-tooltip content="消息中心" placement="bottom" :show-after="500">
-             <div class="opt-item-div cp message-center-btn" @click="handleMessageCenterClick">
+          <!-- 消息中心 -->
+          <el-tooltip content="消息中心" placement="bottom" :show-after="500">
+            <div class="opt-item-div cp message-center-btn" @click="handleMessageCenterClick">
               <el-badge :value="unreadMessageCount" :hidden="unreadMessageCount === 0" :max="99">
                 <el-icon class="message-icon" :size="18">
                   <Message />
@@ -202,40 +188,38 @@
             </div>
           </el-tooltip>
 
-         
-          
           <!-- 用户下拉菜单 -->
           <div class="opt-item-div logout">
-            <el-dropdown @command="handleCommand" class="logout-drop">
+            <el-dropdown class="logout-drop" @command="handleCommand">
               <div class="avatar-wrapper el-dropdown-selfdefine">
-                <el-avatar 
-                  size="small" 
-                  class="el-avatar"
-                  :src="userInfo?.avatar"
-                >
+                <el-avatar size="small" class="el-avatar" :src="userInfo?.avatar">
                   {{ userDisplayName }}
                 </el-avatar>
-                <span class="username-text" v-if="!isMobile">{{ userDisplayName }}</span>
-                <el-icon class="dropdown-arrow" :size="12" style="margin-left: 5px;">
+                <span v-if="!isMobile" class="username-text">{{ userDisplayName }}</span>
+                <el-icon class="dropdown-arrow" :size="12" style="margin-left: 5px">
                   <ArrowDown />
                 </el-icon>
-          </div>
-          <template #dropdown>
+              </div>
+              <template #dropdown>
                 <el-dropdown-menu class="user-dropdown">
                   <div class="user-info-header">
                     <div class="user-info-text">
-                      <div class="user-name">{{ userInfo?.realname || userInfo?.username || '用户' }}</div>
-                      <div class="user-username" v-if="userInfo?.username && userInfo?.realname">{{ userInfo.username }}</div>
+                      <div class="user-name">
+                        {{ userInfo?.realname || userInfo?.username || '用户' }}
+                      </div>
+                      <div v-if="userInfo?.username && userInfo?.realname" class="user-username">
+                        {{ userInfo.username }}
+                      </div>
                     </div>
                   </div>
-                  <el-divider style="margin: 8px 0;" />
+                  <el-divider style="margin: 8px 0" />
                   <el-dropdown-item command="logout">
                     <el-icon><SwitchButton /></el-icon>
                     <span>退出登录</span>
-              </el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
           </div>
         </div>
       </div>
@@ -255,7 +239,53 @@
 
     <!-- 消息中心弹窗 -->
     <MessageCenter v-model="messageCenterVisible" />
-    
+
+    <!-- RKLLM Chat 浮动气泡按钮，常驻页面右下角 -->
+    <div class="rkllm-chat-bubble" title="RKLLM Chat" @click="chatVisible = !chatVisible">
+      <div class="bubble-pulse"></div>
+      <div class="bubble-icon-container">
+        <!-- 科技感对话图标 -->
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          width="24"
+          height="24"
+          fill="currentColor"
+        >
+          <path
+            d="M20 2H4c-1.1 0-1.99.9-1.99 2L2 22l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 9h12v2H6V9zm8 5H6v-2h8v2zm4-6H6V6h12v2z"
+          />
+        </svg>
+      </div>
+    </div>
+
+    <!-- RKLLM Chat 弹出窗口 -->
+    <div
+      class="rkllm-chat-window"
+      :class="{ 'chat-window-visible': chatVisible }"
+      :style="{ width: chatWidth + 'px', height: chatHeight + 'px' }"
+    >
+      <!-- 左上角拖拽调整大小的手柄 -->
+      <div class="chat-resize-handle-tl" @mousedown="startResize"></div>
+
+      <!-- 窗口页眉 -->
+      <div class="chat-window-header">
+        <div class="chat-header-left">
+          <span class="chat-header-dot"></span>
+          <span class="chat-header-title">RKLLM Chat</span>
+        </div>
+        <button class="chat-close-btn" title="关闭窗口" @click="chatVisible = false">
+          <el-icon><Close /></el-icon>
+        </button>
+      </div>
+      <!-- 窗口主体，内嵌 http://192.168.100.181:8081/ -->
+      <div class="chat-window-body">
+        <iframe v-if="chatVisible" src="http://192.168.100.181:8081/" class="chat-iframe"></iframe>
+      </div>
+    </div>
+
+    <!-- 全局拖拽遮罩层，防止页面上任何 iframe 拦截鼠标事件，维持全局 nw-resize 手势 -->
+    <div v-if="isDragging" class="rkllm-global-drag-overlay"></div>
   </header>
 </template>
 
@@ -266,7 +296,16 @@ import { useUserStore } from '@/stores/user'
 import { useSystemStore } from '@/stores/system'
 import { useTenantStore } from '@/stores/tenant'
 import { ElMessageBox, ElMessage } from 'element-plus'
-import { Message, HomeFilled, Setting, Bell, ArrowDown, Menu as MenuIcon, Close, SwitchButton } from '@element-plus/icons-vue'
+import {
+  Message,
+  HomeFilled,
+  Setting,
+  Bell,
+  ArrowDown,
+  Menu as MenuIcon,
+  Close,
+  SwitchButton,
+} from '@element-plus/icons-vue'
 import MessageCenter from '@/components/common/MessageCenter.vue'
 import TagsView from '@/components/layout/TagsView.vue'
 import { getMessageStatistics } from '@/api/common/messageCenterApi'
@@ -303,6 +342,69 @@ const userDisplayName = computed(() => {
 })
 
 const activeMenu = ref('turbine-dashboard') // 当前激活的一级菜单
+
+// RKLLM Chat 窗口可见性控制
+const chatVisible = ref(false)
+
+// RKLLM Chat 窗口尺寸与拖拽控制
+const chatWidth = ref(400) // 默认宽度 400px
+const chatHeight = ref(600) // 默认高度 600px
+const isDragging = ref(false) // 拖拽状态，用于控制透明遮罩层展示
+
+// 拖拽过程中的位置变量
+let startX = 0
+let startY = 0
+let startWidth = 0
+let startHeight = 0
+
+/**
+ * 鼠标按下左上角，开启拖拽调整窗口大小
+ * @param e 鼠标事件
+ */
+const startResize = (e: MouseEvent) => {
+  e.preventDefault()
+  isDragging.value = true
+  startX = e.clientX
+  startY = e.clientY
+  startWidth = chatWidth.value
+  startHeight = chatHeight.value
+
+  document.addEventListener('mousemove', handleResize)
+  document.addEventListener('mouseup', stopResize)
+}
+
+/**
+ * 拖拽移动过程中，动态计算新的窗口宽高
+ * @param e 鼠标事件
+ */
+const handleResize = (e: MouseEvent) => {
+  if (!isDragging.value) return
+
+  // 窗口在右下角，右边界固定在 right: 24px，向左拖拽 (clientX 变小) 意味着宽度增加
+  const deltaX = startX - e.clientX
+  const newWidth = startWidth + deltaX
+  // 限制宽度在 320px 到 1200px 之间
+  chatWidth.value = Math.max(320, Math.min(1200, newWidth))
+
+  // 窗口在右下角，底边界固定在 bottom: 96px，向上拖拽 (clientY 变小) 意味着高度增加
+  const deltaY = startY - e.clientY
+  const newHeight = startHeight + deltaY
+  // 限制高度在 400px 到 900px 之间
+  chatHeight.value = Math.max(400, Math.min(900, newHeight))
+}
+
+/**
+ * 鼠标释放，停止拖拽并保存尺寸到本地
+ */
+const stopResize = () => {
+  if (isDragging.value) {
+    isDragging.value = false
+    localStorage.setItem('rkllm_chat_width', chatWidth.value.toString())
+    localStorage.setItem('rkllm_chat_height', chatHeight.value.toString())
+  }
+  document.removeEventListener('mousemove', handleResize)
+  document.removeEventListener('mouseup', stopResize)
+}
 
 // 菜单结构 - 使用风力发电机监控平台菜单
 const menuList = computed(() => turbineMenuList)
@@ -409,29 +511,29 @@ const handleSystemSettingsClick = () => {
   const tenantId = tenantStore.currentTenantId || localStorage.getItem('tenant_id') || '1'
   // 获取序列化后的用户信息字符串
   const userInfoStr = localStorage.getItem('userInfo')
-  
+
   // 检查 token 是否有效，如果无效则提示并返回
   if (!token) {
     ElMessage.warning('未找到登录凭证，请重新登录')
     return
   }
-  
+
   // 从环境变量中获取配置的目标跳转基础 URL，若未配置则默认使用生产环境地址 'https://ypt.ccswkj.cn'
   let baseUrl = import.meta.env.VITE_APP_DEVICE_JUMP_URL || 'https://ypt.ccswkj.cn'
-  
+
   // 去除 baseUrl 末尾可能存在的斜杠，以确保拼接后的 URL 格式规范
   if (baseUrl.endsWith('/')) {
     baseUrl = baseUrl.slice(0, -1)
   }
-  
+
   // 拼接完整的跳转链接，附带 token 与 tenantId 参数
   let systemSettingsUrl = `${baseUrl}/#/dashboard/analysis?token=${token}&tenantId=${tenantId}`
-  
+
   // 如果用户信息存在，将其追加到跳转 URL 的查询参数中
   if (userInfoStr) {
     systemSettingsUrl += `&userInfo=${userInfoStr}`
   }
-  
+
   // 在新窗口中打开系统设置页面
   window.open(systemSettingsUrl, '_blank')
 }
@@ -498,19 +600,39 @@ const getSystemTitle = () => {
 }
 
 // 监听路由变化
-watch(() => route.path, () => {
-  updateMenuState()
-}, { immediate: true })
+watch(
+  () => route.path,
+  () => {
+    updateMenuState()
+  },
+  { immediate: true }
+)
 
 // 组件挂载时初始化
 onMounted(() => {
   updateMenuState()
   loadUnreadMessageCount()
-  
+
   checkIsMobile()
   window.addEventListener('resize', checkIsMobile)
-  
+
   refreshMessageCountTimer = setInterval(loadUnreadMessageCount, 5 * 60 * 1000)
+
+  // 读取本地记忆的聊天窗口大小
+  const savedWidth = localStorage.getItem('rkllm_chat_width')
+  if (savedWidth) {
+    const val = parseInt(savedWidth, 10)
+    if (!isNaN(val) && val >= 320 && val <= 1200) {
+      chatWidth.value = val
+    }
+  }
+  const savedHeight = localStorage.getItem('rkllm_chat_height')
+  if (savedHeight) {
+    const val = parseInt(savedHeight, 10)
+    if (!isNaN(val) && val >= 400 && val <= 900) {
+      chatHeight.value = val
+    }
+  }
 })
 
 // 组件卸载时清理
@@ -519,6 +641,10 @@ onBeforeUnmount(() => {
   if (refreshMessageCountTimer) {
     clearInterval(refreshMessageCountTimer)
   }
+
+  // 移除全局可能残留的拖拽事件监听器
+  document.removeEventListener('mousemove', handleResize)
+  document.removeEventListener('mouseup', stopResize)
 })
 </script>
 <style scoped lang="scss">
@@ -526,7 +652,7 @@ onBeforeUnmount(() => {
   width: 100%;
   background-color: transparent;
   position: relative;
-  z-index: 1;
+  z-index: 10001;
 }
 
 /* 顶部导航栏 */
@@ -559,7 +685,6 @@ onBeforeUnmount(() => {
   font-weight: 600;
   line-height: clamp(50px, 7.40741vh, 7.40741vh); /* 缩放适配：行高下限降低 */
 }
-
 
 .logo-icon {
   width: clamp(28px, 2.05vw, 2.05vw); // 稍大于字体，确保视觉对齐
@@ -604,13 +729,12 @@ onBeforeUnmount(() => {
   margin: 7.7px 3.56px 0 0;
   position: relative;
   transition: all 0.3s;
-  
+
   &:hover {
     transform: scale(1.05);
     filter: drop-shadow(0 0 8px rgba(0, 212, 255, 0.8));
   }
 }
-
 
 /* 移动端Logo系统切换下拉菜单 */
 .mobile-logo-dropdown-wrapper {
@@ -633,18 +757,16 @@ onBeforeUnmount(() => {
   position: relative;
   margin: 7.7px 8px 0 0;
   transition: all 0.3s;
-  
+
   &:hover {
     transform: scale(1.05);
     filter: drop-shadow(0 0 6px rgba(0, 212, 255, 0.6));
   }
-  
+
   &:active {
     transform: scale(0.98);
   }
 }
-
-
 
 /* 一级菜单 */
 .menu-content {
@@ -703,7 +825,11 @@ onBeforeUnmount(() => {
   cursor: pointer;
   background: url('/images/layout/menu.png') no-repeat center center;
   background-size: 100% 100%;
-  transition: color 0.3s, filter 0.3s, transform 0.3s, box-shadow 0.3s;
+  transition:
+    color 0.3s,
+    filter 0.3s,
+    transform 0.3s,
+    box-shadow 0.3s;
   position: relative;
   padding: 0;
   margin: 0;
@@ -721,7 +847,9 @@ onBeforeUnmount(() => {
   width: 0;
   height: 2px;
   background: linear-gradient(90deg, transparent, #00d4ff, transparent);
-  transition: width 0.3s ease, left 0.3s ease;
+  transition:
+    width 0.3s ease,
+    left 0.3s ease;
   border-radius: 1px;
 }
 
@@ -791,7 +919,7 @@ onBeforeUnmount(() => {
   color: rgba(255, 255, 255, 0.8);
   cursor: pointer;
   transition: all 0.3s;
-  
+
   &:hover {
     color: #00d4ff;
     transform: scale(1.1);
@@ -823,16 +951,23 @@ onBeforeUnmount(() => {
 
 /* 铃铛摇晃动画 */
 @keyframes bell-shake {
-  0%, 100% { transform: rotate(0deg); }
-  25% { transform: rotate(-10deg); }
-  75% { transform: rotate(10deg); }
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-10deg);
+  }
+  75% {
+    transform: rotate(10deg);
+  }
 }
 
 /* 下拉箭头样式 */
 .dropdown-arrow {
   color: rgba(255, 255, 255, 0.7);
   transition: all 0.3s;
-  
+
   &:hover {
     color: #00d4ff;
   }
@@ -842,16 +977,16 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  
+
   .message-icon {
     color: rgba(255, 255, 255, 0.8);
     transition: color 0.3s;
-    
+
     &:hover {
       color: #00d4ff;
     }
   }
-  
+
   :deep(.el-badge__content) {
     background-color: #ff4757;
     border-color: #ff4757;
@@ -878,7 +1013,7 @@ onBeforeUnmount(() => {
   padding: 0 8px;
   cursor: pointer;
   transition: all 0.3s;
-  
+
   &:hover {
     background: rgba(255, 255, 255, 0.1);
     border-radius: 4px;
@@ -943,11 +1078,11 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  
+
   .el-icon {
     flex-shrink: 0;
   }
-  
+
   span {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -967,12 +1102,12 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   color: rgba(255, 255, 255, 0.9);
-  
+
   &:hover {
     background: rgba(0, 212, 255, 0.2);
     color: #00d4ff;
   }
-  
+
   .el-icon {
     font-size: 16px;
   }
@@ -982,7 +1117,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  
+
   .el-icon {
     font-size: 16px;
   }
@@ -1115,7 +1250,7 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid rgba(255, 255, 255, 0.8) !important;
   border-left: none !important;
   border-right: none !important;
-  
+
   .menu-name {
     flex: auto;
     white-space: nowrap;
@@ -1123,7 +1258,7 @@ onBeforeUnmount(() => {
     text-overflow: ellipsis;
     text-align: center;
   }
-  
+
   .arrow-right-icon {
     position: absolute;
     right: 12px;
@@ -1132,21 +1267,21 @@ onBeforeUnmount(() => {
     transition: all 0.3s;
     flex-shrink: 0;
   }
-  
+
   &:hover {
     background: rgba(0, 212, 255, 0.15);
     color: #00d4ff;
-    
+
     .arrow-right-icon {
       color: #00d4ff;
       transform: translateX(2px);
     }
   }
-  
+
   &.is-active {
     color: #00d4ff;
     background: rgba(0, 212, 255, 0.1);
-    
+
     .arrow-right-icon {
       color: #00d4ff;
     }
@@ -1160,7 +1295,7 @@ onBeforeUnmount(() => {
   top: auto;
   min-width: 160px;
   z-index: 3000 !important; /* 更高的z-index */
-  
+
   .new-dropdown-menu {
     background: rgba(0, 20, 40, 0.95);
     backdrop-filter: blur(10px);
@@ -1186,17 +1321,17 @@ onBeforeUnmount(() => {
   border-left: none;
   border-right: none;
   margin-top: -1px; /* 避免双重线条 */
-  
+
   &:hover {
     background: rgba(0, 212, 255, 0.15);
     color: #00d4ff;
   }
-  
+
   &.is-active {
     color: #00d4ff;
     background: rgba(0, 212, 255, 0.1);
   }
-  
+
   .menu-name {
     display: block;
     text-align: center;
@@ -1215,10 +1350,10 @@ onBeforeUnmount(() => {
   color: #ffffff !important;
   backdrop-filter: blur(10px);
   font-size: 12px;
-  
+
   &.is-dark {
     background: rgba(0, 20, 40, 0.95) !important;
-    
+
     .el-tooltip__arrow::before {
       background: rgba(0, 20, 40, 0.95) !important;
       border: 1px solid rgba(0, 212, 255, 0.3) !important;
@@ -1238,11 +1373,11 @@ onBeforeUnmount(() => {
   transition: all 0.3s;
   position: relative;
   z-index: 1001; /* 确保汉堡菜单按钮在顶层 */
-  
+
   .menu-icon {
     color: rgba(255, 255, 255, 0.9);
     transition: color 0.3s;
-    
+
     &:hover {
       color: #00d4ff;
     }
@@ -1252,15 +1387,15 @@ onBeforeUnmount(() => {
 /* 移动端抽屉菜单样式 */
 :deep(.mobile-drawer) {
   z-index: 3000 !important; /* 确保抽屉菜单在最顶层 */
-  
+
   .el-drawer {
     z-index: 3000 !important;
   }
-  
+
   .el-overlay {
     z-index: 2999 !important;
   }
-  
+
   .el-drawer__header {
     background: linear-gradient(135deg, rgba(0, 20, 40, 0.95), rgba(0, 40, 80, 0.95));
     color: #00d4ff;
@@ -1269,24 +1404,24 @@ onBeforeUnmount(() => {
     padding: 16px 20px;
     position: relative;
     z-index: 3001;
-    
+
     .el-drawer__title {
       color: #00d4ff;
       font-weight: 600;
       font-size: 16px;
     }
-    
+
     .el-drawer__close-btn {
       color: rgba(255, 255, 255, 0.8);
       font-size: 18px;
       z-index: 3002;
-      
+
       &:hover {
         color: #00d4ff;
       }
     }
   }
-  
+
   .el-drawer__body {
     background: linear-gradient(180deg, rgba(0, 20, 40, 0.98), rgba(0, 40, 80, 0.98));
     padding: 0;
@@ -1312,7 +1447,7 @@ onBeforeUnmount(() => {
   transition: all 0.3s;
   border-left: 3px solid transparent;
   min-height: 48px; /* 移动端友好的触摸目标大小 */
-  
+
   .menu-text {
     flex: 1;
     color: rgba(255, 255, 255, 0.85);
@@ -1320,7 +1455,7 @@ onBeforeUnmount(() => {
     font-weight: 400;
     line-height: 1.4;
   }
-  
+
   .expand-icon {
     color: rgba(255, 255, 255, 0.6);
     font-size: 14px;
@@ -1328,35 +1463,35 @@ onBeforeUnmount(() => {
     flex-shrink: 0;
     margin-left: 8px;
   }
-  
+
   &:hover {
     background: rgba(0, 212, 255, 0.1);
     border-left-color: rgba(0, 212, 255, 0.5);
-    
+
     .menu-text {
       color: #00d4ff;
     }
-    
+
     .expand-icon {
       color: #00d4ff;
       transform: translateX(2px);
     }
   }
-  
+
   &.active {
     background: rgba(0, 212, 255, 0.15);
     border-left-color: #00d4ff;
-    
+
     .menu-text {
       color: #00d4ff;
       font-weight: 500;
     }
-    
+
     .expand-icon {
       color: #00d4ff;
     }
   }
-  
+
   &.expanded {
     .expand-icon {
       transform: rotate(90deg);
@@ -1375,7 +1510,7 @@ onBeforeUnmount(() => {
 .mobile-menu-item.level-1 {
   background: rgba(0, 212, 255, 0.05);
   font-weight: 500;
-  
+
   .menu-text {
     font-size: 16px;
     font-weight: 500;
@@ -1385,7 +1520,7 @@ onBeforeUnmount(() => {
 .mobile-menu-item.level-2 {
   padding-left: 35px;
   background: rgba(0, 0, 0, 0.1);
-  
+
   .menu-text {
     font-size: 14px;
   }
@@ -1394,7 +1529,7 @@ onBeforeUnmount(() => {
 .mobile-menu-item.level-3 {
   padding-left: 50px;
   background: rgba(0, 0, 0, 0.15);
-  
+
   .menu-text {
     font-size: 13px;
   }
@@ -1402,7 +1537,7 @@ onBeforeUnmount(() => {
 
 .mobile-submenu {
   background: rgba(0, 0, 0, 0.1);
-  
+
   &.level-3 {
     background: rgba(0, 0, 0, 0.2);
   }
@@ -1412,68 +1547,68 @@ onBeforeUnmount(() => {
 @media (max-width: 768px) {
   .layout-header {
     position: relative;
-    z-index: 1000; /* 确保header在移动端有足够高的层级 */
+    z-index: 10001; /* 确保header在移动端及带有绝对定位侧栏时有足够高的层级 */
   }
-  
+
   .header-top {
     height: 50px; /* 移动端减小高度 */
   }
-  
+
   .header-content {
     padding: 0 15px; /* 减小左右间距 */
     gap: 0;
   }
-  
+
   .sys-info {
     width: auto;
     flex: 1;
     min-width: 0; /* 允许收缩 */
     gap: 0; /* 移动端紧凑间距 */
   }
-  
+
   /* 移动端隐藏桌面端Logo下拉菜单 */
   .logo-dropdown-wrapper {
     display: none;
   }
-  
+
   /* 移动端Logo下拉菜单调整 */
   .mobile-logo-dropdown-wrapper {
     display: flex;
     align-items: center;
   }
-  
+
   .mobile-logo-btn {
     margin: 5px 6px 0 0;
   }
-  
+
   .system-title.mobile-title {
     font-size: 16px;
     font-weight: 500;
     line-height: 50px;
     margin-left: 8px;
   }
-  
+
   .logo-icon {
     width: 24px;
     height: 24px;
   }
-  
+
   .logo-btn {
     margin: 5px 0 0 0;
   }
-  
+
   /* 移动端工具栏显示优化 */
   .top-opt-content {
     gap: 6px;
     margin-right: 10px;
-    
+
     /* 移动端显示关键工具项 */
     .opt-item-div {
       /* 显示所有工具项，但调整尺寸 */
       .toolbar-icon {
         font-size: 16px;
       }
-      
+
       /* 工具提示在移动端隐藏文字，只显示图标 */
       .el-tooltip__trigger {
         min-width: 32px;
@@ -1483,7 +1618,7 @@ onBeforeUnmount(() => {
         justify-content: center;
       }
     }
-    
+
     /* 用户头像和消息中心保持较大尺寸 */
     .message-center-btn,
     .logout {
@@ -1496,7 +1631,7 @@ onBeforeUnmount(() => {
         justify-content: center;
       }
     }
-    
+
     /* 移动端消息中心角标位置调整 */
     .message-center-btn {
       :deep(.el-badge__content) {
@@ -1506,20 +1641,20 @@ onBeforeUnmount(() => {
       }
     }
   }
-  
+
   /* 移动端面包屑和三级菜单调整 */
   .child-menu {
     min-height: 38px;
     display: block; /* 移动端始终显示 */
   }
-  
+
   .submenu-content {
     min-height: 38px;
     padding: 0 15px;
     flex-direction: column; /* 移动端垂直布局 */
     align-items: flex-start;
   }
-  
+
   .menu-crumbs {
     width: 100%;
     padding: 8px 0 4px 0;
@@ -1528,7 +1663,7 @@ onBeforeUnmount(() => {
     align-items: center;
     justify-content: space-between; /* 面包屑和下拉选择器分别占据两端 */
     gap: 10px;
-    
+
     .sub-menu-name {
       flex: 1;
       min-width: 0;
@@ -1537,30 +1672,30 @@ onBeforeUnmount(() => {
       white-space: nowrap;
     }
   }
-  
+
   .mobile-third-menu-select {
     flex-shrink: 0;
     width: 120px;
-    
+
     :deep(.el-select__wrapper) {
       background: rgba(0, 212, 255, 0.1);
       border: 1px solid rgba(0, 212, 255, 0.3);
       color: #fff;
-      
+
       .el-select__placeholder {
         color: rgba(255, 255, 255, 0.6);
       }
-      
+
       .el-select__selected-item {
         color: #00d4ff;
       }
-      
+
       .el-select__caret {
         color: rgba(255, 255, 255, 0.6);
       }
     }
   }
-  
+
   .third-menu {
     width: 100%;
     flex-wrap: wrap;
@@ -1568,14 +1703,14 @@ onBeforeUnmount(() => {
     margin: 4px 0 0 0;
     justify-content: flex-start;
   }
-  
+
   .third-menu-item {
     font-size: 12px;
     height: 32px;
     line-height: 28px;
     padding: 0 12px;
     margin: 0 4px 4px 0;
-    
+
     &.active {
       transform: skewX(-15deg); /* 移动端减小倾斜角度 */
     }
@@ -1587,47 +1722,47 @@ onBeforeUnmount(() => {
   .header-content {
     padding: 0 10px;
   }
-  
+
   .system-title.mobile-title {
     font-size: 14px;
     margin-left: 6px;
   }
-  
+
   .logo-icon {
     width: 20px;
     height: 20px;
   }
-  
+
   .mobile-menu-toggle .menu-icon {
     font-size: 20px;
   }
-  
+
   .top-opt-content {
     gap: 6px;
     margin-right: 8px;
   }
-  
+
   .submenu-content {
     padding: 0 10px;
   }
-  
+
   .menu-crumbs {
     font-size: 13px;
     padding: 6px 0 4px 0;
-    
+
     .sub-menu-name {
       font-size: 12px;
     }
   }
-  
+
   .mobile-third-menu-select {
     width: 100px;
-    
+
     :deep(.el-select__wrapper) {
       font-size: 12px;
     }
   }
-  
+
   .third-menu-item {
     font-size: 11px;
     height: 30px;
@@ -1662,14 +1797,228 @@ onBeforeUnmount(() => {
     width: 100px;
     font-size: 14px;
   }
-  
+
   .system-title {
     font-size: 20px;
   }
-  
+
   .top-opt-content {
     gap: 10px;
     margin-right: 15px;
+  }
+}
+
+/* ==========================================
+   RKLLM Chat 浮动气泡与窗口样式
+   ========================================== */
+
+/* 浮动气泡按钮 */
+.rkllm-chat-bubble {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgba(10, 25, 41, 0.85);
+  border: 1px solid rgba(0, 212, 255, 0.4);
+  box-shadow: 0 0 15px rgba(0, 212, 255, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 9999;
+  transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+  backdrop-filter: blur(8px);
+
+  &:hover {
+    transform: scale(1.1);
+    border-color: #00d4ff;
+    box-shadow: 0 0 25px rgba(0, 212, 255, 0.6);
+    background: rgba(10, 25, 41, 0.95);
+  }
+
+  .bubble-icon-container {
+    color: #00d4ff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.3s ease;
+  }
+
+  &:hover .bubble-icon-container {
+    transform: rotate(15deg);
+  }
+}
+
+/* 气泡呼吸灯扩散特效 */
+.bubble-pulse {
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  right: -2px;
+  bottom: -2px;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 212, 255, 0.4);
+  animation: bubble-pulse-anim 2s infinite;
+  pointer-events: none;
+}
+
+@keyframes bubble-pulse-anim {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.3);
+    opacity: 0;
+  }
+}
+
+/* 弹出聊天窗口 */
+.rkllm-chat-window {
+  position: fixed;
+  right: 24px;
+  bottom: 96px;
+  width: 400px;
+  height: 600px;
+  background: rgba(10, 25, 41, 0.9);
+  border: 1px solid rgba(0, 212, 255, 0.3);
+  border-radius: 8px;
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.5),
+    0 0 20px rgba(0, 212, 255, 0.2);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 9998;
+  transform: translateY(20px) scale(0.95);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1),
+    opacity 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+  backdrop-filter: blur(12px);
+
+  /* 显示状态 */
+  &.chat-window-visible {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* 窗口头部 */
+.chat-window-header {
+  height: 42px;
+  padding: 0 16px;
+  background: linear-gradient(90deg, rgba(0, 212, 255, 0.15) 0%, rgba(0, 212, 255, 0) 100%);
+  border-bottom: 1px solid rgba(0, 212, 255, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.chat-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-header-dot {
+  width: 6px;
+  height: 6px;
+  background: #00d4ff;
+  border-radius: 50%;
+  box-shadow: 0 0 8px #00d4ff;
+}
+
+.chat-header-title {
+  font-size: 14px;
+  color: #c2d6ff;
+  font-weight: bold;
+  letter-spacing: 1px;
+  text-shadow: 0 0 5px rgba(0, 212, 255, 0.5);
+}
+
+.chat-close-btn {
+  background: transparent;
+  border: none;
+  color: rgba(194, 214, 255, 0.7);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 4px;
+  transition: all 0.2s ease;
+
+  &:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.1);
+  }
+}
+
+/* 窗口主体 */
+.chat-window-body {
+  flex: 1;
+  width: 100%;
+  background: rgba(10, 25, 41, 0.5);
+  position: relative;
+}
+
+/* 全局拖拽遮罩层，防止页面上任何 iframe 拦截鼠标事件，维持全局 nw-resize 手势 */
+.rkllm-global-drag-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 99999;
+  cursor: nw-resize;
+  background: transparent;
+}
+
+.chat-iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: transparent;
+  display: block;
+}
+
+/* 左上角拖拽手柄，科技感斜角效果 */
+.chat-resize-handle-tl {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nw-resize;
+  z-index: 1000;
+  background: linear-gradient(
+    135deg,
+    rgba(0, 212, 255, 0.5) 0%,
+    rgba(0, 212, 255, 0.5) 40%,
+    transparent 40%,
+    transparent 100%
+  );
+  transition: all 0.2s ease;
+
+  &:hover {
+    background: linear-gradient(135deg, #00d4ff 0%, #00d4ff 50%, transparent 50%, transparent 100%);
+    filter: drop-shadow(0 0 4px #00d4ff);
+  }
+}
+
+/* 移动端特殊适配 */
+@media (max-width: 480px) {
+  .rkllm-chat-window {
+    right: 12px;
+    left: 12px;
+    bottom: 96px;
+    width: auto;
+    height: calc(100vh - 160px);
   }
 }
 </style>

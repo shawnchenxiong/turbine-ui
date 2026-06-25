@@ -53,25 +53,157 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onBeforeUnmount } from 'vue'
+import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { RcMqtt } from '@/api/rcMqtt'
 import { upData } from '@/api/device/deviceControl'
 import { DEFAULT_IO_CONFIG, type IOPointConfig } from '@/pages/turbine/monitor/process-overview/config/ioConfig'
+import { useTurbineStore } from '@/stores/turbine'
 
+// IO 配置（演示设备 b5928122fe01137e 的 DI0-7 / DO0-7 点位）
 const ioConfig = ref<IOPointConfig>(DEFAULT_IO_CONFIG)
 
+const store = useTurbineStore()
+
+// DI 状态（输入，只读，由 WebSocket 实时驱动 —— 指示灯与 0/1 数字）
 const diStates = ref<boolean[]>(Array(8).fill(false))
+// DO 状态（输出，按钮 ON/OFF 回显由 WebSocket 实时驱动）
 const doStates = ref<boolean[]>(Array(8).fill(false))
 
-const pendingTimers: number[] = []
+// 回显协议（依据原项目 HAR 实测）：MQTT 订阅 rc/{deviceId}/realtime，
+//   服务端推送 { "<pointKey>": <value>, ... }，这里按 pointKey 反查到对应的 DI/DO 索引。
+type PointRef = { kind: 'DI' | 'DO'; index: number }
+const pointKeyMap = new Map<string, PointRef>()
+for (let i = 0; i < 8; i++) {
+  const di = ioConfig.value.points[`DI${i}`]
+  if (di) pointKeyMap.set(di.key, { kind: 'DI', index: i })
+  const dO = ioConfig.value.points[`DO${i}`]
+  if (dO) pointKeyMap.set(dO.key, { kind: 'DO', index: i })
+}
 
+// MQTT 组态实时数据客户端（单连接，覆盖 DI + DO 回显）
+let rcMqtt: RcMqtt | null = null
+
+// 节流：避免同一监控点短时间内频繁触发状态重绘
+const updateThrottleTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const THROTTLE_DELAY = 200 // 200ms 节流延迟
+
+const throttleUpdate = (key: string, updateFn: () => void) => {
+  // 已有待执行的更新则跳过本次
+  if (updateThrottleTimers.has(key)) return
+  const timer = setTimeout(() => {
+    updateFn()
+    updateThrottleTimers.delete(key)
+  }, THROTTLE_DELAY)
+  updateThrottleTimers.set(key, timer)
+}
+
+// 命令相关定时器（等待 MQTT 回显）
+const pendingTimers: ReturnType<typeof setTimeout>[] = []
+// 设备执行可能较慢：超过该时长仍未回显时仅作友好提示，不改变状态（回显到达即成功）
+const COMMAND_SOFT_WARN = 8000 // 8s
+
+// 正在等待回显的 DO 索引，避免同一 DO 重复下发
+const pendingDO = new Set<number>()
+
+// 把 WebSocket 推送的值解析为布尔状态
+const parseBool = (value: unknown): boolean => {
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'number') return value !== 0
+  if (typeof value === 'string') {
+    if (value === '1' || value.toLowerCase() === 'true' || value.toLowerCase() === 'on') return true
+    const n = Number(value)
+    return !isNaN(n) && n !== 0
+  }
+  return false
+}
+
+// 初始化 MQTT 组态实时数据（DI/DO 回显）
+const initRcMqtt = () => {
+  // 数据回调：把 { pointKey: value } 反查到 DI/DO 索引后更新对应状态
+  const onData = (record: Record<string, number | string | boolean>) => {
+    for (const key in record) {
+      const ref = pointKeyMap.get(key)
+      if (!ref) continue
+      const newValue = parseBool(record[key])
+      const target = ref.kind === 'DI' ? diStates : doStates
+      // 仅当值真正变化时才（节流）更新
+      if (target.value[ref.index] !== newValue) {
+        throttleUpdate(`${ref.kind}${ref.index}`, () => {
+          target.value[ref.index] = newValue
+        })
+      }
+    }
+  }
+
+  // 状态回调：出错记日志（断线重连由 mqtt.js 内部自动处理）
+  const onState = (state: string) => {
+    if (state === 'error') {
+      console.error('[TurbineIO] MQTT 连接错误')
+    }
+  }
+
+  rcMqtt = new RcMqtt(String(ioConfig.value.deviceId), onData, onState)
+  rcMqtt.connect()
+}
+
+// 切换 DO：真实下发 upData 命令，等待 MQTT 回显后再更新状态/命令历史
 const toggle = async (index: number) => {
-  const newState = !doStates.value[index]
-  const diKey = `DI${index}` as keyof typeof ioConfig.value.points
-  const pointConfig = ioConfig.value.points[diKey]
+  // 同一 DO 已有命令在等待回显，忽略重复点击
+  if (pendingDO.has(index)) return
 
-  // 下发命令
+  const newState = !doStates.value[index]
+  const pointKey = `DO${index}`
+  const pointConfig = ioConfig.value.points[pointKey]
+  if (!pointConfig) {
+    ElMessage.error(`DO${index} 点位未配置，无法下发`)
+    return
+  }
+
+  pendingDO.add(index)
+  const commandText = `下发 DO${index} 控制命令: ${newState ? 'ON' : 'OFF'}`
+  const logId = store.addCommand(commandText, 'pending')
+
+  let done = false
+  let stopWatch: (() => void) | null = null
+  let softWarnTimer: ReturnType<typeof setTimeout> | null = null
+
+  // 收尾：更新命令状态并清理 watch/定时器/待确认标记
+  const finish = (
+    status: 'success' | 'failed',
+    msg?: { type: 'warning' | 'error'; text: string }
+  ) => {
+    if (done) return
+    done = true
+    stopWatch?.()
+    if (softWarnTimer) clearTimeout(softWarnTimer)
+    pendingDO.delete(index)
+    store.updateCommandStatus(logId, status)
+    if (msg) {
+      if (msg.type === 'warning') ElMessage.warning(msg.text)
+      else ElMessage.error(msg.text)
+    }
+  }
+
+  // 监听 DO 回显：值变为 newState 即视为设备已执行 → 已完成
+  // 不设硬超时——设备执行 / MQTT 推送有固有延迟，回显到达即成功，避免被误判为失败
+  stopWatch = watch(
+    () => doStates.value[index],
+    (val) => {
+      if (val === newState) finish('success')
+    }
+  )
+
+  // 设备响应较慢时仅作友好提示，状态保持「已下发」，继续等待回显
+  softWarnTimer = setTimeout(() => {
+    if (!done) {
+      ElMessage.warning(`DO${index} 设备响应较慢，请以实际状态为准`)
+    }
+  }, COMMAND_SOFT_WARN)
+  pendingTimers.push(softWarnTimer)
+
   try {
+    // 下发 DO 控制命令（参考 deviceControl.upData 的请求格式）
     await upData({
       deviceId: ioConfig.value.deviceId,
       type: 'changePointValue',
@@ -82,28 +214,39 @@ const toggle = async (index: number) => {
         sxDeviceId: ioConfig.value.sxDeviceId,
       },
     })
+    // 不做乐观更新，等待 MQTT 回显真实状态
+    ElMessage.success(`DO${index} 命令已下发，等待设备响应...`)
   } catch (error: any) {
-    console.warn(`[TurbineIO] DO${index} 下发失败:`, error.message || '未知错误')
-    return
+    // 下发本身失败（接口异常）：立即结束等待，标记失败
+    finish('failed', {
+      type: 'error',
+      text: `DO${index} 控制失败: ${error?.message || '未知错误'}`,
+    })
   }
-
-  ElMessage.success(`DO${index} 命令已下发`)
-
-  // 延迟200ms DI变化
-  const t1 = window.setTimeout(() => {
-    diStates.value[index] = newState
-  }, 200)
-
-  // 再延迟200ms DO变化
-  const t2 = window.setTimeout(() => {
-    doStates.value[index] = newState
-  }, 400)
-
-  pendingTimers.push(t1, t2)
 }
 
+// 清理 MQTT 连接与定时器
+const cleanup = () => {
+  pendingTimers.forEach((t) => clearTimeout(t))
+  pendingTimers.length = 0
+  updateThrottleTimers.forEach((t) => clearTimeout(t))
+  updateThrottleTimers.clear()
+  if (rcMqtt) {
+    try {
+      rcMqtt.disconnect()
+    } catch (error) {
+      console.error('[TurbineIO] MQTT 断开失败:', error)
+    }
+    rcMqtt = null
+  }
+}
+
+onMounted(() => {
+  initRcMqtt()
+})
+
 onBeforeUnmount(() => {
-  pendingTimers.forEach(t => clearTimeout(t))
+  cleanup()
 })
 </script>
 

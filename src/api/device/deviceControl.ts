@@ -12,8 +12,8 @@ export interface DeviceControlMessage {
   data: {
     key: string              // 监控点ID，如 "t_b5928122fe01137e_deviceId_DO0"
     value: number | string   // 设定值，如 1 或 0
-    pointId: number          // 点位ID
-    sxDeviceId: number       // 设备ID
+    pointId: number | string // 点位ID（组态 bundle 中点位的 oldId UUID 字符串）
+    sxDeviceId: number | string // 设备ID（组态 bundle 中 sx 设备的 oldId UUID 字符串）
   }
 }
 
@@ -33,8 +33,8 @@ export interface DeviceControlMessage {
  *   data: {
  *     key: 't_b5928122fe01137e_deviceId_DO0',
  *     value: 1,
- *     pointId: 12610,
- *     sxDeviceId: 1524
+ *     pointId: '4841961355bf11f1a11300163e148186',
+ *     sxDeviceId: '482f982455bf11f1a11300163e148186'
  *   }
  * })
  * ```
@@ -57,8 +57,8 @@ export async function controlDO(params: {
   deviceId: string | number
   pointKey: string      // 监控点ID，如 "t_b5928122fe01137e_deviceId_DO0"
   value: number         // 0 或 1
-  pointId: number       // 点位ID
-  sxDeviceId: number    // 设备ID
+  pointId: number | string // 点位ID（oldId UUID 字符串）
+  sxDeviceId: number | string // 设备ID（oldId UUID 字符串）
 }) {
   const message: DeviceControlMessage = {
     deviceId: params.deviceId,

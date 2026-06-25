@@ -9,10 +9,10 @@ export interface IOPointConfig {
   deviceId: number | string  // 数据库中的设备ID（字符串类型，如 "24150937997856"）
   tenantId: string
   mqttId: string | number
-  sxDeviceId: number         // 设备ID（用于控制命令）
+  sxDeviceId: string         // 设备 oldId（组态 bundle sx_devices.json 中该 sx 设备的 oldId UUID，用于控制命令）
   points: Record<string, {
     key: string              // 监控点ID
-    pointId: number          // 点位ID
+    pointId: string          // 点位 oldId（组态 bundle sx_devices.json 中该点位的 oldId UUID 字符串）
   }>
 }
 
@@ -36,32 +36,33 @@ export const DEFAULT_IO_CONFIG: IOPointConfig = {
   // MQTT网关ID（从设备信息获取）
   mqttId: '',
 
-  // 设备ID（用于控制命令）
-  sxDeviceId: 1524, // TODO: 替换为实际的设备ID
+  // 设备 oldId（用于控制命令，取自组态 bundle sx_devices.json 中该 sx 设备 b5928122fe01137e 的 oldId）
+  sxDeviceId: '482f982455bf11f1a11300163e148186',
 
   // 监控点映射表
-  // 格式：点位名称 => { key: 完整的监控点ID, pointId: 点位ID }
-  // 监控点ID格式：t_{deviceId}_deviceId_{pointName}
+  // 格式：点位名称 => { key: 完整的监控点ID, pointId: 点位 oldId }
+  // - key 监控点ID格式：t_{snSerial}_{sn}_{pointName}，snSerial=b5928122fe01137e、sn=deviceId
+  // - pointId 取自 sx_devices.json 中对应点位的 oldId（UUID 字符串），后端 changePointValue 据此分发
   points: {
     // DI 回显点（WS推送数据）— 上方指示灯回显
-    DI0: { key: 't_b5928122fe01137e_deviceId_DI0', pointId: 12598 },
-    DI1: { key: 't_b5928122fe01137e_deviceId_DI1', pointId: 12604 },
-    DI2: { key: 't_b5928122fe01137e_deviceId_DI2', pointId: 12603 },
-    DI3: { key: 't_b5928122fe01137e_deviceId_DI3', pointId: 12601 },
-    DI4: { key: 't_b5928122fe01137e_deviceId_DI4', pointId: 18234 },
-    DI5: { key: 't_b5928122fe01137e_deviceId_DI5', pointId: 18235 },
-    DI6: { key: 't_b5928122fe01137e_deviceId_DI6', pointId: 18236 },
-    DI7: { key: 't_b5928122fe01137e_deviceId_DI7', pointId: 18237 },
+    DI0: { key: 't_b5928122fe01137e_deviceId_DI0', pointId: '484191ca55bf11f1a11300163e148186' },
+    DI1: { key: 't_b5928122fe01137e_deviceId_DI1', pointId: '484192d555bf11f1a11300163e148186' },
+    DI2: { key: 't_b5928122fe01137e_deviceId_DI2', pointId: '4841927b55bf11f1a11300163e148186' },
+    DI3: { key: 't_b5928122fe01137e_deviceId_DI3', pointId: '4841922355bf11f1a11300163e148186' },
+    DI4: { key: 't_b5928122fe01137e_deviceId_DI4', pointId: '484198dd55bf11f1a11300163e148186' },
+    DI5: { key: 't_b5928122fe01137e_deviceId_DI5', pointId: '4841993455bf11f1a11300163e148186' },
+    DI6: { key: 't_b5928122fe01137e_deviceId_DI6', pointId: '4841998e55bf11f1a11300163e148186' },
+    DI7: { key: 't_b5928122fe01137e_deviceId_DI7', pointId: '48419a4a55bf11f1a11300163e148186' },
 
     // DO 控制点（下发命令）— 下方按钮下发
-    DO0: { key: 't_b5928122fe01137e_deviceId_DO0', pointId: 12610 },
-    DO1: { key: 't_b5928122fe01137e_deviceId_DO1', pointId: 12611 },
-    DO2: { key: 't_b5928122fe01137e_deviceId_DO2', pointId: 12617 },
-    DO3: { key: 't_b5928122fe01137e_deviceId_DO3', pointId: 18240 },
-    DO4: { key: 't_b5928122fe01137e_deviceId_DO4', pointId: 18238 },
-    DO5: { key: 't_b5928122fe01137e_deviceId_DO5', pointId: 18239 },
-    DO6: { key: 't_b5928122fe01137e_deviceId_DO6', pointId: 18241 },
-    DO7: { key: 't_b5928122fe01137e_deviceId_DO7', pointId: 12616 },
+    DO0: { key: 't_b5928122fe01137e_deviceId_DO0', pointId: '4841961355bf11f1a11300163e148186' },
+    DO1: { key: 't_b5928122fe01137e_deviceId_DO1', pointId: '4841966d55bf11f1a11300163e148186' },
+    DO2: { key: 't_b5928122fe01137e_deviceId_DO2', pointId: '4841982c55bf11f1a11300163e148186' },
+    DO3: { key: 't_b5928122fe01137e_deviceId_DO3', pointId: '48419bff55bf11f1a11300163e148186' },
+    DO4: { key: 't_b5928122fe01137e_deviceId_DO4', pointId: '48419b5055bf11f1a11300163e148186' },
+    DO5: { key: 't_b5928122fe01137e_deviceId_DO5', pointId: '48419ba955bf11f1a11300163e148186' },
+    DO6: { key: 't_b5928122fe01137e_deviceId_DO6', pointId: '4841b6d255bf11f1a11300163e148186' },
+    DO7: { key: 't_b5928122fe01137e_deviceId_DO7', pointId: '484197d355bf11f1a11300163e148186' },
   }
 }
 

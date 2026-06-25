@@ -113,6 +113,9 @@ export const turbineMenuList = [
     path: '/turbine/monitor/process-overview',
     children: [
       { id: 'turbine-wind-turbine', name: '风力发电机', path: '/turbine-monitor' },
+      { id: 'turbine-server-panel', name: '服务端面板', path: '/turbine/monitor/server-panel' },
+      { id: 'turbine-client-panel', name: '客户端面板', path: '/turbine/monitor/client-panel' },
+      { id: 'turbine-rknn-ai', name: 'RKNN AI 演示平台', path: '/turbine/monitor/rknn-ai' },
     ],
   },
 ];

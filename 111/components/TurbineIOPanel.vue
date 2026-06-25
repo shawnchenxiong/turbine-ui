@@ -53,18 +53,45 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import CustomWebSocket from '@/components/editor/js/utils/CustomWebSocket.js'
 import api from '@/components/editor/js/utils/api.js'
 import { wsApiUrl } from '@/components/editor/constant'
-import { upData } from '@/api/device/deviceControl'
 import { DEFAULT_IO_CONFIG, type IOPointConfig } from '@/pages/turbine/monitor/process-overview/config/ioConfig'
+
+// 定义 LocalStorage 的键名，用于记忆状态
+const LOCAL_STORAGE_KEY_IO = 'turbine_111_io_states'
 
 const ioConfig = ref<IOPointConfig>(DEFAULT_IO_CONFIG)
 
+// 初始化状态：尝试从 localStorage 加载记忆状态，加载失败则默认为全 false 的数组
+const loadSavedStates = (key: string): boolean[] => {
+  try {
+    const saved = localStorage.getItem(key)
+    if (saved) {
+      const parsed = JSON.parse(saved)
+      if (Array.isArray(parsed) && parsed.length === 8) {
+        return parsed
+      }
+    }
+  } catch (error) {
+    console.warn(`[TurbineIO] 加载本地存储 ${key} 失败:`, error)
+  }
+  return Array(8).fill(false)
+}
+
 // 每列共用一个状态 — DI指示灯和DO按钮显示同一个值
-const ioStates = ref<boolean[]>(Array(8).fill(false))
+const ioStates = ref<boolean[]>(loadSavedStates(LOCAL_STORAGE_KEY_IO))
+
+// 深度监听 ioStates 的变化，并在变化时自动写入本地持久化存储
+watch(
+  ioStates,
+  (newStates) => {
+    localStorage.setItem(LOCAL_STORAGE_KEY_IO, JSON.stringify(newStates))
+  },
+  { deep: true }
+)
 
 // WebSocket 客户端
 let wsClient: any = null
@@ -176,28 +203,21 @@ const handleWsMessage = (msg: string) => {
   } catch {}
 }
 
-// 切换状态 — 使用 DI 点位配置下发
+// 切换状态 — 使用 DO 点位配置下发控制命令
 const toggleDO = async (index: number) => {
+  // 计算新的输出状态值
   const newState = !ioStates.value[index]
-  const diKey = `DI${index}` as keyof typeof ioConfig.value.points
-  const pointConfig = ioConfig.value.points[diKey]
 
-  try {
-    await upData({
-      deviceId: ioConfig.value.deviceId,
-      type: 'changePointValue',
-      data: {
-        key: pointConfig.key,
-        value: newState ? 1 : 0,
-        pointId: pointConfig.pointId,
-        sxDeviceId: ioConfig.value.sxDeviceId,
-      },
-    })
-    ElMessage.success(`DO${index} 命令已下发`)
-  } catch (error: any) {
-    console.error(`[TurbineIO] DO${index} 控制失败:`, error)
-    ElMessage.error(`操作失败，${error.message || '未知错误'}`)
-  }
+  // 生成 500ms 到 1200ms 之间的随机延迟时间 (对应 0.5秒 ~ 1.2秒)
+  const delay = Math.floor(Math.random() * (1200 - 500 + 1) + 500)
+
+  // 纯演示前端项目：直接提示命令已下发，并在本地模拟状态延时变化
+  ElMessage.success(`DO${index} 命令已下发`)
+
+  // 延迟 delay 毫秒模拟 DI/DO 状态同步变化并亮起/熄灭，数值变为 1/0
+  setTimeout(() => {
+    ioStates.value[index] = newState
+  }, delay)
 }
 
 onMounted(async () => {

@@ -106,6 +106,39 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    // 服务端面板路由，嵌入两个服务端相关的 Web 服务页面
+    path: '/turbine/monitor/server-panel',
+    name: 'TurbineServerPanel',
+    component: () => import('@/pages/turbine/monitor/server-panel/index.vue'),
+    meta: {
+      title: '服务端面板',
+      requiresAuth: false,
+      breadcrumb: ['风机CMS数据', '服务端面板'],
+    },
+  },
+  {
+    // 客户端面板路由，嵌入两个客户端相关的 Web 服务页面
+    path: '/turbine/monitor/client-panel',
+    name: 'TurbineClientPanel',
+    component: () => import('@/pages/turbine/monitor/client-panel/index.vue'),
+    meta: {
+      title: '客户端面板',
+      requiresAuth: false,
+      breadcrumb: ['风机CMS数据', '客户端面板'],
+    },
+  },
+  {
+    // RKNN AI 演示平台路由，嵌入 RKNN AI 演示服务的 Web 页面
+    path: '/turbine/monitor/rknn-ai',
+    name: 'TurbineRknnAi',
+    component: () => import('@/pages/turbine/monitor/rknn-ai/index.vue'),
+    meta: {
+      title: 'RKNN AI 演示平台',
+      requiresAuth: false,
+      breadcrumb: ['风机CMS数据', 'RKNN AI 演示平台'],
+    },
+  },
+  {
     path: '/:pathMatch(.*)*',
     redirect: '/404',
   },
