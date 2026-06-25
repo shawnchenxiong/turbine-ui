@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "vite --mode development",
     "dev:prod": "vite --mode production",
+    "dev:wh": "vite --mode wh",
     "dev:hwh": "vite --mode hwh",
     "build": "vite build --mode production",
     "build:dev": "vite build --mode development",
+    "build:wh": "vite build --mode wh",
     "build:hwh": "vite build --mode hwh",
     "build:check": "vue-tsc && vite build --mode production",
     "preview": "vite preview",
