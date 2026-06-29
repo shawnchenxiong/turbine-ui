@@ -3,25 +3,28 @@
     <div class="section-title">当前药耗</div>
     <div class="divider"></div>
 
-    <div class="chem-row">
-      <div class="chem-icon">
-        <img src="/images/icons/chemical-icon.png" alt="化学" />
+    <div v-if="noData" class="no-data">无数据 N/A</div>
+    <template v-else>
+      <div class="chem-row">
+        <div class="chem-icon">
+          <img src="/images/icons/chemical-icon.png" alt="化学" />
+        </div>
+        <div class="chem-info">
+          <div class="chem-label">碳原投加量 (当前)</div>
+          <div class="chem-value">{{ data.carbonDosage }} <span class="chem-unit">{{ data.carbonDosageUnit }}</span></div>
+        </div>
       </div>
-      <div class="chem-info">
-        <div class="chem-label">碳原投加量 (当前)</div>
-        <div class="chem-value">{{ data.carbonDosage }} <span class="chem-unit">{{ data.carbonDosageUnit }}</span></div>
-      </div>
-    </div>
 
-    <div class="chem-row">
-      <div class="chem-icon">
-        <img src="/images/icons/chemical-icon.png" alt="化学" />
+      <div class="chem-row">
+        <div class="chem-icon">
+          <img src="/images/icons/chemical-icon.png" alt="化学" />
+        </div>
+        <div class="chem-info">
+          <div class="chem-label">千吨水碳原消耗量</div>
+          <div class="chem-value">{{ data.carbonPerThousandTon }} <span class="chem-unit">{{ data.carbonPerThousandTonUnit }}</span></div>
+        </div>
       </div>
-      <div class="chem-info">
-        <div class="chem-label">千吨水碳原消耗量</div>
-        <div class="chem-value">{{ data.carbonPerThousandTon }} <span class="chem-unit">{{ data.carbonPerThousandTonUnit }}</span></div>
-      </div>
-    </div>
+    </template>
   </div>
 </template>
 
@@ -36,13 +39,20 @@ const data = ref<ChemicalConsumption>({
   carbonPerThousandTon: 0,
   carbonPerThousandTonUnit: 'L/KT',
 })
+const noData = ref(true)
 
 const loadData = async () => {
   try {
     const res = await getChemicalConsumption()
-    if (res.code === 200) data.value = res.data
+    if (res.code === 200 && res.data && (res.data.carbonDosage || res.data.carbonPerThousandTon)) {
+      data.value = res.data
+      noData.value = false
+    } else {
+      noData.value = true
+    }
   } catch (e) {
     console.error('加载药耗数据失败:', e)
+    noData.value = true
   }
 }
 
@@ -56,6 +66,17 @@ onMounted(loadData)
   border-radius: 4px;
   padding: 8px 10px;
   margin-bottom: 6px;
+}
+
+.no-data {
+  flex: 1;
+  min-height: 90px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 14px;
+  letter-spacing: 1px;
 }
 
 .section-title {

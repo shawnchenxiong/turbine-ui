@@ -6,6 +6,8 @@
     </div>
     <div class="divider"></div>
 
+    <div v-if="noData" class="no-data">无数据 N/A</div>
+    <template v-else>
     <div v-for="item in qualityData" :key="item.label" class="quality-row">
       <div class="q-label">{{ item.label }}</div>
       <div class="q-bar-wrap">
@@ -48,6 +50,7 @@
         <span class="compliance-pct">{{ item.compliance }}%</span>
       </div>
     </div>
+    </template>
   </div>
 </template>
 
@@ -59,6 +62,7 @@ import { getOutletQuality, getRemovalRates } from '@/api/wwDashboardApi'
 const qualityData = ref<OutletQualityItem[]>([])
 const removalData = ref<RemovalRateItem[]>([])
 const removalFiltered = computed(() => removalData.value.filter(r => r.pollutant === 'NH3-N' || r.pollutant === 'TN'))
+const noData = computed(() => qualityData.value.length === 0 && removalData.value.length === 0)
 
 const loadData = async () => {
   try {
@@ -80,6 +84,17 @@ onMounted(loadData)
   border-radius: 4px;
   padding: 8px 10px;
   margin-bottom: 6px;
+}
+
+.no-data {
+  flex: 1;
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 14px;
+  letter-spacing: 1px;
 }
 
 .section-title {

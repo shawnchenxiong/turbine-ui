@@ -24,7 +24,7 @@ import {
 } from '@/api/mock/ww-dashboard'
 
 export async function getInletData(): Promise<ApiResponse<FlowSection>> {
-  if (import.meta.env.MOCK !== 'false') {
+  if (import.meta.env.VITE_MOCK !== 'false') {
     await new Promise(resolve => setTimeout(resolve, 300))
     return { code: 200, message: 'success', data: mockInletData() }
   }
@@ -32,7 +32,7 @@ export async function getInletData(): Promise<ApiResponse<FlowSection>> {
 }
 
 export async function getOutletData(): Promise<ApiResponse<FlowSection>> {
-  if (import.meta.env.MOCK !== 'false') {
+  if (import.meta.env.VITE_MOCK !== 'false') {
     await new Promise(resolve => setTimeout(resolve, 300))
     return { code: 200, message: 'success', data: mockOutletData() }
   }
@@ -40,7 +40,7 @@ export async function getOutletData(): Promise<ApiResponse<FlowSection>> {
 }
 
 export async function getChemicalConsumption(): Promise<ApiResponse<ChemicalConsumption>> {
-  if (import.meta.env.MOCK !== 'false') {
+  if (import.meta.env.VITE_MOCK !== 'false') {
     await new Promise(resolve => setTimeout(resolve, 300))
     return { code: 200, message: 'success', data: mockChemicalConsumption() }
   }
@@ -48,7 +48,7 @@ export async function getChemicalConsumption(): Promise<ApiResponse<ChemicalCons
 }
 
 export async function getOutletQuality(): Promise<ApiResponse<OutletQualityItem[]>> {
-  if (import.meta.env.MOCK !== 'false') {
+  if (import.meta.env.VITE_MOCK !== 'false') {
     await new Promise(resolve => setTimeout(resolve, 300))
     return { code: 200, message: 'success', data: mockOutletQuality() }
   }
@@ -56,7 +56,7 @@ export async function getOutletQuality(): Promise<ApiResponse<OutletQualityItem[
 }
 
 export async function getRemovalRates(): Promise<ApiResponse<RemovalRateItem[]>> {
-  if (import.meta.env.MOCK !== 'false') {
+  if (import.meta.env.VITE_MOCK !== 'false') {
     await new Promise(resolve => setTimeout(resolve, 300))
     return { code: 200, message: 'success', data: mockRemovalRates() }
   }
@@ -64,7 +64,7 @@ export async function getRemovalRates(): Promise<ApiResponse<RemovalRateItem[]>>
 }
 
 export async function getMonthlyCompliance(): Promise<ApiResponse<MonthlyComplianceItem[]>> {
-  if (import.meta.env.MOCK !== 'false') {
+  if (import.meta.env.VITE_MOCK !== 'false') {
     await new Promise(resolve => setTimeout(resolve, 300))
     return { code: 200, message: 'success', data: mockMonthlyCompliance() }
   }
@@ -72,7 +72,7 @@ export async function getMonthlyCompliance(): Promise<ApiResponse<MonthlyComplia
 }
 
 export async function getTrendData(_metric?: TrendMetric): Promise<ApiResponse<TrendDataPoint[]>> {
-  if (import.meta.env.MOCK !== 'false') {
+  if (import.meta.env.VITE_MOCK !== 'false') {
     await new Promise(resolve => setTimeout(resolve, 300))
     return { code: 200, message: 'success', data: mockTrendData() }
   }

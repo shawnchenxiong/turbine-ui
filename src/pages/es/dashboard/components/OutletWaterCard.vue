@@ -3,18 +3,21 @@
     <div class="section-title">当前出水</div>
     <div class="divider"></div>
 
-    <div class="flow-row">
-      <div class="flow-icon">
-        <img src="/images/icons/出水流量.png" alt="出水流量" />
-      </div>
-      <div class="flow-info">
-        <div class="flow-label">出水流量</div>
-        <div class="flow-value">
-          {{ outletData.flowRate }}
-          <span class="flow-unit">{{ outletData.flowUnit }}</span>
+    <div v-if="noData" class="no-data">无数据 N/A</div>
+    <template v-else>
+      <div class="flow-row">
+        <div class="flow-icon">
+          <img src="/images/icons/出水流量.png" alt="出水流量" />
+        </div>
+        <div class="flow-info">
+          <div class="flow-label">出水流量</div>
+          <div class="flow-value">
+            {{ outletData.flowRate }}
+            <span class="flow-unit">{{ outletData.flowUnit }}</span>
+          </div>
         </div>
       </div>
-    </div>
+    </template>
   </div>
 </template>
 
@@ -28,13 +31,20 @@ const outletData = ref<FlowSection>({
   flowUnit: 'm³/h',
   metrics: [],
 })
+const noData = ref(true)
 
 const loadData = async () => {
   try {
     const res = await getOutletData()
-    if (res.code === 200) outletData.value = res.data
+    if (res.code === 200 && res.data && (res.data.flowRate || res.data.metrics?.length)) {
+      outletData.value = res.data
+      noData.value = false
+    } else {
+      noData.value = true
+    }
   } catch (e) {
     console.error('加载出水数据失败:', e)
+    noData.value = true
   }
 }
 
@@ -48,6 +58,17 @@ onMounted(loadData)
   border-radius: 4px;
   padding: 8px 10px;
   margin-bottom: 6px;
+}
+
+.no-data {
+  flex: 1;
+  min-height: 90px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 14px;
+  letter-spacing: 1px;
 }
 
 .section-title {

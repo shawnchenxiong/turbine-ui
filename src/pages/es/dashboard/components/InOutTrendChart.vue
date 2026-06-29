@@ -14,7 +14,10 @@
         </div>
       </div>
     </div>
-    <div ref="chartRef" class="chart-container"></div>
+    <div class="chart-area">
+      <div ref="chartRef" class="chart-container"></div>
+      <div v-if="noData" class="no-data">无数据 N/A</div>
+    </div>
   </div>
 </template>
 
@@ -37,13 +40,21 @@ const activeTab = ref<TrendMetric>('flow')
 const chartRef = ref<HTMLElement>()
 let chart: echarts.ECharts | null = null
 let resizeObserver: ResizeObserver | null = null
+const noData = ref(true)
 
 const loadData = async () => {
   try {
     const res = await getTrendData(activeTab.value)
-    if (res.code === 200) renderChart(res.data)
+    if (res.code === 200 && res.data && res.data.length) {
+      noData.value = false
+      renderChart(res.data)
+    } else {
+      noData.value = true
+      chart?.clear()
+    }
   } catch (e) {
     console.error('加载趋势数据失败:', e)
+    noData.value = true
   }
 }
 
@@ -197,8 +208,25 @@ onUnmounted(() => {
   }
 }
 
-.chart-container {
+.chart-area {
   flex: 1;
+  position: relative;
   min-height: 120px;
+}
+
+.chart-container {
+  width: 100%;
+  height: 100%;
+}
+
+.no-data {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 14px;
+  letter-spacing: 1px;
 }
 </style>

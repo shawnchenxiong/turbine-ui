@@ -3,24 +3,28 @@
     <div class="section-title">当月日平均出水水质达标情况</div>
     <div class="divider"></div>
 
-    <div class="compliance-grid">
-      <div v-for="item in complianceData" :key="item.label" class="compliance-item">
-        <img :src="'/images/icons/param-' + item.label + '.png'" :alt="item.label" class="param-img" />
-        <div class="compliance-info">
-          <div class="compliance-label">{{ item.label }}</div>
-          <div class="compliance-pct">{{ item.percentage }}%</div>
+    <div v-if="noData" class="no-data">无数据 N/A</div>
+    <template v-else>
+      <div class="compliance-grid">
+        <div v-for="item in complianceData" :key="item.label" class="compliance-item">
+          <img :src="'/images/icons/param-' + item.label + '.png'" :alt="item.label" class="param-img" />
+          <div class="compliance-info">
+            <div class="compliance-label">{{ item.label }}</div>
+            <div class="compliance-pct">{{ item.percentage }}%</div>
+          </div>
         </div>
       </div>
-    </div>
+    </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import type { MonthlyComplianceItem } from '@/api/types/ww-dashboard'
 import { getMonthlyCompliance } from '@/api/wwDashboardApi'
 
 const complianceData = ref<MonthlyComplianceItem[]>([])
+const noData = computed(() => complianceData.value.length === 0)
 
 const loadData = async () => {
   try {
@@ -41,6 +45,17 @@ onMounted(loadData)
   border-radius: 4px;
   padding: 8px 10px;
   margin-bottom: 6px;
+}
+
+.no-data {
+  flex: 1;
+  min-height: 90px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 14px;
+  letter-spacing: 1px;
 }
 
 .section-title {
