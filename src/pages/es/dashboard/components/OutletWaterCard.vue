@@ -3,21 +3,18 @@
     <div class="section-title">当前出水</div>
     <div class="divider"></div>
 
-    <div v-if="noData" class="no-data">无数据 N/A</div>
-    <template v-else>
-      <div class="flow-row">
-        <div class="flow-icon">
-          <img src="/images/icons/出水流量.png" alt="出水流量" />
-        </div>
-        <div class="flow-info">
-          <div class="flow-label">出水流量</div>
-          <div class="flow-value">
-            {{ outletData.flowRate }}
-            <span class="flow-unit">{{ outletData.flowUnit }}</span>
-          </div>
+    <div class="flow-row">
+      <div class="flow-icon">
+        <img src="/images/icons/出水流量.png" alt="出水流量" />
+      </div>
+      <div class="flow-info">
+        <div class="flow-label">出水流量</div>
+        <div class="flow-value">
+          {{ noData ? 'N/A' : outletData.flowRate }}
+          <span class="flow-unit">{{ noData ? '' : outletData.flowUnit }}</span>
         </div>
       </div>
-    </template>
+    </div>
   </div>
 </template>
 
@@ -58,17 +55,6 @@ onMounted(loadData)
   border-radius: 4px;
   padding: 8px 10px;
   margin-bottom: 6px;
-}
-
-.no-data {
-  flex: 1;
-  min-height: 90px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: rgba(255, 255, 255, 0.45);
-  font-size: 14px;
-  letter-spacing: 1px;
 }
 
 .section-title {

@@ -3,28 +3,31 @@
     <div class="section-title">当前药耗</div>
     <div class="divider"></div>
 
-    <div v-if="noData" class="no-data">无数据 N/A</div>
-    <template v-else>
-      <div class="chem-row">
-        <div class="chem-icon">
-          <img src="/images/icons/chemical-icon.png" alt="化学" />
-        </div>
-        <div class="chem-info">
-          <div class="chem-label">碳原投加量 (当前)</div>
-          <div class="chem-value">{{ data.carbonDosage }} <span class="chem-unit">{{ data.carbonDosageUnit }}</span></div>
+    <div class="chem-row">
+      <div class="chem-icon">
+        <img src="/images/icons/chemical-icon.png" alt="化学" />
+      </div>
+      <div class="chem-info">
+        <div class="chem-label">碳原投加量 (当前)</div>
+        <div class="chem-value">
+          {{ noData ? 'N/A' : data.carbonDosage }}
+          <span class="chem-unit">{{ noData ? '' : data.carbonDosageUnit }}</span>
         </div>
       </div>
+    </div>
 
-      <div class="chem-row">
-        <div class="chem-icon">
-          <img src="/images/icons/chemical-icon.png" alt="化学" />
-        </div>
-        <div class="chem-info">
-          <div class="chem-label">千吨水碳原消耗量</div>
-          <div class="chem-value">{{ data.carbonPerThousandTon }} <span class="chem-unit">{{ data.carbonPerThousandTonUnit }}</span></div>
+    <div class="chem-row">
+      <div class="chem-icon">
+        <img src="/images/icons/chemical-icon.png" alt="化学" />
+      </div>
+      <div class="chem-info">
+        <div class="chem-label">千吨水碳原消耗量</div>
+        <div class="chem-value">
+          {{ noData ? 'N/A' : data.carbonPerThousandTon }}
+          <span class="chem-unit">{{ noData ? '' : data.carbonPerThousandTonUnit }}</span>
         </div>
       </div>
-    </template>
+    </div>
   </div>
 </template>
 
@@ -66,17 +69,6 @@ onMounted(loadData)
   border-radius: 4px;
   padding: 8px 10px;
   margin-bottom: 6px;
-}
-
-.no-data {
-  flex: 1;
-  min-height: 90px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: rgba(255, 255, 255, 0.45);
-  font-size: 14px;
-  letter-spacing: 1px;
 }
 
 .section-title {

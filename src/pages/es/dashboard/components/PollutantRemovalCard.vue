@@ -3,18 +3,15 @@
     <div class="section-title">当月日平均出水水质达标情况</div>
     <div class="divider"></div>
 
-    <div v-if="noData" class="no-data">无数据 N/A</div>
-    <template v-else>
-      <div class="compliance-grid">
-        <div v-for="item in complianceData" :key="item.label" class="compliance-item">
-          <img :src="'/images/icons/param-' + item.label + '.png'" :alt="item.label" class="param-img" />
-          <div class="compliance-info">
-            <div class="compliance-label">{{ item.label }}</div>
-            <div class="compliance-pct">{{ item.percentage }}%</div>
-          </div>
+    <div class="compliance-grid">
+      <div v-for="item in displayCompliance" :key="item.label" class="compliance-item">
+        <img :src="'/images/icons/param-' + item.label + '.png'" :alt="item.label" class="param-img" />
+        <div class="compliance-info">
+          <div class="compliance-label">{{ item.label }}</div>
+          <div class="compliance-pct">{{ noData ? 'N/A' : item.percentage + '%' }}</div>
         </div>
       </div>
-    </template>
+    </div>
   </div>
 </template>
 
@@ -23,15 +20,37 @@ import { ref, computed, onMounted } from 'vue'
 import type { MonthlyComplianceItem } from '@/api/types/ww-dashboard'
 import { getMonthlyCompliance } from '@/api/wwDashboardApi'
 
+type ComplianceRow = { label: string; value?: string | number; unit?: string; percentage: string | number }
+
 const complianceData = ref<MonthlyComplianceItem[]>([])
-const noData = computed(() => complianceData.value.length === 0)
+const noData = ref(true)
+
+/** 无数据时保留达标情况结构的标准指标（百分比 N/A） */
+const FALLBACK_COMPLIANCE: ComplianceRow[] = [
+  { label: 'SS', percentage: 'N/A' },
+  { label: 'COD', percentage: 'N/A' },
+  { label: 'NH3-N', percentage: 'N/A' },
+  { label: 'TP', percentage: 'N/A' },
+  { label: 'TN', percentage: 'N/A' },
+  { label: 'RCL', percentage: 'N/A' },
+]
+
+const displayCompliance = computed<ComplianceRow[]>(() =>
+  noData.value ? FALLBACK_COMPLIANCE : (complianceData.value as unknown as ComplianceRow[]),
+)
 
 const loadData = async () => {
   try {
     const res = await getMonthlyCompliance()
-    if (res.code === 200) complianceData.value = res.data
+    if (res.code === 200 && res.data && res.data.length) {
+      complianceData.value = res.data
+      noData.value = false
+    } else {
+      noData.value = true
+    }
   } catch (e) {
     console.error('加载月均达标数据失败:', e)
+    noData.value = true
   }
 }
 
@@ -45,17 +64,6 @@ onMounted(loadData)
   border-radius: 4px;
   padding: 8px 10px;
   margin-bottom: 6px;
-}
-
-.no-data {
-  flex: 1;
-  min-height: 90px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: rgba(255, 255, 255, 0.45);
-  font-size: 14px;
-  letter-spacing: 1px;
 }
 
 .section-title {

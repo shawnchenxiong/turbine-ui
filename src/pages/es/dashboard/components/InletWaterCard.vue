@@ -3,45 +3,44 @@
     <div class="section-title">当前进水</div>
     <div class="divider"></div>
 
-    <div v-if="noData" class="no-data">无数据 N/A</div>
-    <template v-else>
-      <div class="flow-row">
-        <div class="flow-icon">
-          <img src="/images/icons/进水流量.png" alt="进水流量" />
-        </div>
-        <div class="flow-info">
-          <div class="flow-label">进水流量</div>
-          <div class="flow-value">
-            {{ inletData.flowRate }}
-            <span class="flow-unit">{{ inletData.flowUnit }}</span>
-          </div>
+    <div class="flow-row">
+      <div class="flow-icon">
+        <img src="/images/icons/进水流量.png" alt="进水流量" />
+      </div>
+      <div class="flow-info">
+        <div class="flow-label">进水流量</div>
+        <div class="flow-value">
+          {{ noData ? 'N/A' : inletData.flowRate }}
+          <span class="flow-unit">{{ noData ? '' : inletData.flowUnit }}</span>
         </div>
       </div>
+    </div>
 
-      <table class="quality-table">
-        <thead>
-          <tr>
-            <th>进水水质</th>
-            <th>实测值</th>
-            <th>单位</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="m in inletData.metrics" :key="m.label">
-            <td>{{ m.label }}</td>
-            <td class="val">{{ m.value }}</td>
-            <td>{{ m.unit }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </template>
+    <table class="quality-table">
+      <thead>
+        <tr>
+          <th>进水水质</th>
+          <th>实测值</th>
+          <th>单位</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="m in displayMetrics" :key="m.label">
+          <td>{{ m.label }}</td>
+          <td class="val">{{ m.value }}</td>
+          <td>{{ m.unit }}</td>
+        </tr>
+      </tbody>
+    </table>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import type { FlowSection } from '@/api/types/ww-dashboard'
 import { getInletData } from '@/api/wwDashboardApi'
+
+type MetricRow = { label: string; value: string | number; unit: string }
 
 const inletData = ref<FlowSection>({
   flowRate: 0,
@@ -49,6 +48,20 @@ const inletData = ref<FlowSection>({
   metrics: [],
 })
 const noData = ref(true)
+
+/** 无数据时保留表格结构的标准指标行（值为 N/A） */
+const FALLBACK_METRICS: MetricRow[] = [
+  { label: 'PH', value: 'N/A', unit: '' },
+  { label: 'SS', value: 'N/A', unit: 'mg/L' },
+  { label: 'COD', value: 'N/A', unit: 'mg/L' },
+  { label: 'NH3-N', value: 'N/A', unit: 'mg/L' },
+  { label: 'TP', value: 'N/A', unit: 'mg/L' },
+  { label: 'TN', value: 'N/A', unit: 'mg/L' },
+]
+
+const displayMetrics = computed<MetricRow[]>(() =>
+  noData.value ? FALLBACK_METRICS : (inletData.value.metrics as MetricRow[]),
+)
 
 const loadData = async () => {
   try {
@@ -75,17 +88,6 @@ onMounted(loadData)
   border-radius: 4px;
   padding: 8px 10px;
   margin-bottom: 6px;
-}
-
-.no-data {
-  flex: 1;
-  min-height: 120px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: rgba(255, 255, 255, 0.45);
-  font-size: 14px;
-  letter-spacing: 1px;
 }
 
 .section-title {
