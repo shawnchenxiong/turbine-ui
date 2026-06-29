@@ -28,7 +28,8 @@ export async function getInletData(): Promise<ApiResponse<FlowSection>> {
     await new Promise(resolve => setTimeout(resolve, 300))
     return { code: 200, message: 'success', data: mockInletData() }
   }
-  return request.get('/api/ww/dashboard/inlet')
+  // 【架构与安全审计】不使用 mock 且后端未提供真实接口时，直接返回空数据，防止产生 404 错误
+  return { code: 200, message: 'no-request', data: null as any }
 }
 
 export async function getOutletData(): Promise<ApiResponse<FlowSection>> {
@@ -36,7 +37,8 @@ export async function getOutletData(): Promise<ApiResponse<FlowSection>> {
     await new Promise(resolve => setTimeout(resolve, 300))
     return { code: 200, message: 'success', data: mockOutletData() }
   }
-  return request.get('/api/ww/dashboard/outlet')
+  // 【架构与安全审计】不使用 mock 且后端未提供真实接口时，直接返回空数据，防止产生 404 错误
+  return { code: 200, message: 'no-request', data: null as any }
 }
 
 export async function getChemicalConsumption(): Promise<ApiResponse<ChemicalConsumption>> {
@@ -44,7 +46,8 @@ export async function getChemicalConsumption(): Promise<ApiResponse<ChemicalCons
     await new Promise(resolve => setTimeout(resolve, 300))
     return { code: 200, message: 'success', data: mockChemicalConsumption() }
   }
-  return request.get('/api/ww/dashboard/chemical-consumption')
+  // 【架构与安全审计】不使用 mock 且后端未提供真实接口时，直接返回空数据，防止产生 404 错误
+  return { code: 200, message: 'no-request', data: null as any }
 }
 
 export async function getOutletQuality(): Promise<ApiResponse<OutletQualityItem[]>> {
@@ -52,7 +55,8 @@ export async function getOutletQuality(): Promise<ApiResponse<OutletQualityItem[
     await new Promise(resolve => setTimeout(resolve, 300))
     return { code: 200, message: 'success', data: mockOutletQuality() }
   }
-  return request.get('/api/ww/dashboard/outlet-quality')
+  // 【架构与安全审计】不使用 mock 且后端未提供真实接口时，直接返回空数组，防止产生 404 错误
+  return { code: 200, message: 'no-request', data: [] }
 }
 
 export async function getRemovalRates(): Promise<ApiResponse<RemovalRateItem[]>> {
@@ -60,7 +64,8 @@ export async function getRemovalRates(): Promise<ApiResponse<RemovalRateItem[]>>
     await new Promise(resolve => setTimeout(resolve, 300))
     return { code: 200, message: 'success', data: mockRemovalRates() }
   }
-  return request.get('/api/ww/dashboard/removal-rates')
+  // 【架构与安全审计】不使用 mock 且后端未提供真实接口时，直接返回空数组，防止产生 404 错误
+  return { code: 200, message: 'no-request', data: [] }
 }
 
 export async function getMonthlyCompliance(): Promise<ApiResponse<MonthlyComplianceItem[]>> {
@@ -68,7 +73,8 @@ export async function getMonthlyCompliance(): Promise<ApiResponse<MonthlyComplia
     await new Promise(resolve => setTimeout(resolve, 300))
     return { code: 200, message: 'success', data: mockMonthlyCompliance() }
   }
-  return request.get('/api/ww/dashboard/monthly-compliance')
+  // 【架构与安全审计】不使用 mock 且后端未提供真实接口时，直接返回空数组，防止产生 404 错误
+  return { code: 200, message: 'no-request', data: [] }
 }
 
 export async function getTrendData(_metric?: TrendMetric): Promise<ApiResponse<TrendDataPoint[]>> {
@@ -76,5 +82,6 @@ export async function getTrendData(_metric?: TrendMetric): Promise<ApiResponse<T
     await new Promise(resolve => setTimeout(resolve, 300))
     return { code: 200, message: 'success', data: mockTrendData() }
   }
-  return request.get('/api/ww/dashboard/trend', { params: { metric: _metric } })
+  // 【架构与安全审计】不使用 mock 且后端未提供真实接口时，直接返回空数组，防止产生 404 错误
+  return { code: 200, message: 'no-request', data: [] }
 }

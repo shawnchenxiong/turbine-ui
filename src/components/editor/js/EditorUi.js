@@ -1173,7 +1173,8 @@ EditorUi.prototype.init = function () {
             return false;
         };
         graph.panningHandler.isForcePanningEvent = function (me) {
-            return !mxEvent.isPopupTrigger(me.getEvent());
+            // 【安全性与体验审计】运行态或预览态下，禁止左键直接拖拽画布（只允许中键、右键或空格+左键拖拽）
+            return false;
         };
     }
     this.actions = new Actions(this);
@@ -2794,8 +2795,8 @@ EditorUi.prototype.initCanvas = function () {
                     sb += 3;
                 }
 
-                // 【安全性与体验审计】如果配置了 fit=contain 自适应规则，彻底关闭滚动条并隐藏溢出，且不保留滚动条宽度空余
-                if (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.fit === 'contain') {
+                // 【安全性与体验审计】如果配置了 fit=contain / fit=cover 自适应规则，彻底关闭滚动条并隐藏溢出，且不保留滚动条宽度空余
+                if (ui.GLOBAL_CONFIG && (ui.GLOBAL_CONFIG.fit === 'contain' || ui.GLOBAL_CONFIG.fit === 'cover')) {
                     graph.scrollbars = false;
                     graph.container.style.overflow = 'hidden';
                     sb = 0;
@@ -2805,19 +2806,24 @@ EditorUi.prototype.initCanvas = function () {
                 const ch = graph.container.offsetHeight - sb;
 
                 var ns;
-                if (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.fit === 'contain') {
-                    // 等比例缩放以适应容器：计算宽比例和高比例，并取其较小值（实现 object-fit: contain 效果）
+                if (ui.GLOBAL_CONFIG && (ui.GLOBAL_CONFIG.fit === 'contain' || ui.GLOBAL_CONFIG.fit === 'cover')) {
+                    // 等比例缩放：contain 取较小值（完整可见、可能留白）；cover 取较大值（完全覆盖、裁切溢出、永无白边/滚动条）
                     var scaleX = cw / b.width;
                     var scaleY = ch / b.height;
-                    var fitScale = Math.min(scaleX, scaleY);
-                    // 允许缩放到极小值（如 0.01），防止大组态图被限制在 0.3 导致被截断
-                    ns = autoscale ? Math.max(0.01, Math.min(maxScale || 1, fitScale)) : s;
+                    var fitScale = ui.GLOBAL_CONFIG.fit === 'cover' ? Math.max(scaleX, scaleY) : Math.min(scaleX, scaleY);
+                    if (ui.GLOBAL_CONFIG.fit === 'cover') {
+                        // cover 允许放大以完全覆盖容器（不封顶 1.0），溢出由 overflow:hidden 裁切
+                        ns = autoscale ? Math.max(0.01, fitScale) : s;
+                    } else {
+                        // contain 封顶 1.0（不放大），允许缩到极小值（如 0.01）防止大组态图被截断
+                        ns = autoscale ? Math.max(0.01, Math.min(maxScale || 1, fitScale)) : s;
+                    }
                 } else {
                     ns = autoscale ? Math.max(0.3, Math.min(maxScale || 1, cw / b.width)) : s;
                 }
 
                 let dx = (cw - ns * b.width) / 2 / ns;
-                var verticalDivider = (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.fit === 'contain') ? 2 : (this.lightboxVerticalDivider == 0 ? 0 : this.lightboxVerticalDivider);
+                var verticalDivider = (ui.GLOBAL_CONFIG && (ui.GLOBAL_CONFIG.fit === 'contain' || ui.GLOBAL_CONFIG.fit === 'cover')) ? 2 : (this.lightboxVerticalDivider == 0 ? 0 : this.lightboxVerticalDivider);
                 let dy = verticalDivider == 0 ? 0 : (ch - ns * b.height) / verticalDivider / ns;
 
                 const scroll = mxUtils.hasScrollbars(graph.container);
@@ -2827,14 +2833,16 @@ EditorUi.prototype.initCanvas = function () {
                 }
 
                 // 【安全性与体验审计】若开启自适应，强行触发重绘，防止因正好适配大小而略过缩放造成错位
-                var shouldScale = scroll || (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.fit === 'contain') || bds.width < cw || bds.height < ch;
+                var shouldScale = scroll || (ui.GLOBAL_CONFIG && (ui.GLOBAL_CONFIG.fit === 'contain' || ui.GLOBAL_CONFIG.fit === 'cover')) || bds.width < cw || bds.height < ch;
                 if (shouldScale) {
-                    graph.view.scaleAndTranslate(ns, Math.floor(dx - b.x), Math.floor(dy - b.y));
+                    // 使用 Math.round 替代 Math.floor，实现极高精度的次像素对齐，完全杜绝 1px/亚像素白边隙缝
+                    graph.view.scaleAndTranslate(ns, Math.round(dx - b.x), Math.round(dy - b.y));
                     graph.container.scrollTop = (st * ns) / s;
                     graph.container.scrollLeft = (sl * ns) / s;
                 } else if (cx != 0 || cy != 0) {
                     const t = graph.view.translate;
-                    graph.view.setTranslate(Math.floor(t.x + cx / s), Math.floor(t.y + cy / s));
+                    // 使用 Math.round 替代 Math.floor，精准对齐位移
+                    graph.view.setTranslate(Math.round(t.x + cx / s), Math.round(t.y + cy / s));
                 }
             }
         });

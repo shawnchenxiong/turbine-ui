@@ -30,6 +30,22 @@ function createdInit(){
     }, route.query);
 }
 createdInit();
+
+// ==================== 运行态画布锁定：禁止滚轮平移画布 ====================
+// 即便开启了 fit=contain（关闭了滚动条），编辑器的滚轮处理器仍会通过
+// graph.view.setTranslate 平移画布（见 EditorUi.js:3438 的 !graph.scrollbars 分支）。
+// 大屏运行态需彻底锁定裸滚轮，避免误触导致画面错位；保留 Ctrl+滚轮缩放以便偶尔细看数值。
+const blockCanvasWheel = (e) => {
+    if (e.ctrlKey) return; // 保留 Ctrl+滚轮缩放
+    e.preventDefault();
+    e.stopPropagation();
+};
+onMounted(() => {
+    window.addEventListener('wheel', blockCanvasWheel, { capture: true, passive: false });
+});
+onBeforeUnmount(() => {
+    window.removeEventListener('wheel', blockCanvasWheel, { capture: true });
+});
 </script>
 
 <style>
@@ -39,13 +55,24 @@ createdInit();
 @import "/static/rcscada/animation.css";
 @import "/static/rcscada/datav.css";
 
-/* 抵消主应用全局样式对 SCADA 渲染的干扰 */
+/* 抵消主应用全局样式对 SCADA 渲染的干扰，设置背景透明防止次像素缝隙产生白边 */
+html,
+body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background-color: transparent !important;
+    overflow: hidden;
+}
+
 .scada-preview-root {
     padding: 0;
     margin: 0;
     width: 100vw;
     height: 100vh;
     overflow: hidden;
+    background-color: transparent !important;
 }
 
 /* 恢复 SCADA 画布内 SVG/DOM 元素被全局 reset 影响的样式 */
