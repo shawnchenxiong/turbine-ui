@@ -54,17 +54,18 @@ CustomDynamicDataPanel.prototype.autoSave = function (propToSave, immediate) {
             // 这种设计可以保证在重绘广播触发前，单元格已被正确存入最新的 themeMode 属性值
             // 从而彻底解决右侧下拉框因读取旧属性数据发生“自己跳动重置”的竞争条件问题
             if (prop.dpropKey === 'textMonitorValues') {
+                const strokeColorVal = prop.borderColor || (prop.themeMode === 'dark' ? '#00a2ff' : 'none');
                 if (prop.themeMode === 'dark') {
-                    // 深色模式：设置为半透明深蓝背景、青色线条边框（#00a2ff）、直角（rounded=0）、对齐方式强制垂直靠顶（verticalAlign=top）、水平靠左（align=left）
+                    // 深色模式：设置为半透明深蓝背景、青色线条边框（默认#00a2ff）、直角（rounded=0）、对齐方式强制垂直靠顶（verticalAlign=top）、水平靠左（align=left）
                     graph.setCellStyles('fillColor', 'rgba(0,25,50,0.85)', savedCells);
-                    graph.setCellStyles('strokeColor', '#00a2ff', savedCells);
+                    graph.setCellStyles('strokeColor', strokeColorVal, savedCells);
                     graph.setCellStyles('rounded', '0', savedCells);
                     graph.setCellStyles('verticalAlign', 'top', savedCells);
                     graph.setCellStyles('align', 'left', savedCells);
                 } else {
-                    // 普通模式：设置为浅蓝色半透明填充、无边框、圆角（rounded=1）、对齐方式强制垂直靠顶（verticalAlign=top）、水平靠左（align=left）
+                    // 普通模式：设置为浅蓝色半透明填充、无边框（默认none）、圆角（rounded=1）、对齐方式强制垂直靠顶（verticalAlign=top）、水平靠左（align=left）
                     graph.setCellStyles('fillColor', 'rgba(0,0,255,0.3)', savedCells);
-                    graph.setCellStyles('strokeColor', 'none', savedCells);
+                    graph.setCellStyles('strokeColor', strokeColorVal, savedCells);
                     graph.setCellStyles('rounded', '1', savedCells);
                     graph.setCellStyles('verticalAlign', 'top', savedCells);
                     graph.setCellStyles('align', 'left', savedCells);
@@ -2235,6 +2236,9 @@ CustomDynamicDataPanel.prototype.initTextMonitorPanel = function () {
     if (prop.valueColor === undefined || prop.valueColor === null) {
         prop.valueColor = '';
     }
+    if (prop.borderColor === undefined || prop.borderColor === null) {
+        prop.borderColor = '';
+    }
 
     // HTML 安全转义函数，防范 XSS 注入到 mxGraph 的 HTML 标签中
     const escapeHtml = (str) => {
@@ -2711,4 +2715,15 @@ CustomDynamicDataPanel.prototype.initTextMonitorPanel = function () {
         updateGraphCellLabel();
     }));
     this.container.querySelector('div').appendChild(lineSpacingRow.root);
+
+    // 9. 线条颜色 (边框颜色)
+    const borderColorRow = this.createLabelCellRowColor('线条颜色', {}, mxUtils.bind(this, function () {
+        return prop.borderColor || (prop.themeMode === 'dark' ? '#00a2ff' : '');
+    }), mxUtils.bind(this, function (value) {
+        prop.borderColor = value || '';
+        // 离散配置颜色改变，立即同步保存落盘
+        this.autoSave(null, true);
+        updateGraphCellLabel();
+    }));
+    this.container.querySelector('div').appendChild(borderColorRow.root);
 };

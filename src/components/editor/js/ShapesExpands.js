@@ -63,6 +63,7 @@ import mxRc_multiSymbolChart from "./expands/mxRc_multiSymbolChart";
 import mxRc_bubbleChart from "./expands/mxRc_bubbleChart";
 import mxRc_basicRadarChart from "./expands/mxRc_basicRadarChart";
 import mxRc_video_play from "./expands/mxRc_video_play";
+import mxRc_iframe from "./expands/mxRc_iframe";
 import mxRc_dvBorderBox from "./expands/mxRc_dvBorderBox";
 import mxRc_dvDecoration from "./expands/mxRc_dvDecoration";
 import mxShapeBasicTwoCornerRoundRect from "./expands/mxShapeBasicTwoCornerRoundRect";
@@ -171,6 +172,7 @@ mxCellRenderer.registerShape(mxRc_thermometer.prototype.cst.SHAPE_NAME, mxRc_the
 mxCellRenderer.registerShape(mxShapeBasicTwoCornerRoundRect.prototype.cst.TWO_CORNER_ROUND_RECT, mxShapeBasicTwoCornerRoundRect);
 
 mxCellRenderer.registerShape(mxRc_video_play.prototype.cst.SHAPE_NAME, mxRc_video_play);
+mxCellRenderer.registerShape(mxRc_iframe.prototype.cst.SHAPE_NAME, mxRc_iframe);
 
 mxCellRenderer.registerShape(mxRc_basicRadarChart.prototype.cst.SHAPE_NAME, mxRc_basicRadarChart);
 mxCellRenderer.registerShape(mxRc_bubbleChart.prototype.cst.SHAPE_NAME, mxRc_bubbleChart);

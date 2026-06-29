@@ -137,6 +137,7 @@ ChooseVirvarDialog.prototype.init = function () {
                 <input class="cv-search-value-input" type="text" placeholder="请输入查询内容" style="height:30px;width:180px;border:1px solid #dcdfe6;border-radius:4px;padding:0 8px;font-size:12px;color:#606266;outline:none;margin-left:6px;">
                 <div class="cv-query-btn rcui-btn rcui-btn-sm" style="background:#1890ff;color:#fff;border:none;height:30px;line-height:30px;padding:0 16px;border-radius:4px;cursor:pointer;font-size:12px;white-space:nowrap;">🔍 查询</div>
                 <div class="cv-reset-btn rcui-btn rcui-btn-sm" style="background:#fff;color:#606266;border:1px solid #dcdfe6;height:30px;line-height:30px;padding:0 12px;border-radius:4px;cursor:pointer;font-size:12px;white-space:nowrap;">重置</div>
+                <div class="cv-sync-btn rcui-btn rcui-btn-sm" style="background:#52c41a;color:#fff;border:none;height:30px;line-height:30px;padding:0 12px;border-radius:4px;cursor:pointer;font-size:12px;white-space:nowrap;margin-left:auto;">🔄 同步点位</div>
             </div>
 
             <!-- ====== 数据表格 ====== -->
@@ -519,8 +520,17 @@ ChooseVirvarDialog.prototype._bindEvents = function (div) {
         }
     }));
 
+    // 同步点位按钮
+    const syncBtn = div.querySelector('.cv-sync-btn');
+    if (syncBtn) {
+        mxEvent.addListener(syncBtn, 'click', function () {
+            alert('[同步点位调试] 同步按钮点击事件触发！');
+            self._syncPointMetadataFromBackend(syncBtn);
+        });
+    }
+
     // 关闭按钮
-    mxEvent.addListener(div.querySelector('.rcui-layer-close'), 'click', mxUtils.bind(this, function () {
+    mxEvent.addListener(div.querySelector('.rcui-layer-close'), 'click', mxUtils.bind(this, function (evt) {
         this.editorUi.hideDialog(true, false);
         if (this.config.cancelFn) this.config.cancelFn();
     }));
@@ -902,8 +912,10 @@ ChooseVirvarDialog.prototype._renderTable = function () {
         // 调用统一的选择状态判断逻辑，支持单选与多选的高亮识别
         let isSelected = this._isMonitorSelected(m);
 
-        const rwText = m.readAndWrite === 0 || m.readAndWrite === '0' ? '读&写' : '只读';
-        const rwColor = m.readAndWrite === 0 || m.readAndWrite === '0' ? '#e6a23c' : '#909399';
+        // 读/写权威定义（对齐云平台 NodeInfoTab/Device：0=读, 1=写, 2=读&写）
+        const _rwVal = String(m.readAndWrite);
+        const rwText = _rwVal === '0' ? '读' : (_rwVal === '1' ? '写' : (_rwVal === '2' ? '读&写' : '读'));
+        const rwColor = _rwVal === '2' ? '#e6a23c' : (_rwVal === '1' ? '#faad14' : '#909399');
 
         const row = document.createElement('div');
         row.className = 'cv-table-row';
@@ -1146,6 +1158,8 @@ ChooseVirvarDialog.prototype._createVirvarFromMonitor = function (monitor) {
         logicName: monitor.dataType || monitor.identifier || monitor.logicName || '-',
         latestValue: monitor.latestValue != null ? monitor.latestValue : '-',
         readAndWrite: monitor.readAndWrite != null ? monitor.readAndWrite : 0,
+        rwType: monitor.rwType != null ? monitor.rwType : (String(monitor.readAndWrite) === '2' ? 1 : (String(monitor.readAndWrite) === '1' ? 2 : 0)),
+        writable: monitor.writable != null ? monitor.writable : ((String(monitor.readAndWrite) === '1' || String(monitor.readAndWrite) === '2') ? 1 : 0),
         remark: monitor.remark || '',
         unit: monitor.unit || '',
         regexSn: monitor.regexSn || '',
@@ -1369,19 +1383,22 @@ ChooseVirvarDialog.prototype._getBoundVariables = function () {
             }
         }
 
-        // 合并数据：优先使用原始点位的字段，其次使用 v 中保存的字段，最后进行兜底
+        console.log('[同步点位调试] _getBoundVariables v:', { id: v.id, pointId: v.pointId, name: v.name, deviceId: v.deviceId, sxDeviceId: v.sxDeviceId, readAndWrite: v.readAndWrite }, 'orig:', orig ? { id: orig.id, pointId: orig.pointId, name: orig.name, deviceId: orig.deviceId, sxDeviceId: orig.sxDeviceId, readAndWrite: orig.readAndWrite } : null);
+
+        // 合并数据：优先使用经过同步的本地最新字段配置，若不存在则退化使用静态模板中的点位字段作为回显兜底
         const targetId = v.pointId || v.id || (orig && (orig.pointId || orig.id));
-        const targetDeviceId = v.sxDeviceId || v.deviceId || (orig && (orig.sxDeviceId || orig.deviceId));
+        const currentDevId = this.editorUi && this.editorUi.GLOBAL_CONFIG && (this.editorUi.GLOBAL_CONFIG.deviceId || (this.editorUi.GLOBAL_CONFIG.device && (this.editorUi.GLOBAL_CONFIG.device.id || this.editorUi.GLOBAL_CONFIG.device.deviceId)));
+        const targetDeviceId = v.sxDeviceId || v.deviceId || (orig && (orig.sxDeviceId || orig.deviceId)) || currentDevId;
         const targetName = v.name || (orig && orig.name) || '';
         
-        const rawDataType = (orig && (orig.dataType || orig.identifier || orig.logicName)) || v.dataType || v.identifier || v.logicName || '-';
-        const targetAddress = (orig && orig.address) != null ? orig.address : (v.address != null ? v.address : '');
-        const targetLatestValue = (orig && orig.latestValue) != null ? orig.latestValue : (v.latestValue != null ? v.latestValue : '-');
-        const targetReadAndWrite = (orig && orig.readAndWrite) != null ? orig.readAndWrite : (v.readAndWrite != null ? v.readAndWrite : 0);
-        const targetRemark = (orig && orig.remark) != null ? orig.remark : (v.remark != null ? v.remark : '');
-        const targetUnit = (orig && orig.unit) != null ? orig.unit : (v.unit != null ? v.unit : '');
-        const targetRegexSn = (orig && orig.regexSn) != null ? orig.regexSn : (v.regexSn != null ? v.regexSn : '');
-        const targetRegexFunction = (orig && orig.regexFunction) != null ? orig.regexFunction : (v.regexFunction != null ? v.regexFunction : '');
+        const rawDataType = v.dataType || v.identifier || v.logicName || (orig && (orig.dataType || orig.identifier || orig.logicName)) || '-';
+        const targetAddress = v.address != null && v.address !== '' ? v.address : ((orig && orig.address) != null ? orig.address : '');
+        const targetLatestValue = v.latestValue != null && v.latestValue !== '' ? v.latestValue : ((orig && orig.latestValue) != null ? orig.latestValue : '-');
+        const targetReadAndWrite = v.readAndWrite != null && v.readAndWrite !== '' ? v.readAndWrite : ((orig && orig.readAndWrite) != null ? orig.readAndWrite : 0);
+        const targetRemark = v.remark != null && v.remark !== '' ? v.remark : ((orig && orig.remark) != null ? orig.remark : '');
+        const targetUnit = v.unit != null && v.unit !== '' ? v.unit : ((orig && orig.unit) != null ? orig.unit : '');
+        const targetRegexSn = v.regexSn != null && v.regexSn !== '' ? v.regexSn : ((orig && orig.regexSn) != null ? orig.regexSn : '');
+        const targetRegexFunction = v.regexFunction != null && v.regexFunction !== '' ? v.regexFunction : ((orig && orig.regexFunction) != null ? orig.regexFunction : '');
         // UUID 检测：若 v.dwkey/v.points[0] 是 UUID 格式（后端保存的占位符），优先使用模板中的真实 MQTT key
         const _isUUID = function (s) { return typeof s === 'string' && /^[0-9a-f]{20,}$/i.test(s); };
         const vDwkey = v.dwkey || (v.points && v.points[0]) || '';
@@ -1410,11 +1427,47 @@ ChooseVirvarDialog.prototype._getBoundVariables = function () {
 
 ChooseVirvarDialog.prototype._renderSelectedTabWithCache = function (boundList) {
     const self = this;
+    const currentDevId = this.editorUi && this.editorUi.GLOBAL_CONFIG && (this.editorUi.GLOBAL_CONFIG.deviceId || (this.editorUi.GLOBAL_CONFIG.device && (this.editorUi.GLOBAL_CONFIG.device.id || this.editorUi.GLOBAL_CONFIG.device.deviceId)));
+
     const enrichedList = boundList.map(v => {
-        const devCache = this._deviceMonitorsCache && this._deviceMonitorsCache[String(v.deviceId)];
+        let devCache = this._deviceMonitorsCache && this._deviceMonitorsCache[String(v.deviceId)];
+        // 如果当前变量记录的设备 ID 为空或无效，则兜底使用当前活动设备的缓存进行匹配
+        if ((!devCache || devCache.length === 0) && currentDevId) {
+            devCache = this._deviceMonitorsCache && this._deviceMonitorsCache[String(currentDevId)];
+        }
         let monitor = null;
         if (devCache) {
-            monitor = devCache.find(m => String(m.id) === String(v.id));
+            const _isDatabaseId = function (s) {
+                return typeof s === 'string' && s.length >= 15;
+            };
+            const targetPointId = v.pointId || v.id;
+            if (targetPointId && _isDatabaseId(String(targetPointId))) {
+                monitor = devCache.find(m => String(m.id) === String(targetPointId));
+            }
+            if (!monitor) {
+                const vDwkey = v.dwkey || (v.points && v.points[0]) || '';
+                if (vDwkey) {
+                    monitor = devCache.find(m => {
+                        const pk = m.pointKey || m.dwkey || m.key || m.dataKey || '';
+                        return pk && pk !== '-' && pk === vDwkey;
+                    });
+                }
+            }
+            // 【按节点名称匹配重建】如果 ID/dwkey 均未命中，通过清理后的节点名称寻找匹配
+            if (!monitor && v.name) {
+                const cleanName = (name) => {
+                    if (!name) return '';
+                    return name.replace(/\s*[\(（][^\)）]+[\)）]\s*$/, '').trim();
+                };
+                const cvName = cleanName(v.name);
+                if (cvName) {
+                    monitor = devCache.find(m => {
+                        if (!m || !m.name) return false;
+                        const mClean = cleanName(m.name);
+                        return mClean && mClean === cvName;
+                    });
+                }
+            }
         }
 
         if (monitor) {
@@ -1431,6 +1484,9 @@ ChooseVirvarDialog.prototype._renderSelectedTabWithCache = function (boundList) 
                 unit: monitor.unit != null ? monitor.unit : v.unit,
                 regexSn: monitor.regexSn != null ? monitor.regexSn : v.regexSn,
                 regexFunction: monitor.regexFunction != null ? monitor.regexFunction : v.regexFunction,
+                deviceId: monitor.deviceId || v.deviceId,
+                sxDeviceId: monitor.deviceId || v.sxDeviceId,
+                pointId: monitor.id || v.pointId
             };
         }
         return v;
@@ -1898,4 +1954,295 @@ ChooseVirvarDialog.prototype._resolveVirvarById = function (id) {
         sys: true,
         customFunc: 'const params = arguments[0];\nconst defaultValue = arguments[1];\nif(!params || params.length <= 0) return defaultValue;\nreturn params[0];'
     };
+};
+
+/**
+ * 从后端真实点表同步已绑定点位的元数据 (如读写属性、地址、名称等)
+ * 遵循 Google 编程规范，包含详细的中文注释。
+ * 此操作仅对现有点位元数据进行就地更新，不增加也不丢弃任何条目。
+ *
+ * @param {HTMLElement} syncBtn 同步按钮元素，用于状态控制
+ */
+ChooseVirvarDialog.prototype._syncPointMetadataFromBackend = function (syncBtn) {
+    const self = this;
+    alert('[同步点位调试] 进入同步逻辑方法！');
+    try {
+        if (syncBtn) {
+            syncBtn.textContent = '⏳ 同步中...';
+            syncBtn.style.pointerEvents = 'none';
+            syncBtn.style.opacity = '0.7';
+        }
+
+        const boundList = this._getBoundVariables();
+        const deviceIds = [];
+        boundList.forEach(v => {
+            if (v) {
+                const devId = v.sxDeviceId || v.deviceId;
+                if (devId && deviceIds.indexOf(String(devId)) === -1) {
+                    deviceIds.push(String(devId));
+                }
+            }
+        });
+
+        // 获取当前组态的活动设备 ID
+        const currentDevId = this.editorUi && this.editorUi.GLOBAL_CONFIG && (this.editorUi.GLOBAL_CONFIG.deviceId || (this.editorUi.GLOBAL_CONFIG.device && (this.editorUi.GLOBAL_CONFIG.device.id || this.editorUi.GLOBAL_CONFIG.device.deviceId)));
+        
+        // 【强力兜底】始终把当前活动设备 ID 也加入待拉取列表，保证即使点位原有关联设备ID错误，也能请求到正确的点位列表
+        if (currentDevId && deviceIds.indexOf(String(currentDevId)) === -1) {
+            deviceIds.push(String(currentDevId));
+        }
+
+        console.log('[同步点位调试] 已绑定变量总数:', boundList.length, '涉及设备ID:', deviceIds);
+
+        if (deviceIds.length === 0) {
+            mxUtils.alert('当前组态中未发现任何已绑定的变量点位，无需同步！');
+            if (syncBtn) {
+                syncBtn.textContent = '🔄 同步点位';
+                syncBtn.style.pointerEvents = 'auto';
+                syncBtn.style.opacity = '1';
+            }
+            return;
+        }
+
+        // 并行请求每个关联设备在后端的最新全量点位数据列表
+        const promises = deviceIds.map(id => {
+            return api.getMonitorList({
+                deviceId: id,
+                page: 0,
+                pageSize: 100000
+            }).then(res => {
+                let records = [];
+                if (res.result && res.result.records) {
+                    records = res.result.records;
+                } else if (res.data && res.data.records) {
+                    records = res.data.records;
+                } else if (Array.isArray(res.result)) {
+                    records = res.result;
+                } else if (Array.isArray(res.data)) {
+                    records = res.data;
+                }
+                console.log('[同步点位调试] 设备ID:', id, '拉取到后端点位数:', records.length);
+                return { deviceId: id, records: records };
+            }).catch(err => {
+                console.error('[同步点位调试] 加载设备点位失败, deviceId:', id, err);
+                return { deviceId: id, records: [] };
+            });
+        });
+
+        Promise.all(promises).then(function (results) {
+            try {
+                // 构建点位 ID 和 dwkey 与后端真实点位记录的 lookup 字典
+                const pointsById = {};
+                const pointsByDwkey = {};
+                
+                // 更新对话框的本地点位缓存，以便在“已绑定变量”等分页渲染时立即可见新数据
+                if (!self._deviceMonitorsCache) {
+                    self._deviceMonitorsCache = {};
+                }
+
+                results.forEach(res => {
+                    self._deviceMonitorsCache[String(res.deviceId)] = res.records;
+                    if (Array.isArray(res.records)) {
+                        res.records.forEach(m => {
+                            if (m && m.id) {
+                                pointsById[String(m.id)] = m;
+                            }
+                            const pk = m && (m.pointKey || m.dwkey || m.key || m.dataKey || '');
+                            if (pk && pk !== '-') {
+                                pointsByDwkey[pk] = m;
+                            }
+                        });
+                    }
+                });
+
+                // 从 GLOBAL_CONFIG.device 中加载当前的变量绑定 JSON 集合
+                let virvarList = [];
+                const device = self.editorUi && self.editorUi.GLOBAL_CONFIG && self.editorUi.GLOBAL_CONFIG.device;
+                if (device && device.virvarJson) {
+                    try {
+                        virvarList = JSON.parse(device.virvarJson);
+                    } catch (e) {
+                        console.error('[同步点位调试] 解析 virvarJson 失败:', e);
+                    }
+                }
+                if (!Array.isArray(virvarList)) virvarList = [];
+
+                let hasUsedPointList = [];
+                if (device && device.hasUsedPointJson) {
+                    try {
+                        hasUsedPointList = JSON.parse(device.hasUsedPointJson);
+                    } catch (e) {
+                        console.error('[同步点位调试] 解析 hasUsedPointJson 失败:', e);
+                    }
+                }
+                if (!Array.isArray(hasUsedPointList)) hasUsedPointList = [];
+
+                console.log('[同步点位调试] 准备比对, virvarJson条目:', virvarList.length, 'hasUsedPointJson条目:', hasUsedPointList.length);
+
+                let updatedCount = 0;
+                let matchCount = 0;
+                
+                // 定义就地更新元数据辅助函数：只修改属性，绝不增减条目
+                const updateVariableMetadata = (v) => {
+                    if (!v) return;
+                    let m = null;
+                    const _isDatabaseId = function (s) {
+                        return typeof s === 'string' && s.length >= 15;
+                    };
+                    const cleanName = (name) => {
+                        if (!name) return '';
+                        // 去除末尾的括号后缀，如 "(脱水机房1)" 或 "（脱水机房1）"
+                        return name.replace(/\s*[\(（][^\)）]+[\)）]\s*$/, '').trim();
+                    };
+
+                    // 【按节点名称优先匹配重建】
+                    // 若变量已存在节点名称，优先利用纯净名称在后端获取匹配记录
+                    if (v.name) {
+                        const cvName = cleanName(v.name);
+                        if (cvName) {
+                            // 1. 尝试从变量自身的设备缓存中查找
+                            let devCache = self._deviceMonitorsCache && self._deviceMonitorsCache[String(v.deviceId)];
+                            // 2. 尝试从当前活动设备缓存中查找
+                            if ((!devCache || devCache.length === 0) && currentDevId) {
+                                devCache = self._deviceMonitorsCache && self._deviceMonitorsCache[String(currentDevId)];
+                            }
+                            if (devCache) {
+                                m = devCache.find(item => item && cleanName(item.name) === cvName);
+                            }
+                            // 3. 兜底从所有被查询设备的缓存中查找
+                            if (!m && self._deviceMonitorsCache) {
+                                for (const devId in self._deviceMonitorsCache) {
+                                    const cache = self._deviceMonitorsCache[devId];
+                                    if (Array.isArray(cache)) {
+                                        const found = cache.find(item => item && cleanName(item.name) === cvName);
+                                        if (found) {
+                                            m = found;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 如果未通过干净节点名称成功匹配后端真实点位，则降级走原有的 ID 和 dwkey 比对逻辑
+                    if (!m) {
+                        if (v.pointId && _isDatabaseId(String(v.pointId)) && pointsById[String(v.pointId)]) {
+                            m = pointsById[String(v.pointId)];
+                        } else if (v.id && _isDatabaseId(String(v.id)) && pointsById[String(v.id)]) {
+                            m = pointsById[String(v.id)];
+                        } else {
+                            const vDwkey = v.dwkey || (v.points && v.points[0]) || '';
+                            if (vDwkey && pointsByDwkey[vDwkey]) {
+                                m = pointsByDwkey[vDwkey];
+                            }
+                        }
+                    }
+
+                    if (m) {
+                        matchCount++;
+                        let changed = false;
+                         // 待同步更新的后端点表属性字段，更新后重建 ID 设备名称绑定映射关系
+                         const fields = [
+                             { key: 'name', val: m.name },
+                             { key: 'address', val: m.address },
+                             { key: 'readAndWrite', val: m.readAndWrite },
+                             { key: 'rwType', val: m.rwType != null ? m.rwType : (String(m.readAndWrite) === '2' ? 1 : (String(m.readAndWrite) === '1' ? 2 : 0)) },
+                             { key: 'writable', val: m.writable != null ? m.writable : ((String(m.readAndWrite) === '1' || String(m.readAndWrite) === '2') ? 1 : 0) },
+                             { key: 'remark', val: m.remark },
+                             { key: 'unit', val: m.unit },
+                             { key: 'regexSn', val: m.regexSn },
+                             { key: 'regexFunction', val: m.regexFunction },
+                             { key: 'dataType', val: m.dataType || m.identifier || m.logicName },
+                             { key: 'identifier', val: m.dataType || m.identifier || m.logicName },
+                             { key: 'logicName', val: m.dataType || m.identifier || m.logicName },
+                             { key: 'pointId', val: m.id },
+                             { key: 'sxDeviceId', val: m.deviceId },
+                             { key: 'deviceId', val: m.deviceId },
+                         ];
+
+                        fields.forEach(f => {
+                            const newVal = f.val != null ? f.val : '';
+                            // 强转为相同类型进行比对，防止因为 String 与 Number 差异导致的误判
+                            if (String(v[f.key] != null ? v[f.key] : '') !== String(newVal)) {
+                                v[f.key] = newVal;
+                                changed = true;
+                            }
+                        });
+
+                        // 校验并同步 dwkey 属性
+                        const pk = m.pointKey || m.dwkey || m.key || m.dataKey || '';
+                        if (pk && pk !== '-' && v.dwkey !== pk) {
+                            v.dwkey = pk;
+                            v.points = [pk];
+                            changed = true;
+                        }
+
+                        if (changed) {
+                            updatedCount++;
+                        }
+                    }
+                };
+
+                // 就地对原数组进行更新，确保不增加新条目，也不丢失任何原点位
+                virvarList.forEach(updateVariableMetadata);
+                hasUsedPointList.forEach(updateVariableMetadata);
+
+                // 同时就地更新全局静态模板变量列表，确保编辑器中其他功能也能够读取到最新的属性配置
+                const tempRcVarList = (self.editorUi && self.editorUi.GLOBAL_CONFIG && self.editorUi.GLOBAL_CONFIG.templete && self.editorUi.GLOBAL_CONFIG.templete.rcVariableList) || [];
+                if (Array.isArray(tempRcVarList)) {
+                    tempRcVarList.forEach(updateVariableMetadata);
+                }
+
+                console.log('[同步点位调试] 比对结束, 匹配到后端点位:', matchCount, '更新字段的变量数:', updatedCount);
+
+                if (updatedCount > 0) {
+                    // 写回全局配置内存
+                    if (device) {
+                        device.virvarJson = JSON.stringify(virvarList);
+                        device.hasUsedPointJson = JSON.stringify(hasUsedPointList);
+                    }
+
+                    if (self.editorUi && typeof self.editorUi.persistUsedPoints === 'function') {
+                        // 调用编辑器自带的原子持久化接口保存至后端
+                        self.editorUi.persistUsedPoints().then(function (saveRes) {
+                            mxUtils.alert('点位信息同步成功！共更新了 ' + updatedCount + ' 处属性配置字段（已匹配到 ' + matchCount + ' 个点位），组态文件已保存。');
+                            // 重新加载并渲染当前视图
+                            self._loadMonitorList();
+                        }).catch(function (saveErr) {
+                            console.error('[同步点位调试] 保存同步结果失败:', saveErr);
+                            mxUtils.alert('点位就地更新前端成功，但保存至服务器时失败: ' + (saveErr.message || saveErr));
+                            self._loadMonitorList();
+                        });
+                    } else {
+                        mxUtils.alert('点位就地更新前端完成，但未找到保存方法！');
+                        self._loadMonitorList();
+                    }
+                } else {
+                    mxUtils.alert('比对结束！所有已绑定点位的信息与真实后端完全一致，无需更新（已匹配到 ' + matchCount + ' 个点位）。');
+                    self._loadMonitorList();
+                }
+            } catch (innerErr) {
+                console.error('[同步点位调试] 内部处理异常:', innerErr);
+                mxUtils.alert('同步点位内部处理异常: ' + innerErr.message);
+            }
+        }).catch(function (err) {
+            console.error('[同步点位调试] 异步执行失败:', err);
+            mxUtils.alert('同步点位执行失败: ' + (err.message || err));
+        }).finally(function () {
+            if (syncBtn) {
+                syncBtn.textContent = '🔄 同步点位';
+                syncBtn.style.pointerEvents = 'auto';
+                syncBtn.style.opacity = '1';
+            }
+        });
+    } catch (outerErr) {
+        console.error('[同步点位调试] 同步入口崩溃:', outerErr);
+        mxUtils.alert('同步点位启动失败: ' + outerErr.message);
+        if (syncBtn) {
+            syncBtn.textContent = '🔄 同步点位';
+            syncBtn.style.pointerEvents = 'auto';
+            syncBtn.style.opacity = '1';
+        }
+    }
 };

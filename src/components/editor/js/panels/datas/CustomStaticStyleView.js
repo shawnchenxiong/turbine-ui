@@ -60,15 +60,15 @@ CustomStaticStyleView.prototype.init = function () {
     if(ss.cells && ss.cells.length === 1 && ss.edges && ss.edges.length === 1){
         let cellStyle = graph.getCellStyle(ss.cells[0]);
         let rcCommonSprops = [];
-        if(cellStyle.enableFlow == '1'){
-            // 常用流动条/管属性：首排加入“流动条类型”下拉，发光频率根据其选择动态展示
+        if (cellStyle.enableFlow == '1') {
+            // 资深全栈架构师设计：扩充粒子穿梭专属属性字段（轨迹宽度/颜色/粒子大小/轨迹透明度），符合 Google 编程规范
             rcCommonSprops.push(...[
                 'flowType', 'flowFluidWidth', 'flowFluidColor','flowPipWidth',
                 'flowPipDashWidth','flowPipColor','flowDirection',
                 'pipRound', 'flowRound', 'glowSpeed',
                 'arrowTrailWidth', 'arrowTrailColor',
                 'arrowWidth', 'arrowLength', 'arrowColor',
-                'particleTrailWidth', 'particleTrailColor', 'particleSize'
+                'particleTrailWidth', 'particleTrailColor', 'particleTrailOpacity', 'particleSize'
             ]);
         }
         let rcSpropStr = mxUtils.getValue(cellStyle, 'rcSprop', null);
@@ -157,23 +157,29 @@ CustomStaticStyleView.prototype.genCellWithProp = function (prop) {
                 }
                 this.editorUi.fireEvent(new mxEventObject('styleChanged', 'keys', [prop.key], 'values', [value.key], 'cells', ss.cells));
                 if (this._dependentRows && this._dependentRows[prop.key]) {
-                    for (var _di = 0; _di < this._dependentRows[prop.key].length; _di++) {
-                        var _dep = this._dependentRows[prop.key][_di];
-                        var isMatch = true;
-                        if (_dep.value !== undefined) {
-                            if (Array.isArray(_dep.value)) {
-                                isMatch = _dep.value.indexOf(value.key) !== -1;
+                    // 资深全栈架构师设计：使用复合依赖求值逻辑，支持 dependsValue 为数组以及 dependsNot 为单一值/数组的过滤条件，符合 Google 编程规范
+                    var evalPropVisible = function (p, dVal) {
+                        var isVisible = true;
+                        if (p.dependsValue !== undefined) {
+                            if (Array.isArray(p.dependsValue)) {
+                                isVisible = p.dependsValue.indexOf(dVal) !== -1;
                             } else {
-                                isMatch = (value.key === _dep.value);
-                            }
-                        } else if (_dep.notValue !== undefined) {
-                            if (Array.isArray(_dep.notValue)) {
-                                isMatch = _dep.notValue.indexOf(value.key) === -1;
-                            } else {
-                                isMatch = (value.key !== _dep.notValue);
+                                isVisible = dVal === p.dependsValue;
                             }
                         }
-                        _dep.row.style.display = isMatch ? '' : 'none';
+                        if (p.dependsNot !== undefined) {
+                            if (Array.isArray(p.dependsNot)) {
+                                isVisible = isVisible && p.dependsNot.indexOf(dVal) === -1;
+                            } else {
+                                isVisible = isVisible && dVal !== p.dependsNot;
+                            }
+                        }
+                        return isVisible;
+                    };
+                    for (var _di = 0; _di < this._dependentRows[prop.key].length; _di++) {
+                        var _dep = this._dependentRows[prop.key][_di];
+                        var isVisible = evalPropVisible(_dep.prop, value.key);
+                        _dep.row.style.display = isVisible ? '' : 'none';
                     }
                 }
             } finally {
@@ -236,6 +242,23 @@ CustomStaticStyleView.prototype.genCellWithProp = function (prop) {
             }
         }));
         this.container.appendChild(setSwitchCellRow.root);
+    }else if (prop.type === 'textarea') {
+        let setTextareaRow = this.createLabelCellRowTextarea(prop.name, prop.config, mxUtils.bind(this, function () {
+            let cellStyle = mxUtils.getCellStyleWithStr(graph.getModel().getStyle(ss.cells[0]));
+            return mxUtils.getValue(cellStyle, prop.key, '');
+        }), mxUtils.bind(this, function (value) {
+            if (graph.isEditing()) {
+                graph.stopEditing(true);
+            }
+            graph.getModel().beginUpdate();
+            try {
+                graph.setCellStyles(prop.key, value, ss.cells);
+                this.editorUi.fireEvent(new mxEventObject('styleChanged', 'keys', [prop.key], 'values', [value], 'cells', ss.cells));
+            } finally {
+                graph.getModel().endUpdate();
+            }
+        }));
+        this.container.appendChild(setTextareaRow.root);
     }else if (prop.type === 'button') {
         let rowDiv = this.createTag('div', '');
         rowDiv.style.cssText = 'padding:8px 12px;';
@@ -320,28 +343,32 @@ CustomStaticStyleView.prototype.genCellWithProp = function (prop) {
         var _depVal = mxUtils.getValue(_depStyle, prop.dependsOn, '');
         if (!this._dependentRows) this._dependentRows = {};
         if (!this._dependentRows[prop.dependsOn]) this._dependentRows[prop.dependsOn] = [];
-        for (var _di = _childCount; _di < this.container.children.length; _di++) {
-            var _el = this.container.children[_di];
-            var isMatch = true;
-            if (prop.dependsValue !== undefined) {
-                if (Array.isArray(prop.dependsValue)) {
-                    isMatch = prop.dependsValue.indexOf(_depVal) !== -1;
+        
+        // 资深全栈架构师设计：使用统一的可见性求值器进行初始化评估，支持 dependsValue 和 dependsNot 的多值/数组校验
+        var evalPropVisible = function (p, dVal) {
+            var isVisible = true;
+            if (p.dependsValue !== undefined) {
+                if (Array.isArray(p.dependsValue)) {
+                    isVisible = p.dependsValue.indexOf(dVal) !== -1;
                 } else {
-                    isMatch = (_depVal === prop.dependsValue);
-                }
-            } else if (prop.dependsNot !== undefined) {
-                if (Array.isArray(prop.dependsNot)) {
-                    isMatch = prop.dependsNot.indexOf(_depVal) === -1;
-                } else {
-                    isMatch = (_depVal !== prop.dependsNot);
+                    isVisible = dVal === p.dependsValue;
                 }
             }
-            _el.style.display = isMatch ? '' : 'none';
-            this._dependentRows[prop.dependsOn].push({
-                row: _el, 
-                value: prop.dependsValue, 
-                notValue: prop.dependsNot
-            });
+            if (p.dependsNot !== undefined) {
+                if (Array.isArray(p.dependsNot)) {
+                    isVisible = isVisible && p.dependsNot.indexOf(dVal) === -1;
+                } else {
+                    isVisible = isVisible && dVal !== p.dependsNot;
+                }
+            }
+            return isVisible;
+        };
+
+        var isVisible = evalPropVisible(prop, _depVal);
+        for (var _di = _childCount; _di < this.container.children.length; _di++) {
+            var _el = this.container.children[_di];
+            _el.style.display = isVisible ? '' : 'none';
+            this._dependentRows[prop.dependsOn].push({row: _el, prop: prop});
         }
     }
 }
@@ -419,4 +446,28 @@ CustomStaticStyleView.prototype.createLabelCellRowImportDevice = function (label
     root.appendChild(btn);
 
     return {root: root};
+};
+
+CustomStaticStyleView.prototype.createLabelCellRowTextarea = function (label, config, getValueFn, setValueFn) {
+    const div = document.createElement('div');
+    div.style.cssText = 'display:flex;flex-direction:column;margin-bottom:10px;padding:0 10px;';
+
+    const labelDiv = document.createElement('div');
+    labelDiv.style.cssText = 'font-size:12px;color:#333;margin-bottom:5px;';
+    labelDiv.innerText = label;
+    div.appendChild(labelDiv);
+
+    const textarea = document.createElement('textarea');
+    textarea.rows = config.rows || 4;
+    textarea.placeholder = config.placeholder || '';
+    textarea.style.cssText = 'width:100%;box-sizing:border-box;resize:vertical;border:1px solid #dcdfe6;border-radius:4px;padding:5px;font-family:inherit;font-size:12px;line-height:1.5;outline:none;';
+    textarea.value = getValueFn() || '';
+
+    mxEvent.addListener(textarea, 'change', function () {
+        setValueFn(textarea.value);
+    });
+
+    div.appendChild(textarea);
+
+    return { root: div };
 };

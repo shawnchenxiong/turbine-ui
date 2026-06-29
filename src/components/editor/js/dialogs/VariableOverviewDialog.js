@@ -3,6 +3,8 @@ import BaseDialog from "./BaseDialog";
 import api from '../utils/api.js';
 import { Graph } from '../Graph';
 import { StaticPointPropMap } from '../panels/datas/StaticPropMap';
+import { computeHealPlan, applyPlan, persistPlan } from '../utils/VirvarIdHeal';
+import { strictRegexMatch } from '../utils/regexStrictMatch';
 
 export default VariableOverviewDialog;
 
@@ -1056,25 +1058,27 @@ VariableOverviewDialog.prototype.executeOneKeyRepair = function (toRepairList, v
         var isLegacyIndex = rep.isLegacyIndex;
         var newVirvar = {
             id: targetDwkey,
-            name: (tv && tv.name) || (latestVar && latestVar.name) || item.resolvedVar.name || '',
-            pointId: (tv && (tv.id || tv.pointId)) || (latestVar && latestVar.pointId) || '',
-            sxDeviceId: (tv && (tv.deviceId || tv.sxDeviceId)) || (latestVar && (latestVar.sxDeviceId || latestVar.deviceId)) || '',
+            name: (latestVar && latestVar.name) || (tv && tv.name) || item.resolvedVar.name || '',
+            pointId: (latestVar && latestVar.pointId) || (tv && (tv.id || tv.pointId)) || '',
+            sxDeviceId: (latestVar && (latestVar.sxDeviceId || latestVar.deviceId)) || (tv && (tv.deviceId || tv.sxDeviceId)) || (this.editorUi && this.editorUi.GLOBAL_CONFIG && (this.editorUi.GLOBAL_CONFIG.deviceId || (this.editorUi.GLOBAL_CONFIG.device && (this.editorUi.GLOBAL_CONFIG.device.id || this.editorUi.GLOBAL_CONFIG.device.deviceId)))) || '',
             dwkey: targetDwkey,
-            address: (tv && tv.address) || (latestVar && latestVar.address) || '',
-            valueType: (tv && tv.valueType != null) ? tv.valueType : ((latestVar && latestVar.valueType != null) ? latestVar.valueType : (item.resolvedVar.valueType != null ? item.resolvedVar.valueType : 0)),
-            defaultValue: (tv && tv.defaultValue != null) ? tv.defaultValue : ((latestVar && latestVar.defaultValue != null) ? latestVar.defaultValue : (item.resolvedVar.defaultValue || '')),
+            address: (latestVar && latestVar.address) || (tv && tv.address) || '',
+            valueType: (latestVar && latestVar.valueType != null) ? latestVar.valueType : ((tv && tv.valueType != null) ? tv.valueType : (item.resolvedVar.valueType != null ? item.resolvedVar.valueType : 0)),
+            defaultValue: (latestVar && latestVar.defaultValue != null) ? latestVar.defaultValue : ((tv && tv.defaultValue != null) ? tv.defaultValue : (item.resolvedVar.defaultValue || '')),
             points: [targetDwkey],
             sys: true,
             customFunc: `const params = arguments[0];\nconst defaultValue = arguments[1];\nif(!params || params.length <= 0) return defaultValue;\nreturn params[0];`,
-            dataType: (tv && (tv.dataType || tv.identifier || tv.logicName)) || (latestVar && (latestVar.dataType || latestVar.identifier || latestVar.logicName)) || '-',
-            identifier: (tv && (tv.dataType || tv.identifier || tv.logicName)) || (latestVar && (latestVar.dataType || latestVar.identifier || latestVar.logicName)) || '-',
-            logicName: (tv && (tv.dataType || tv.identifier || tv.logicName)) || (latestVar && (latestVar.dataType || latestVar.identifier || latestVar.logicName)) || '-',
-            latestValue: (tv && tv.latestValue != null) ? tv.latestValue : ((latestVar && latestVar.latestValue != null) ? latestVar.latestValue : '-'),
-            readAndWrite: (tv && tv.readAndWrite != null) ? tv.readAndWrite : ((latestVar && latestVar.readAndWrite != null) ? latestVar.readAndWrite : 0),
-            remark: (tv && tv.remark) || (latestVar && latestVar.remark) || '',
-            unit: (tv && tv.unit) || (latestVar && latestVar.unit) || '',
-            regexSn: (tv && tv.regexSn) || (latestVar && latestVar.regexSn) || '',
-            regexFunction: (tv && tv.regexFunction) || (latestVar && latestVar.regexFunction) || '',
+            dataType: (latestVar && (latestVar.dataType || latestVar.identifier || latestVar.logicName)) || (tv && (tv.dataType || tv.identifier || tv.logicName)) || '-',
+            identifier: (latestVar && (latestVar.dataType || latestVar.identifier || latestVar.logicName)) || (tv && (tv.dataType || tv.identifier || tv.logicName)) || '-',
+            logicName: (latestVar && (latestVar.dataType || latestVar.identifier || latestVar.logicName)) || (tv && (tv.dataType || tv.identifier || tv.logicName)) || '-',
+            latestValue: (latestVar && latestVar.latestValue != null) ? latestVar.latestValue : ((tv && tv.latestValue != null) ? tv.latestValue : '-'),
+            readAndWrite: (latestVar && latestVar.readAndWrite != null) ? latestVar.readAndWrite : ((tv && tv.readAndWrite != null) ? tv.readAndWrite : 0),
+            rwType: (latestVar && latestVar.rwType != null) ? latestVar.rwType : ((tv && tv.rwType != null) ? tv.rwType : 0),
+            writable: (latestVar && latestVar.writable != null) ? latestVar.writable : ((tv && tv.writable != null) ? tv.writable : 0),
+            remark: (latestVar && latestVar.remark) || (tv && tv.remark) || '',
+            unit: (latestVar && latestVar.unit) || (tv && tv.unit) || '',
+            regexSn: (latestVar && latestVar.regexSn) || (tv && tv.regexSn) || '',
+            regexFunction: (latestVar && latestVar.regexFunction) || (tv && tv.regexFunction) || '',
         };
 
         virvarMap[targetDwkey] = newVirvar;
@@ -1375,6 +1379,29 @@ VariableOverviewDialog.prototype.runRegexFix = async function () {
             });
         }
         
+        // ============================================================
+        // [嵌合体 id 治理-预览] 用后端权威 dwkey 计算虚拟变量 id 偏移修复计划
+        // pointId -> dwkey 取自 snPointsMap（已回填 dwkey）；graph 为主画布，
+        // 用于发现主画布中直接引用了嵌合体 id 的组件。
+        // ============================================================
+        var _healPid2Dwkey = {};
+        for (var _hsn in snPointsMap) {
+            var _hpts = snPointsMap[_hsn] || [];
+            for (var _hp = 0; _hp < _hpts.length; _hp++) {
+                var _hpt = _hpts[_hp];
+                if (_hpt && _hpt.id != null && _hpt.dwkey && !/^[0-9a-f-]{20,}$/i.test(_hpt.dwkey)) {
+                    _healPid2Dwkey[String(_hpt.id)] = String(_hpt.dwkey);
+                }
+            }
+        }
+        var _healVirvarArr = [];
+        try { _healVirvarArr = JSON.parse(virvarJsonStr || '[]'); } catch (_he) {}
+        var _healPlanPreview = computeHealPlan({
+            virvarArr: _healVirvarArr,
+            pointIdToDwkey: _healPid2Dwkey,
+            graph: graph
+        });
+
         // ── 第四步：解析比对每个控制面板中各点位新旧匹配关系 ──
         var previewList = [];
         panelBindingsToRepair.forEach(function(item) {
@@ -1413,21 +1440,18 @@ VariableOverviewDialog.prototype.runRegexFix = async function () {
                     }
                     var oldAddress = (oldBinding && oldBinding.pointKey) ? oldBinding.pointKey : '(未绑定)';
                     
-                    // 查找新匹配
+                    // 资深全栈架构师设计：严格正则匹配算法，符合 Google 编程规范，若未严格对齐则直接未命中
                     var matchedPoint = pointsForSn.find(function(pt) {
-                        return testRegexMatch(fItem.field, pt.regexFunction) || 
-                               testRegexMatch(fItem.field, pt.name) || 
-                               testRegexMatch(fItem.field, pt.remark);
+                        if (!pt) return false;
+                        var pRegexFunc = pt.regexFunction || pt.regex_sn_function || pt.regex_function;
+                        // 严格匹配参数顺序：以点位上的 regexFunction 作为模式去对齐控制面板的字段 fItem.field
+                        return pRegexFunc && testRegexMatch(pRegexFunc, fItem.field);
                     });
                     
-                    // 资深全栈架构师安全设计：若正则匹配未命中，且老版本存在已保存的有效绑定字段，则自动补全老版本点位，防止点位绑定丢失
+                    // [严格匹配] 不再回退老绑定：字段与点位 regexFunction 不严格一致即视为未匹配，由人工核对后重绑
                     var matchedFromOld = false;
-                    if (!matchedPoint && oldBinding && oldBinding.matched && oldBinding.rawPoint) {
-                        matchedPoint = oldBinding.rawPoint;
-                        if (oldBinding.pointKey && !matchedPoint.dwkey) {
-                            matchedPoint.dwkey = oldBinding.pointKey;
-                        }
-                        matchedFromOld = true;
+                    if (!matchedPoint) {
+                        console.log('[正则修复-预览] 字段未严格匹配，将丢弃:', fItem.field);
                     }
                     
                     var newAddress = matchedPoint ? (matchedPoint.dwkey || matchedPoint.pointKey || matchedPoint.key || matchedPoint.dataKey || '(无key)') : '(未匹配到)';
@@ -1502,6 +1526,33 @@ VariableOverviewDialog.prototype.runRegexFix = async function () {
                    '</div>';
         }).join('');
         
+        // [嵌合体 id 治理] 构造预览 HTML 块（改动前→改动后 id）
+        var healBlockHtml = '';
+        if (_healPlanPreview.hasChanges) {
+            var healRecRows = _healPlanPreview.recordChanges.filter(function (c) { return c.action !== 'keep'; }).map(function (c) {
+                var op = c.action === 'delete' ? '删除重复' : '修正id';
+                var col = c.action === 'delete' ? '#8c8c8c' : '#d46b08';
+                return '<tr><td style="padding:6px;border:1px solid #e8e8e8;color:' + col + ';">' + op + '</td>' +
+                    '<td style="padding:6px;border:1px solid #e8e8e8;color:' + col + ';">' + mxUtils.htmlEntities(c.oldId) + '</td>' +
+                    '<td style="padding:6px;border:1px solid #e8e8e8;color:#52c41a;font-weight:bold;">→ ' + mxUtils.htmlEntities(c.newId) + '</td></tr>';
+            }).join('');
+            var healBindRows = _healPlanPreview.bindingChanges.map(function (b) {
+                return '<tr><td style="padding:6px;border:1px solid #e8e8e8;">' + mxUtils.htmlEntities(String(b.cell.id)) + '</td>' +
+                    '<td style="padding:6px;border:1px solid #e8e8e8;">' + mxUtils.htmlEntities(b.propKey) + '</td>' +
+                    '<td style="padding:6px;border:1px solid #e8e8e8;color:#f5222d;">' + mxUtils.htmlEntities(b.oldVirvarId) + '</td>' +
+                    '<td style="padding:6px;border:1px solid #e8e8e8;color:#52c41a;font-weight:bold;">' + mxUtils.htmlEntities(b.newVirvarId) + '</td></tr>';
+            }).join('');
+            healBlockHtml = '<div style="margin-top:14px;padding:10px 12px;border:1px solid #faad14;border-radius:4px;background:#fffbe6;">' +
+                '<div style="font-size:13px;font-weight:600;color:#d46b08;margin-bottom:6px;">虚拟变量 id 偏移治理（改动前 → 改动后）</div>' +
+                (healBindRows ? ('<table style="width:100%;border-collapse:collapse;font-size:11px;background:#fff;border:1px solid #e8e8e8;margin-bottom:8px;">' +
+                    '<thead><tr style="background:#fafafa;color:#595959;text-align:left;"><th style="padding:6px;border:1px solid #e8e8e8;">组件ID</th><th style="padding:6px;border:1px solid #e8e8e8;">属性</th><th style="padding:6px;border:1px solid #e8e8e8;">改动前 id</th><th style="padding:6px;border:1px solid #e8e8e8;">改动后 id</th></tr></thead>' +
+                    '<tbody>' + healBindRows + '</tbody></table>') : '') +
+                (healRecRows ? ('<table style="width:100%;border-collapse:collapse;font-size:11px;background:#fff;border:1px solid #e8e8e8;">' +
+                    '<thead><tr style="background:#fafafa;color:#595959;text-align:left;"><th style="padding:6px;border:1px solid #e8e8e8;">操作</th><th style="padding:6px;border:1px solid #e8e8e8;">原 id</th><th style="padding:6px;border:1px solid #e8e8e8;">规范为</th></tr></thead>' +
+                    '<tbody>' + healRecRows + '</tbody></table>') : '') +
+                '</div>';
+        }
+
         var overlay = document.createElement('div');
         overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:99999;display:flex;align-items:center;justify-content:center;font-family:\'Microsoft YaHei\',sans-serif;';
         overlay.innerHTML = `
@@ -1513,6 +1564,7 @@ VariableOverviewDialog.prototype.runRegexFix = async function () {
                 <div style="padding:16px 24px;overflow-y:auto;flex:1;">
                     <div style="margin-bottom:12px;font-size:13px;color:#f5222d;font-weight:bold;line-height:1.4;">提示：比对结果如下，黄底加粗标记表示发生地址变化的变量。点击“确认”将应用最新匹配：</div>
                     <div style="border:1px solid #d9d9d9;border-radius:4px;max-height:450px;overflow-y:auto;background:#fafafa;">${listHtml}</div>
+                    ${healBlockHtml}
                 </div>
                 <div style="padding:16px 24px;border-top:1px solid #f0f0f0;text-align:right;">
                     <button class="vo-regex-cancel-btn" style="padding:0 16px;height:32px;border:1px solid #d9d9d9;background:#fff;border-radius:4px;cursor:pointer;margin-right:8px;transition:all 0.3s;font-size:12px;">取消</button>
@@ -1532,9 +1584,28 @@ VariableOverviewDialog.prototype.runRegexFix = async function () {
         overlay.querySelector('.vo-regex-close-icon').addEventListener('click', closeFn);
         overlay.querySelector('.vo-regex-cancel-btn').addEventListener('click', closeFn);
         
-        overlay.querySelector('.vo-regex-confirm-btn').addEventListener('click', function() {
+        overlay.querySelector('.vo-regex-confirm-btn').addEventListener('click', async function() {
             closeFn();
-            self.executeBatchControlPanelRebind(panelBindingsToRepair, Array.from(uniqueSns));
+            await self.executeBatchControlPanelRebind(panelBindingsToRepair, Array.from(uniqueSns));
+            // [嵌合体 id 治理-应用] 重构后 virvarJson 已更新，按最终状态重算并应用 id 治理
+            try {
+                if (_healPlanPreview.hasChanges) {
+                    var _finalArr = [];
+                    try { _finalArr = JSON.parse(ui.GLOBAL_CONFIG.device.virvarJson || '[]'); } catch (_fe) {}
+                    var _finalPlan = computeHealPlan({
+                        virvarArr: _finalArr,
+                        pointIdToDwkey: _healPid2Dwkey,
+                        graph: graph
+                    });
+                    if (_finalPlan.hasChanges) {
+                        applyPlan(_finalPlan, { app: ui, graph: graph });
+                        await persistPlan(_finalPlan, ui);
+                        console.log('[正则修复-id治理] 已应用, 记录变更:', _finalPlan.recordChanges.length, '绑定变更:', _finalPlan.bindingChanges.length);
+                    }
+                }
+            } catch (_healApplyErr) {
+                console.error('[正则修复-id治理] 应用失败:', _healApplyErr);
+            }
         });
     } catch(err) {
         if (prepLoading.parentNode) {
@@ -1746,19 +1817,17 @@ VariableOverviewDialog.prototype.executeBatchControlPanelRebind = async function
                         });
                     }
 
+                    // 资深全栈架构师设计：严格正则匹配算法，符合 Google 编程规范，若未严格对齐则直接未命中
                     var matchedPoint = pointsForSn.find(function(pt) {
-                        return testRegexMatch(fItem.field, pt.regexFunction) || 
-                               testRegexMatch(fItem.field, pt.name) || 
-                               testRegexMatch(fItem.field, pt.remark);
+                        if (!pt) return false;
+                        var pRegexFunc = pt.regexFunction || pt.regex_sn_function || pt.regex_function;
+                        // 严格匹配参数顺序：以点位上的 regexFunction 作为模式去对齐控制面板的字段 fItem.field
+                        return pRegexFunc && testRegexMatch(pRegexFunc, fItem.field);
                     });
                     
-                    // 资深全栈架构师安全设计：若正则匹配未命中，且老版本存在已保存的有效绑定字段，则自动补全老版本点位，防止点位绑定丢失
-                    if (!matchedPoint && oldBinding && oldBinding.matched && oldBinding.rawPoint) {
-                        matchedPoint = oldBinding.rawPoint;
-                        if (oldBinding.pointKey && !matchedPoint.dwkey) {
-                            matchedPoint.dwkey = oldBinding.pointKey;
-                        }
-                        console.log('[正则修复-自动补全] 正则匹配未命中，已成功自动补全老版本点位:', fItem.field, '→', oldBinding.pointKey);
+                    // [严格匹配] 不再回退老绑定：字段与点位 regexFunction 不严格一致即丢弃，不生成 virvar
+                    if (!matchedPoint) {
+                        console.log('[正则修复-丢弃] 字段未严格匹配，已丢弃:', fItem.field);
                     }
                     
                     if (matchedPoint) {
@@ -1878,18 +1947,8 @@ VariableOverviewDialog.prototype.executeBatchControlPanelRebind = async function
             }
         } catch(e) {}
         
-        // 重新扫描画布以同步更新 hasUsedPointJson，合并当前画布存在的最新正则变量
-        if (typeof ui.updateHasUsedPointJson === 'function') {
-            ui.updateHasUsedPointJson();
-        }
-        
-        // ── 第九步：调用服务端 API 同步保存并刷新 ──
-        await api.saveConfigurationInfo({
-            id: ui.GLOBAL_CONFIG.deviceId,
-            hasUsedPointJson: ui.GLOBAL_CONFIG.device.hasUsedPointJson,
-            virvarJson: ui.GLOBAL_CONFIG.device.virvarJson,
-            content: ui.GLOBAL_CONFIG.device.content || undefined
-        });
+        // ── 第九步：统一持久化入口（全画布重扫 + 防覆盖丢失守卫 + 保存）──
+        await ui.persistUsedPoints();
         
         // 触发更新事件并保存编辑器文件
         ui.fireEvent(new mxEventObject('styleChanged', 'cells', Array.from(modifiedCells.keys())));
@@ -1936,26 +1995,9 @@ function getStylePropFromCell(cell, graph, propKey, defValue) {
 }
 
 /**
- * 辅助函数：用于比对是否符合正则表达式模式
+ * 辅助函数：正则字段严格匹配，转发到共享工具 regexStrictMatch（禁止子串/部分匹配）
  */
-function testRegexMatch(pattern, val) {
-    if (!pattern || !val) return false;
-    var pStr = String(pattern).trim();
-    var vStr = String(val).trim();
-    if (pStr === vStr) return true;
-    if (pStr.length > 128) {
-        return vStr.indexOf(pStr) > -1;
-    }
-    try {
-        var r1 = new RegExp('^' + pStr + '$', 'i');
-        if (r1.test(vStr)) return true;
-    } catch (e) {}
-    try {
-        var r2 = new RegExp(pStr, 'i');
-        if (r2.test(vStr)) return true;
-    } catch (e) {}
-    return false;
-}
+function testRegexMatch(pattern, val) { return strictRegexMatch(pattern, val); }
 
 /**
  * 辅助函数：解析控制面板内容 XML，提取其中声明的所有需要进行正则映射的字段结构

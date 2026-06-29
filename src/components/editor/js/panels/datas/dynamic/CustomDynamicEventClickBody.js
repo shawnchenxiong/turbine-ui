@@ -7,6 +7,7 @@ import api from '../../../utils/api';
 import CustomDynamicConditionCompareBody from "./CustomDynamicConditionCompareBody";
 import ControlPanelSelectDialog from "../../../dialogs/ControlPanelSelectDialog";
 import { StaticPointPropMap } from "../StaticPropMap";
+import { strictRegexMatch, partialRegexMatch } from '../../../utils/regexStrictMatch';
 
 export default CustomDynamicEventClickBody;
 
@@ -509,25 +510,8 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
     var graph = ui.editor.graph;
     var ss = ui.getSelectionState();
 
-    // 安全正则匹配辅助函数，防止 ReDoS 并支持复杂正则匹配与大小写忽略，符合 Google 编程规范
-    var testRegexMatch = function (pattern, val) {
-        if (!pattern || !val) return false;
-        var pStr = String(pattern).trim();
-        var vStr = String(val).trim();
-        if (pStr === vStr) return true;
-        if (pStr.length > 128) {
-            return vStr.indexOf(pStr) > -1;
-        }
-        try {
-            var r1 = new RegExp('^' + pStr + '$', 'i');
-            if (r1.test(vStr)) return true;
-        } catch (e) {}
-        try {
-            var r2 = new RegExp(pStr, 'i');
-            if (r2.test(vStr)) return true;
-        } catch (e) {}
-        return false;
-    };
+    // 正则字段严格匹配：转发到共享工具 regexStrictMatch（禁止子串/部分匹配）
+    var testRegexMatch = function (pattern, val) { return strictRegexMatch(pattern, val); };
 
     // 获取当前编辑的组件（触发控件）的名称
     var triggerControlName = '';
@@ -849,148 +833,153 @@ CustomDynamicEventClickBody.prototype.showPanelBindingPreview = async function (
 
         // 构建绑定预览信息
         var bindingInfoList = [];
+        var edUi = this.editorUi;
+
+        // 预建 pointId -> dwkey 映射（模板变量 + virvar），用于解析候选 pointKey
+        var dwkeyById = {};
+        if (edUi && edUi.GLOBAL_CONFIG && edUi.GLOBAL_CONFIG.templete && edUi.GLOBAL_CONFIG.templete.rcVariableList) {
+            (edUi.GLOBAL_CONFIG.templete.rcVariableList || []).forEach(function (v) {
+                // 模板变量列表中点位主键属性名为 id
+                if (v && v.id != null && v.dwkey) dwkeyById[String(v.id)] = v.dwkey;
+            });
+        }
+        var _virvarJsonStr = edUi && edUi.GLOBAL_CONFIG && edUi.GLOBAL_CONFIG.device && edUi.GLOBAL_CONFIG.device.virvarJson;
+        if (_virvarJsonStr) {
+            try {
+                var _allVv = JSON.parse(_virvarJsonStr);
+                if (Array.isArray(_allVv)) {
+                    _allVv.forEach(function (v) {
+                        if (v && v.pointId != null && Array.isArray(v.points) && v.points.length > 0) {
+                            var _pt = v.points[0];
+                            if (_pt && !/^[0-9a-f-]{20,}$/i.test(_pt)) dwkeyById[String(v.pointId)] = _pt;
+                        }
+                    });
+                }
+            } catch (e) {}
+        }
+
+        // 解析单个点位的 pointKey（沿用原 fallback 链），并回填 point/dwkey/key/dataKey
+        function resolvePointKey(pt) {
+            if (!pt) return '';
+            var keyStr = pt.dwkey || pt.pointKey || pt.key || pt.dataKey;
+            if (keyStr && dwkeyById[String(pt.id)]) keyStr = dwkeyById[String(pt.id)];
+            if (typeof keyStr === 'string' && (keyStr.trim() === '' || keyStr === '-')) keyStr = '';
+            if (keyStr && /^[0-9a-f-]{20,}$/i.test(keyStr)) keyStr = '';
+            var hasDataType = pt.dataType !== undefined && pt.dataType !== null && pt.dataType !== '';
+            var hasAddress = pt.address !== undefined && pt.address !== null && pt.address !== '';
+            var effectiveSn = pt.deviceSn || '';
+            if (!effectiveSn && pt.deviceId && edUi && edUi.deviceSnMap && edUi.deviceSnMap[String(pt.deviceId)]) {
+                effectiveSn = edUi.deviceSnMap[String(pt.deviceId)];
+            }
+            if (!effectiveSn && edUi && edUi.GLOBAL_CONFIG && edUi.GLOBAL_CONFIG.device) {
+                var dev = edUi.GLOBAL_CONFIG.device;
+                effectiveSn = dev.snSerial || dev.sn || '';
+                if (!effectiveSn && dev.slaveUrl) {
+                    try {
+                        var slaveJson = JSON.parse(decodeURIComponent(dev.slaveUrl));
+                        if (slaveJson && slaveJson.sn) effectiveSn = slaveJson.sn;
+                        else if (slaveJson && slaveJson.snSerial) effectiveSn = slaveJson.snSerial;
+                    } catch (e) {}
+                }
+            }
+            if (!keyStr && effectiveSn && hasDataType && hasAddress) keyStr = 't_' + effectiveSn + '_' + pt.dataType + pt.address;
+            else if (!keyStr && effectiveSn && hasAddress) keyStr = 't_' + effectiveSn + '_' + pt.address;
+            if (!keyStr && hasDataType && hasAddress && edUi && edUi.lastPointData) {
+                var sfx = '_' + pt.dataType + pt.address;
+                var lpK = Object.keys(edUi.lastPointData);
+                for (var lki = 0; lki < lpK.length; lki++) {
+                    if (lpK[lki].startsWith('t_') && lpK[lki].endsWith(sfx)) { keyStr = lpK[lki]; break; }
+                }
+            }
+            if (!keyStr && hasAddress && edUi && edUi.lastPointData) {
+                var sfxA = '_' + pt.address;
+                var lpK2 = Object.keys(edUi.lastPointData);
+                for (var lki2 = 0; lki2 < lpK2.length; lki2++) {
+                    if (lpK2[lki2].startsWith('t_') && lpK2[lki2].endsWith(sfxA)) { keyStr = lpK2[lki2]; break; }
+                }
+            }
+            if (!keyStr) keyStr = String(pt.id);
+            if (keyStr && !/^[0-9a-f-]{20,}$/i.test(keyStr)) {
+                pt.pointKey = keyStr; pt.dwkey = keyStr; pt.key = keyStr; pt.dataKey = keyStr;
+            }
+            return keyStr;
+        }
+
+        // 由点位构造运行时挂载所需的 rawPoint 元数据
+        function buildRawPoint(pt, keyStr, fallbackRemark) {
+            return {
+                id: String(pt.id),
+                name: pt.name || fallbackRemark,
+                remark: pt.remark || fallbackRemark,
+                valueType: pt.valueType != null ? pt.valueType : 2,
+                defaultValue: pt.defaultValue != null ? pt.defaultValue : '',
+                deviceId: pt.deviceId,
+                pointKey: keyStr,
+                dwkey: pt.dwkey,
+                key: pt.key,
+                dataKey: pt.dataKey,
+                deviceSn: pt.deviceSn,
+                dataType: pt.dataType,
+                address: pt.address,
+                pointType: pt.pointType,
+                rwType: pt.rwType,
+                readAndWrite: pt.readAndWrite,
+                writable: pt.writable
+            };
+        }
+
         for (var j = 0; j < regexFields.length; j++) {
             var item = regexFields[j];
             var field = item.field;
             var targetRemark = activeRegexSn ? (activeRegexSn + ' / ' + field) : '(未知正则规则sn) / ' + field;
-            var matchedPoint = null;
+
+            // 收集候选：严格命中（精确 remark 视同严格）+ 部分命中（双向子串）
+            var candidates = [];
             if (activeRegexSn && allPoints.length > 0) {
-                matchedPoint = allPoints.find(function (p) { 
-                    if (!p) return false;
-                    var pRegexSn = p.regexSn || p.regex_sn;
-                    var pRegexFunc = p.regexFunction || p.regex_function;
-                    if (testRegexMatch(pRegexSn, activeRegexSn) && testRegexMatch(pRegexFunc, field)) return true;
-                    if (p.remark === (activeRegexSn + '_' + field)) return true;
-                    return false;
-                });
-            }
-            
-            var pointKeyStr = '';
-            if (matchedPoint) {
-                var edUi = this.editorUi;
-                var tempRcVarList = (edUi && edUi.GLOBAL_CONFIG && edUi.GLOBAL_CONFIG.templete && edUi.GLOBAL_CONFIG.templete.rcVariableList) || [];
-                var dwkeyById = {};
-                tempRcVarList.forEach(function (v) {
-                    // Google 编程规范：模板变量列表（rcVariableList）中的点位主键属性名为 id。
-                    // 修正为 v.id 以免由于 pointId 为 undefined 导致 dwkeyById 映射字典无法匹配，
-                    // 进而避免 fallback 到 UUID 的问题。
-                    if (v && v.id != null && v.dwkey) {
-                        dwkeyById[String(v.id)] = v.dwkey;
-                    }
-                });
-                
-                var virvarJsonStr = edUi && edUi.GLOBAL_CONFIG && edUi.GLOBAL_CONFIG.device && edUi.GLOBAL_CONFIG.device.virvarJson;
-                if (virvarJsonStr) {
-                    try {
-                        var allVv = JSON.parse(virvarJsonStr);
-                        if (Array.isArray(allVv)) {
-                            allVv.forEach(function (v) {
-                                if (v && v.pointId != null && Array.isArray(v.points) && v.points.length > 0) {
-                                    var pt = v.points[0];
-                                    if (pt && !/^[0-9a-f-]{20,}$/i.test(pt)) {
-                                        dwkeyById[String(v.pointId)] = pt;
-                                    }
-                                }
-                            });
-                        }
-                    } catch(e) {}
-                }
-
-                pointKeyStr = matchedPoint.dwkey || matchedPoint.pointKey || matchedPoint.key || matchedPoint.dataKey;
-                if (pointKeyStr && dwkeyById[String(matchedPoint.id)]) {
-                    pointKeyStr = dwkeyById[String(matchedPoint.id)];
-                }
-                
-                if (typeof pointKeyStr === 'string' && (pointKeyStr.trim() === '' || pointKeyStr === '-')) {
-                    pointKeyStr = '';
-                }
-                if (pointKeyStr && /^[0-9a-f-]{20,}$/i.test(pointKeyStr)) {
-                    pointKeyStr = '';
-                }
-
-                var hasDataType = matchedPoint.dataType !== undefined && matchedPoint.dataType !== null && matchedPoint.dataType !== '';
-                var hasAddress = matchedPoint.address !== undefined && matchedPoint.address !== null && matchedPoint.address !== '';
-                
-                var effectiveSn = matchedPoint.deviceSn || '';
-                // 新增：如果 point 自身没有 deviceSn，尝试从全局预载的 deviceSnMap 映射中获取正确的子设备 SN
-                if (!effectiveSn && matchedPoint.deviceId && edUi && edUi.deviceSnMap && edUi.deviceSnMap[String(matchedPoint.deviceId)]) {
-                    effectiveSn = edUi.deviceSnMap[String(matchedPoint.deviceId)];
-                }
-                if (!effectiveSn && edUi && edUi.GLOBAL_CONFIG && edUi.GLOBAL_CONFIG.device) {
-                    var dev = edUi.GLOBAL_CONFIG.device;
-                    effectiveSn = dev.snSerial || dev.sn || '';
-                    if (!effectiveSn && dev.slaveUrl) {
-                        try {
-                            var slaveJson = JSON.parse(decodeURIComponent(dev.slaveUrl));
-                            if (slaveJson && slaveJson.sn) {
-                                effectiveSn = slaveJson.sn;
-                            } else if (slaveJson && slaveJson.snSerial) {
-                                effectiveSn = slaveJson.snSerial;
-                            }
-                        } catch (e) {}
-                    }
-                }
-
-                if (!pointKeyStr && effectiveSn && hasDataType && hasAddress) {
-                    pointKeyStr = 't_' + effectiveSn + '_' + matchedPoint.dataType + matchedPoint.address;
-                } else if (!pointKeyStr && effectiveSn && hasAddress) {
-                    pointKeyStr = 't_' + effectiveSn + '_' + matchedPoint.address;
-                }
-                
-                if (!pointKeyStr && hasDataType && hasAddress && edUi && edUi.lastPointData) {
-                    var sfx = '_' + matchedPoint.dataType + matchedPoint.address;
-                    var lpK = Object.keys(edUi.lastPointData);
-                    for (var lki = 0; lki < lpK.length; lki++) {
-                        if (lpK[lki].startsWith('t_') && lpK[lki].endsWith(sfx)) { pointKeyStr = lpK[lki]; break; }
-                    }
-                }
-                if (!pointKeyStr && hasAddress && edUi && edUi.lastPointData) {
-                    var sfxA = '_' + matchedPoint.address;
-                    var lpK2 = Object.keys(edUi.lastPointData);
-                    for (var lki2 = 0; lki2 < lpK2.length; lki2++) {
-                        if (lpK2[lki2].startsWith('t_') && lpK2[lki2].endsWith(sfxA)) { pointKeyStr = lpK2[lki2]; break; }
-                    }
-                }
-
-                if (!pointKeyStr) {
-                    pointKeyStr = String(matchedPoint.id);
-                }
-
-                if (pointKeyStr && !/^[0-9a-f-]{20,}$/i.test(pointKeyStr)) {
-                    matchedPoint.pointKey = pointKeyStr;
-                    matchedPoint.dwkey = pointKeyStr;
-                    matchedPoint.key = pointKeyStr;
-                    matchedPoint.dataKey = pointKeyStr;
+                for (var ci = 0; ci < allPoints.length; ci++) {
+                    var cp = allPoints[ci];
+                    if (!cp) continue;
+                    var pRegexSn = cp.regexSn || cp.regex_sn;
+                    var pRegexFunc = cp.regexFunction || cp.regex_function;
+                    var isStrict = testRegexMatch(pRegexSn, activeRegexSn) && testRegexMatch(pRegexFunc, field);
+                    if (!isStrict && cp.remark === (activeRegexSn + '_' + field)) isStrict = true;
+                    var isPartial = !isStrict && partialRegexMatch(pRegexFunc, field);
+                    if (!isStrict && !isPartial) continue;
+                    var cpKey = resolvePointKey(cp);
+                    candidates.push({
+                        point: cp,
+                        matchType: isStrict ? 'strict' : 'partial',
+                        pointName: cp.name || cp.remark || '',
+                        pointKey: cpKey,
+                        rawPoint: buildRawPoint(cp, cpKey, targetRemark)
+                    });
                 }
             }
+            // 严格候选排前
+            candidates.sort(function (a, b) {
+                if (a.matchType === b.matchType) return 0;
+                return a.matchType === 'strict' ? -1 : 1;
+            });
+
+            // 默认选中第一个严格候选；无严格则未匹配（selectedIndex=-1），用户可手动切到部分命中
+            var selectedIndex = -1;
+            for (var si = 0; si < candidates.length; si++) {
+                if (candidates[si].matchType === 'strict') { selectedIndex = si; break; }
+            }
+            var selected = selectedIndex >= 0 ? candidates[selectedIndex] : null;
 
             bindingInfoList.push({
                 item: item,
                 regexFunction: field,
                 targetRemark: targetRemark,
-                matched: !!matchedPoint,
-                pointName: matchedPoint ? (matchedPoint.name || matchedPoint.remark || '') : '',
-                pointKey: pointKeyStr,
+                matched: !!selected,
+                pointName: selected ? selected.pointName : '',
+                pointKey: selected ? selected.pointKey : '',
                 // 为了运行时直接挂载点位，不进行二次匹配，保留点位构建需要的元数据
-                rawPoint: matchedPoint ? {
-                    id: String(matchedPoint.id),
-                    name: matchedPoint.name || targetRemark,
-                    remark: matchedPoint.remark || targetRemark,
-                    valueType: matchedPoint.valueType != null ? matchedPoint.valueType : 2,
-                    defaultValue: matchedPoint.defaultValue != null ? matchedPoint.defaultValue : '',
-                    deviceId: matchedPoint.deviceId,
-                    pointKey: pointKeyStr,
-                    dwkey: matchedPoint.dwkey,
-                    key: matchedPoint.key,
-                    dataKey: matchedPoint.dataKey,
-                    deviceSn: matchedPoint.deviceSn,
-                    dataType: matchedPoint.dataType,
-                    address: matchedPoint.address,
-                    pointType: matchedPoint.pointType,
-                    rwType: matchedPoint.rwType,
-                    readAndWrite: matchedPoint.readAndWrite,
-                    writable: matchedPoint.writable
-                } : null
+                rawPoint: selected ? selected.rawPoint : null,
+                // 多命中：全部候选 + 当前选中下标，供预览切换
+                candidates: candidates,
+                selectedIndex: selectedIndex
             });
         }
     } catch (e) {
@@ -1317,6 +1306,133 @@ CustomDynamicEventClickBody.prototype.showBindingConfirmDialog = function (panel
             thead.appendChild(headerTr);
             table.appendChild(thead);
 
+            // —— 多命中切换：构建匹配点位列内容、提醒符号与候选浮层 ——
+            // 点位名跳转处理器（提取为命名函数，便于切换后重渲染时复用）
+            function jumpPointClick(e) {
+                e.preventDefault();
+                var dataDeviceId = this.getAttribute('data-device-id');
+                var dataPointId = this.getAttribute('data-point-id');
+                var dataPointKey = this.getAttribute('data-point-key');
+                var jeecgBaseUrl = 'http://localhost:3000';
+                try {
+                    if (window.opener && window.opener.location && window.opener.location.origin) {
+                        jeecgBaseUrl = window.opener.location.origin;
+                    }
+                } catch (err) {}
+                var targetUrl = jeecgBaseUrl + '/#/program/Device?action=editDevice&deviceId=' + dataDeviceId;
+                if (dataPointId) targetUrl += '&pointId=' + dataPointId;
+                if (dataPointKey) targetUrl += '&pointKey=' + dataPointKey;
+                window.open(targetUrl, '_blank');
+            }
+
+            // 渲染「匹配点位」单元格内容：点位名 + （存在可切换候选时的）提醒符号
+            function buildMatchCellHtml(info, rowIdx) {
+                var html = '';
+                var color = info.matched ? '#52c41a' : '#ff4d4f';
+                if (info.matched) {
+                    var rp = info.rawPoint || {};
+                    html += '<a href="javascript:void(0);" style="color:' + color + ';text-decoration:underline;" class="jump-point-btn" data-device-id="' + (rp.deviceId || '') + '" data-point-id="' + (rp.id || '') + '" data-point-key="' + escapeHtml(info.pointKey || '') + '" title="点击跳转至设备管理配置">' + escapeHtml(info.pointName || '') + '</a>';
+                } else {
+                    html += '<span style="color:' + color + ';">未匹配</span>';
+                }
+                var cands = info.candidates || [];
+                // 有可切换候选才显示提醒符号：已匹配时需 >1；未匹配时只要有部分候选即可
+                var showBadge = info.matched ? cands.length > 1 : cands.length > 0;
+                if (showBadge) {
+                    var otherCount = info.matched ? (cands.length - 1) : cands.length;
+                    var badgeText = info.matched ? ('⚠ ' + otherCount) : ('⚡ ' + cands.length + '个部分候选');
+                    var badgeTitle = info.matched ? ('还有 ' + otherCount + ' 个候选（含部分命中），点击切换') : ('有 ' + cands.length + ' 个部分命中候选，点击选择');
+                    html += ' <a href="javascript:void(0);" class="rc-multi-toggle" data-row="' + rowIdx + '" style="margin-left:6px;font-size:11px;color:#fa8c16;background:#fff7e6;border:1px solid #ffd591;padding:1px 6px;border-radius:10px;text-decoration:none;cursor:pointer;white-space:nowrap;" title="' + badgeTitle + '">' + badgeText + '</a>';
+                }
+                return html;
+            }
+
+            // 给单元格内的点位名链接与提醒符号绑定交互（首次渲染与切换后重渲染都调用）
+            function bindCellInteractions(cellDiv, rowIdx) {
+                if (!cellDiv) return;
+                var jb = cellDiv.querySelector('.jump-point-btn');
+                if (jb) jb.addEventListener('click', jumpPointClick);
+                var tg = cellDiv.querySelector('.rc-multi-toggle');
+                if (tg) tg.addEventListener('click', function (e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    openCandidatePopup(rowIdx, tg);
+                });
+            }
+
+            // 切换选中候选：更新 info 派生字段并重渲染该行的匹配点位/点位key 两格
+            function applyCandidateSelection(rowIdx, candIdx) {
+                var info = bindingInfoList[rowIdx];
+                if (!info || !info.candidates || !info.candidates[candIdx]) return;
+                info.selectedIndex = candIdx;
+                var c = info.candidates[candIdx];
+                info.matched = true;
+                info.pointName = c.pointName;
+                info.pointKey = c.pointKey;
+                info.rawPoint = c.rawPoint;
+                var cellDiv = document.getElementById('rc-match-cell-' + rowIdx);
+                if (cellDiv) {
+                    cellDiv.innerHTML = buildMatchCellHtml(info, rowIdx);
+                    bindCellInteractions(cellDiv, rowIdx);
+                }
+                var keyDiv = document.getElementById('rc-match-key-' + rowIdx);
+                if (keyDiv) keyDiv.innerText = info.pointKey || '-';
+            }
+
+            function closeCandidatePopup() {
+                var ex = document.getElementById('rc-candidate-popup');
+                if (ex && ex.parentNode) ex.parentNode.removeChild(ex);
+                document.removeEventListener('mousedown', onPopupOutsideClick, true);
+            }
+            function onPopupOutsideClick(e) {
+                var ex = document.getElementById('rc-candidate-popup');
+                if (!ex) return;
+                if (ex.contains(e.target) || (e.target.classList && e.target.classList.contains('rc-multi-toggle'))) return;
+                closeCandidatePopup();
+            }
+            function openCandidatePopup(rowIdx, anchorEl) {
+                closeCandidatePopup();
+                var info = bindingInfoList[rowIdx];
+                if (!info || !info.candidates || info.candidates.length === 0) return;
+                var popup = document.createElement('div');
+                popup.id = 'rc-candidate-popup';
+                popup.style.cssText = 'position:fixed;z-index:100001;background:#fff;border:1px solid #d9d9d9;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,0.15);min-width:300px;max-width:460px;max-height:280px;overflow:auto;font-size:12px;';
+                var rowsHtml = '';
+                info.candidates.forEach(function (c, idx) {
+                    var isSel = idx === info.selectedIndex;
+                    var tc = c.matchType === 'strict' ? '#52c41a' : '#fa8c16';
+                    var tl = c.matchType === 'strict' ? '严格' : '部分';
+                    rowsHtml += '<div class="rc-cand-row" data-row="' + rowIdx + '" data-cand="' + idx + '" style="padding:7px 10px;cursor:pointer;border-bottom:1px solid #f5f5f5;' + (isSel ? 'background:#e6f7ff;' : '') + '">'
+                        + '<span style="color:' + tc + ';font-weight:bold;margin-right:6px;">' + (isSel ? '●' : '○') + '</span>'
+                        + '<span style="color:#333;">' + escapeHtml(c.pointName || '(无名)') + '</span>'
+                        + ' <span style="font-size:10px;color:' + tc + ';border:1px solid ' + tc + ';padding:0 4px;border-radius:2px;margin-left:4px;">' + tl + '</span>'
+                        + ' <span style="color:#999;font-size:10px;margin-left:6px;word-break:break-all;">' + escapeHtml(c.pointKey || '') + '</span>'
+                        + '</div>';
+                });
+                popup.innerHTML = '<div style="padding:8px 10px;border-bottom:1px solid #f0f0f0;color:#666;background:#fafafa;">为字段「' + escapeHtml(info.regexFunction || '') + '」选择点位</div>' + rowsHtml;
+                document.body.appendChild(popup);
+                if (anchorEl) {
+                    var rect = anchorEl.getBoundingClientRect();
+                    var left = rect.left;
+                    var top = rect.bottom + 4;
+                    if (left + 460 > window.innerWidth) left = Math.max(8, window.innerWidth - 470);
+                    if (top + 280 > window.innerHeight) top = Math.max(8, rect.top - 284);
+                    popup.style.left = left + 'px';
+                    popup.style.top = top + 'px';
+                }
+                var rows = popup.querySelectorAll('.rc-cand-row');
+                for (var r = 0; r < rows.length; r++) {
+                    rows[r].addEventListener('click', function () {
+                        var ri = parseInt(this.getAttribute('data-row'), 10);
+                        var ci = parseInt(this.getAttribute('data-cand'), 10);
+                        applyCandidateSelection(ri, ci);
+                        closeCandidatePopup();
+                    });
+                }
+                // 延迟绑定外部点击关闭，避免本次 toggle 点击立即触发
+                setTimeout(function () { document.addEventListener('mousedown', onPopupOutsideClick, true); }, 0);
+            }
+
             var tbody = document.createElement('tbody');
             for (var i = 0; i < bindingInfoList.length; i++) {
                 var info = bindingInfoList[i];
@@ -1345,48 +1461,22 @@ CustomDynamicEventClickBody.prototype.showBindingConfirmDialog = function (panel
                     regexFuncHtml += ' <span style="font-size:10px;color:#fa8c16;background:#fff7e6;border:1px solid #ffd591;padding:1px 4px;border-radius:2px;margin-left:4px;" title="数据栏独立配置">独立</span>';
                 }
 
-                var pointHtml = '';
-                if (info.matched) {
-                    var safeName = escapeHtml(info.pointName);
-                    var deviceId = info.rawPoint && info.rawPoint.deviceId ? info.rawPoint.deviceId : '';
-                    var pointId = info.rawPoint && info.rawPoint.id ? info.rawPoint.id : '';
-                    pointHtml = '<a href="javascript:void(0);" style="color:' + statusColor + '; text-decoration:underline;" class="jump-point-btn" data-device-id="' + deviceId + '" data-point-id="' + pointId + '" data-point-key="' + escapeHtml(info.pointKey || '') + '" title="点击跳转至设备管理配置">' + safeName + '</a>';
-                } else {
-                    pointHtml = '<span style="color:' + statusColor + ';">未匹配</span>';
-                }
+                var pointHtml = buildMatchCellHtml(info, i);
 
                 tr.innerHTML = '<td style="padding:8px 6px;color:#333;vertical-align:middle;box-sizing:border-box;">' + cellNameHtml + '</td>'
                     + '<td style="padding:8px 6px;color:#333;vertical-align:middle;box-sizing:border-box;">' + propNameHtml + '</td>'
                     + '<td style="padding:8px 6px;font-weight:bold;vertical-align:middle;box-sizing:border-box;">' + regexFuncHtml + '</td>'
                     + '<td style="padding:8px 6px;color:#666;vertical-align:middle;box-sizing:border-box;">' + escapeHtml(info.targetRemark) + '</td>'
-                    + '<td style="padding:8px 6px;vertical-align:middle;box-sizing:border-box;">' + pointHtml + '</td>'
-                    + '<td style="padding:8px 6px;color:#666;vertical-align:middle;box-sizing:border-box;">' + escapeHtml(info.pointKey || '-') + '</td>';
+                    + '<td style="padding:8px 6px;vertical-align:middle;box-sizing:border-box;"><div id="rc-match-cell-' + i + '">' + pointHtml + '</div></td>'
+                    + '<td style="padding:8px 6px;color:#666;vertical-align:middle;box-sizing:border-box;"><span id="rc-match-key-' + i + '">' + escapeHtml(info.pointKey || '-') + '</span></td>';
                 tbody.appendChild(tr);
             }
             table.appendChild(tbody);
             
-            // 绑定跳转事件
-            var jumpBtns = table.querySelectorAll('.jump-point-btn');
-            for (var btnIndex = 0; btnIndex < jumpBtns.length; btnIndex++) {
-                jumpBtns[btnIndex].addEventListener('click', function (e) {
-                    e.preventDefault();
-                    var dataDeviceId = this.getAttribute('data-device-id');
-                    var dataPointId = this.getAttribute('data-point-id');
-                    var dataPointKey = this.getAttribute('data-point-key');
-                    
-                    var jeecgBaseUrl = 'http://localhost:3000';
-                    try {
-                        if (window.opener && window.opener.location && window.opener.location.origin) {
-                            jeecgBaseUrl = window.opener.location.origin;
-                        }
-                    } catch (err) {}
-                    
-                    var targetUrl = jeecgBaseUrl + '/#/program/Device?action=editDevice&deviceId=' + dataDeviceId;
-                    if (dataPointId) targetUrl += '&pointId=' + dataPointId;
-                    if (dataPointKey) targetUrl += '&pointKey=' + dataPointKey;
-                    
-                    window.open(targetUrl, '_blank');
-                });
+            // 绑定交互：每行的点位名跳转 + 多命中提醒符号切换（切换后由 applyCandidateSelection 重绑）
+            // 注意：此处 table 尚未挂载到 document，必须用 table 相对查询，document.getElementById 会返回 null
+            for (var bi = 0; bi < bindingInfoList.length; bi++) {
+                bindCellInteractions(table.querySelector('#rc-match-cell-' + bi), bi);
             }
             tableWrapper.appendChild(table);
             body.appendChild(tableWrapper);

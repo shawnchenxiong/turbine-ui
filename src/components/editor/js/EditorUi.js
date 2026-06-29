@@ -765,25 +765,32 @@ EditorUi.prototype.refreshCellPip = function (cell) {
             else if (pipSpeed == '2') lightPxPerSec = 60;
             else if (pipSpeed == '3') lightPxPerSec = 140;
 
-            // ── 读取与应用粒子穿梭模式专属属性 ──
+            // ── 读取/计算粒子和轨迹自定义属性 ──
             var scale2 = graph.getView().scale;
-            var particleTrailColor = mxUtils.getValue(state.style, 'particleTrailColor', null) || lightColor;
-            var particleTrailWidthRaw = mxUtils.getValue(state.style, 'particleTrailWidth', null);
-            var trailLineWidth = particleTrailWidthRaw ? Math.max(1, Math.floor(scale2 * parseInt(particleTrailWidthRaw, 10)))
-                                                       : Math.max(2, Math.floor(pipWidth * 0.6));
-            var particleSizeRaw = mxUtils.getValue(state.style, 'particleSize', null);
-            var R_core = particleSizeRaw ? Math.max(1.0, scale2 * parseInt(particleSizeRaw, 10))
-                                         : Math.max(2.0, pipWidth * 0.4);
-            var R_glow = R_core * 2.2;
-            var animatingTrailWidth = particleTrailWidthRaw ? Math.max(3.0, Math.floor(trailLineWidth * 1.58))
-                                                            : Math.max(3.0, pipWidth * 0.95);
+            
+            // 资深全栈架构师设计：轨迹颜色和宽度，符合 Google 编程规范，默认向下兼容
+            var trailColorVal = mxUtils.getValue(state.style, 'particleTrailColor', null) || lightColor;
+            var trailWidthRaw = mxUtils.getValue(state.style, 'particleTrailWidth', null);
+            var trailLineWidth = trailWidthRaw ? Math.max(1, Math.floor(scale2 * parseInt(trailWidthRaw, 10)))
+                                               : Math.max(2, Math.floor(pipWidth * 0.6));
+            
+            // 资深全栈架构师设计：粒子大小，支持粒子大小单独配置并支持默认向下兼容
+            var partSizeRaw = mxUtils.getValue(state.style, 'particleSize', null);
+            var partSize = partSizeRaw ? Math.max(2, Math.floor(scale2 * parseInt(partSizeRaw, 10)))
+                                       : pipWidth; // 默认退化到管道宽度作为基准
 
             // 1. 创建半透明底色管道（底线）
             var lightBasePath = fluidPath.cloneNode(true);
             lightBasePath.removeAttribute('id');
             lightBasePath.setAttribute('class', 'flow-light-particles');
-            lightBasePath.setAttribute('stroke', particleTrailColor);
-            lightBasePath.setAttribute('stroke-opacity', '0.12');
+            // 资深全栈架构师设计：轨迹透明度，用户输入 0-100 整数百分比，转换为 0.0-1.0 小数值赋给 SVG，符合 Google 编程规范
+            var trailOpacityPct = mxUtils.getValue(state.style, 'particleTrailOpacity', '100');
+            var trailOpacityVal = parseFloat(trailOpacityPct) / 100;
+            if (isNaN(trailOpacityVal)) {
+                trailOpacityVal = 1.0;
+            }
+            lightBasePath.setAttribute('stroke', trailColorVal);
+            lightBasePath.setAttribute('stroke-opacity', String(trailOpacityVal));
             lightBasePath.setAttribute('stroke-width', String(trailLineWidth));
             lightBasePath.setAttribute('fill', 'none');
             lightBasePath.removeAttribute('visibility');
@@ -802,9 +809,10 @@ EditorUi.prototype.refreshCellPip = function (cell) {
 
             // 3. 计算穿梭体参数
             var tailLen = Math.min(150, lightPathLen * 0.8); // 拖尾长度
+            var R_core = Math.max(1.0, Math.floor(partSize * 0.4)); // 白色核心粒子半径
+            var R_glow = R_core * 2.2;                       // 发光区域半径
 
             // 计算粒子中心点目标间距（即流体间距本身），若未设置默认 150
-            var scale2 = graph.getView().scale;
             var targetSpacing2 = dash > 0 ? dash : Math.floor(scale2 * 150);
             var minCycleRange = lightPathLen + tailLen;
             var shuttleCount = Math.ceil(minCycleRange / targetSpacing2);
@@ -885,7 +893,7 @@ EditorUi.prototype.refreshCellPip = function (cell) {
                 trailPath.removeAttribute('id');
                 trailPath.setAttribute('class', 'flow-light-particles');
                 trailPath.setAttribute('stroke', 'url(#' + trailGradId + ')');
-                trailPath.setAttribute('stroke-width', String(animatingTrailWidth)); // 调粗拖尾，使其明显
+                trailPath.setAttribute('stroke-width', String(Math.max(3.0, partSize * 0.95))); // 调粗拖尾，使其明显
                 trailPath.setAttribute('stroke-linecap', 'round');
                 trailPath.setAttribute('fill', 'none');
                 trailPath.setAttribute('stroke-dasharray', tailLen + ' ' + (lightPathLen * 2));

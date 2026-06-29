@@ -862,7 +862,18 @@ App.prototype.changeVirvarValueMap = function (message) {
             this._forceVirvarFullRecompute = false;
         }
         // 同时将原始点位数据也写入 virvarValueMap，确保直接绑定点位的组件能取到实际值
+        // [止血] 跳过“本身是某虚拟变量 id”的裸 key，避免裸 MQTT 值覆盖该虚拟变量的计算值。
+        // 根因：当存在 id≠points[0] 的嵌合体记录时，其 id 恰好是另一个真实点位的 dwkey，
+        // 若不跳过，virvarValueMap[该id] 会被裸值覆盖，导致面板按错误值显示。
+        var _virvarIdSet = {};
+        if (Array.isArray(usedArr)) {
+            for (var _vi = 0; _vi < usedArr.length; _vi++) {
+                var _it = usedArr[_vi];
+                if (_it && _it.id != null) _virvarIdSet[String(_it.id)] = true;
+            }
+        }
         for (var rawKey in next) {
+            if (_virvarIdSet[String(rawKey)]) continue; // 该 key 是某虚拟变量 id，保留其计算值
             this.virvarValueMap[rawKey] = next[rawKey];
         }
     } else {
@@ -1497,6 +1508,10 @@ App.prototype.openClickListener = function () {
             }
         }
     }));
+
+    // 将定制光标暴露至应用实例以供弹窗及控制面板共享，符合 Google 编程规范
+    self.normalCursor = normalCursor;
+    self.handCursor = handCursor;
 };
 App.prototype.getPointMetadata = function (pointKey) {
     // 1. 基础校验
@@ -1931,7 +1946,6 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
                     // 获取 pointKey (优先取 points[0]，否则取 id)
                     let pointKey = virvar && virvar.points && virvar.points.length > 0 ? virvar.points[0] : virvarId;
                     // console.log('DEBUG: pointKey=', pointKey);
-
                     if (pointKey) {
                         // 确定当前状态 (优先从 stateValue 样式判断，兼容自定义标签)
                         let stateValueFromStyle = mxUtils.getValue(switchCellStyle, 'stateValue', null);
@@ -1939,7 +1953,12 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
                             ? stateValueFromStyle
                             : switchTargetCell.value;
 
-                        let isOn = currentVal === 'ON' || currentVal === '1' || String(currentVal).toLowerCase() === 'true';
+                        // 确定是否为状态开关
+                        const isStateSwitch = shapeName === 'mxgraph.rc.mxRc_stateSwitch';
+
+                        // 获取组件配置的开启标签，并进行健壮的 isOn 判定，防止类型不匹配与自定义标签失效，符合 Google 编程规范
+                        let openLabel = mxUtils.getValue(switchCellStyle, 'switchOpenLabel', 'ON');
+                        let isOn = String(currentVal) === 'ON' || String(currentVal) === '1' || String(currentVal).toLowerCase() === 'true' || currentVal == openLabel;
 
                         // 从配置中获取 开/关 对应的下发值
                         let sendOnValue = config.controlOnValue != null ? config.controlOnValue : 1;
@@ -1968,13 +1987,7 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
                         console.log('发送开关 Toggle 指令', command);
                         this.sendReverseControlMsg(command);
 
-                        // 冻结保护：在冻结期内忽略该点位的 MQTT 推送旧值，防止开关跳回
-                        if (!this._controlFreezeMap) this._controlFreezeMap = {};
-                        this._controlFreezeMap[pointKey] = Date.now() + 3000; // 冻结 3 秒
-
-                        // 立即更新由于网络延迟可能导致 UI 跳变，这里先乐观更新
-                        // console.log('DEBUG: Updating switch visual');
-                        // 注意：UI 更新需要的是内部映射状态（1 为开，0 为关），而不是下发的设备原值
+                        // 立即更新由于网络延迟可能导致 UI 跳变，这里先乐观更新，符合 Google 编程规范
                         let uiTargetVal = isOn ? 0 : 1;
                         if (isStateSwitch) {
                             graph.getModel().beginUpdate();
@@ -1986,6 +1999,43 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
                         } else {
                             this.updateSwitchVisual(graph, switchTargetCell, uiTargetVal);
                         }
+
+                        // 冻结保护：在冻结期（2 秒内）忽略该点位 MQTT 推送来的旧数据，防止乐观更新状态被旧值覆盖
+                        if (!this._controlFreezeMap) this._controlFreezeMap = {};
+                        this._controlFreezeMap[pointKey] = Date.now() + 2000; // 冻结 2 秒
+
+                        // 2 秒后强制读取真实原值并恢复界面显示
+                        setTimeout(mxUtils.bind(this, function () {
+                            // 1. 解除冻结
+                            if (this._controlFreezeMap) {
+                                delete this._controlFreezeMap[pointKey];
+                            }
+                            
+                            // 2. 读取网络回传的最真实原值（_realDevicePointData 中保存了未被过滤的历史最真实数据）
+                            let realVal = (this._realDevicePointData && this._realDevicePointData[pointKey] !== undefined)
+                                ? this._realDevicePointData[pointKey]
+                                : (this.lastPointData ? this.lastPointData[pointKey] : null);
+
+                            if (realVal !== null && realVal !== undefined) {
+                                // 3. 将设备原值利用当前规则配置转换成状态值 (mappedVal)
+                                let mappedVal = mxUtils.getConditionValue(config.cons, realVal);
+                                if (mappedVal === null) {
+                                    mappedVal = (String(realVal).trim() === '0' || String(realVal).trim() === 'false') ? 0 : 1;
+                                }
+
+                                // 4. 根据当前状态值更新 UI 以显示真实的设备回传值
+                                if (isStateSwitch) {
+                                    graph.getModel().beginUpdate();
+                                    try {
+                                        graph.setCellStyles('stateValue', mappedVal, [switchTargetCell]);
+                                    } finally {
+                                        graph.getModel().endUpdate();
+                                    }
+                                } else {
+                                    this.updateSwitchVisual(graph, switchTargetCell, mappedVal);
+                                }
+                            }
+                        }), 2000);
 
                         return; // 阻止后续逻辑
                     } else {
@@ -2258,9 +2308,9 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
 
                         // 判断父窗口是否处于 Vue 主应用的项目大框架路由中（路由包含 /es 或 /pv）
                         var isInsideFramework = isSameOrigin && (
-                            parentHash.indexOf('#/es') === 0 || 
-                            parentHash.indexOf('#/pv') === 0 || 
-                            parentHash.indexOf('/es/') > -1 || 
+                            parentHash.indexOf('#/es') === 0 ||
+                            parentHash.indexOf('#/pv') === 0 ||
+                            parentHash.indexOf('/es/') > -1 ||
                             parentHash.indexOf('/pv/') > -1
                         );
 
@@ -4787,6 +4837,10 @@ App.prototype.doDeviceDatas = function (message) {
     if (mxUtils.isNullOrUndefined(message)) return;
     // console.log('doDeviceDatas message=', JSON.stringify(message));
 
+    // 备份最真实的设备原始回传数据（未被冻结过滤），用于 2 秒后超时回读刷新，符合 Google 编程规范
+    if (!this._realDevicePointData) this._realDevicePointData = {};
+    Object.assign(this._realDevicePointData, message);
+
     // 冻结保护：过滤掉刚下发控制的点位的旧值，防止乐观更新被延迟到达的旧数据覆盖
     if (this._controlFreezeMap) {
         var now = Date.now();
@@ -6353,6 +6407,25 @@ EditorUi.prototype.getHasUsedPointJson = function () {
                         } catch (e) {}
                     }
                 }
+
+                // [修复] 趋势图(mxRc_trendChart)绑定的点位存于 trendSnList 样式(逗号分隔的裸 key)，
+                // 既不在任何 dprop 的 virvarId/virvarIds 中，也不走控制面板事件，
+                // 需单独扫描才能进入 MQTT 订阅列表(hasUsedPointJson)，否则后端不会推送、运行时无法显示。
+                let trendSnListStr = mxUtils.getValue(cellStyle, 'trendSnList', '');
+                if (trendSnListStr) {
+                    let trendKeys = String(trendSnListStr).split(',').map(function (s) { return s.trim(); }).filter(function (s) { return s; });
+                    for (let tIdx = 0; tIdx < trendKeys.length; tIdx++) {
+                        let tk = trendKeys[tIdx];
+                        let vId = virvarByPointKey[tk];
+                        if (mxUtils.isNotNullOrUndefined(vId)) {
+                            // 已注册变量：连带 pointId/sxDeviceId 完整条目进入订阅集
+                            usedIds[`${vId}`] = true;
+                        } else {
+                            // 未注册/遗留点位：复用控制面板「生点位」兜底，至少凭 dwkey 让后端订阅
+                            panelPointsMap[tk] = { id: tk, pointKey: tk, deviceId: null, name: tk };
+                        }
+                    }
+                }
             }
         }
     }
@@ -6452,7 +6525,20 @@ EditorUi.prototype.updateHasUsedPointJson = function () {
     const map = {};
     const push = (it) => {
         if (mxUtils.isNotNullOrUndefined(it) && mxUtils.isNotNullOrUndefined(it.id)) {
-            map[`${it.id}`] = it;
+            const key = String(it.id);
+            if (map[key]) {
+                const prev = map[key];
+                const merged = { ...prev };
+                // 仅用新扫描到的非空非 undefined 属性覆盖已有值，确保已同步元数据（如 readAndWrite, address, remark 等）不丢失
+                Object.keys(it).forEach(k => {
+                    if (it[k] !== undefined && it[k] !== null) {
+                        merged[k] = it[k];
+                    }
+                });
+                map[key] = merged;
+            } else {
+                map[key] = { ...it };
+            }
         }
     };
     for (let i = 0; i < existingArr.length; i++) push(existingArr[i]);

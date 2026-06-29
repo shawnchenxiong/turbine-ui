@@ -1023,21 +1023,37 @@ CustomDynamicDataView.prototype.createLabelCellRowVarSelect = function (label, c
         const dialogConfig = {
             initialSelectedKeys: rawSelectedKeys,
             initialCfg: savedCfg,
-            onConfirm: mxUtils.bind(this, function (selectedKeys, newCfg) {
+            onConfirm: mxUtils.bind(this, function (selectedKeys, newCfg, virvars) {
                 const newSnList = selectedKeys.join(',');
                 setValueFn(newSnList);
                 setSeriesConfig(newCfg);
-                
-                // 更新输入框显示
-                input.value = selectedKeys.map(function (key) { 
-                    return newCfg[key] && newCfg[key].displayName ? newCfg[key].displayName : findVarNameByKey(key); 
+
+                // 与普通组件对齐：将所选变量注册进 virvarJson，并刷新 MQTT 订阅列表(hasUsedPointJson)。
+                // autoSaveVirvarIfNeeded 会同步把内存 hasUsedPointJson 置为最新 virvarJson，当次即可订阅；
+                // updateHasUsedPointJson 配合 getHasUsedPointJson 对 trendSnList 的扫描，保证后续重扫不丢点。
+                const editorUi = this.editorUi;
+                if (virvars && virvars.length > 0 && editorUi && editorUi.autoSaveVirvarIfNeeded) {
+                    virvars.forEach(function (vv) {
+                        if (vv && vv.id != null) {
+                            editorUi.autoSaveVirvarIfNeeded(vv);
+                        }
+                    });
+                }
+                if (editorUi && editorUi.updateHasUsedPointJson) {
+                    editorUi.updateHasUsedPointJson();
+                }
+
+                // 更新输入框显示（注册后再取名称，新变量也能回显友好名而非裸 key）
+                input.value = selectedKeys.map(function (key) {
+                    return newCfg[key] && newCfg[key].displayName ? newCfg[key].displayName : findVarNameByKey(key);
                 }).join(', ');
                 input.title = input.value;
             })
         };
 
         let dlg = new TrendChartConfigDialog(this.editorUi, dialogConfig);
-        this.editorUi.showDialog(dlg.container, 1000, 680, true, true);
+        // closable=false：使用对话框标题栏自带的 cv-close-btn，避免框架再渲染一个浮动的 geDialogClose
+        this.editorUi.showDialog(dlg.container, 1280, 680, true, false);
     });
 
     mxEvent.addListener(input, 'click', openSelectDialog);
