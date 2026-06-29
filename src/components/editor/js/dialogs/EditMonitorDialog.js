@@ -58,14 +58,10 @@ EditMonitorDialog.prototype.init = function () {
                 <div style="width:100px;text-align:right;padding-right:15px;color:#606266;">数据类型:</div>
                 <div style="flex:1;">
                     <select id="em-modDataType" style="width:100%;height:32px;border:1px solid #dcdfe6;border-radius:4px;padding:0 10px;outline:none;background:#fff;">
-                        <option value="1" ${m.modDataType == '1' ? 'selected' : ''}>Int16</option>
-                        <option value="2" ${m.modDataType == '2' ? 'selected' : ''}>Int32</option>
-                        <option value="3" ${m.modDataType == '3' ? 'selected' : ''}>Float32</option>
-                        <option value="4" ${m.modDataType == '4' ? 'selected' : ''}>Float64</option>
-                        <option value="5" ${m.modDataType == '5' ? 'selected' : ''}>Boolean</option>
-                        <option value="6" ${m.modDataType == '6' ? 'selected' : ''}>String</option>
-                        <option value="7" ${m.modDataType == '7' ? 'selected' : ''}>UInt16</option>
-                        <option value="8" ${m.modDataType == '8' ? 'selected' : ''}>UInt32</option>
+                        <option value="0" ${m.modDataType == '0' ? 'selected' : ''}>Int</option>
+                        <option value="1" ${m.modDataType == '1' ? 'selected' : ''}>Real</option>
+                        <option value="2" ${m.modDataType == '2' ? 'selected' : ''}>Bool</option>
+                        <option value="3" ${m.modDataType == '3' ? 'selected' : ''}>Long</option>
                     </select>
                 </div>
             </div>
@@ -74,9 +70,9 @@ EditMonitorDialog.prototype.init = function () {
                 <div style="width:100px;text-align:right;padding-right:15px;color:#606266;"><span style="color:#ff4d4f;margin-right:4px;">*</span>读/写:</div>
                 <div style="flex:1;">
                     <select id="em-readAndWrite" style="width:100%;height:32px;border:1px solid #dcdfe6;border-radius:4px;padding:0 10px;outline:none;background:#fff;">
-                        <option value="0" ${readAndWriteStr === '0' ? 'selected' : ''}>读&写</option>
-                        <option value="1" ${readAndWriteStr === '1' ? 'selected' : ''}>只读</option>
-                        <option value="2" ${readAndWriteStr === '2' ? 'selected' : ''}>只写</option>
+                        <option value="0" ${readAndWriteStr === '0' ? 'selected' : ''}>读</option>
+                        <option value="1" ${readAndWriteStr === '1' ? 'selected' : ''}>写</option>
+                        <option value="2" ${readAndWriteStr === '2' ? 'selected' : ''}>读&写</option>
                     </select>
                 </div>
             </div>

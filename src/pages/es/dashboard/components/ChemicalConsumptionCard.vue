@@ -9,7 +9,10 @@
       </div>
       <div class="chem-info">
         <div class="chem-label">碳原投加量 (当前)</div>
-        <div class="chem-value">{{ data.carbonDosage }} <span class="chem-unit">{{ data.carbonDosageUnit }}</span></div>
+        <div class="chem-value">
+          {{ noData ? 'N/A' : data.carbonDosage }}
+          <span class="chem-unit">{{ noData ? '' : data.carbonDosageUnit }}</span>
+        </div>
       </div>
     </div>
 
@@ -19,7 +22,10 @@
       </div>
       <div class="chem-info">
         <div class="chem-label">千吨水碳原消耗量</div>
-        <div class="chem-value">{{ data.carbonPerThousandTon }} <span class="chem-unit">{{ data.carbonPerThousandTonUnit }}</span></div>
+        <div class="chem-value">
+          {{ noData ? 'N/A' : data.carbonPerThousandTon }}
+          <span class="chem-unit">{{ noData ? '' : data.carbonPerThousandTonUnit }}</span>
+        </div>
       </div>
     </div>
   </div>
@@ -36,13 +42,20 @@ const data = ref<ChemicalConsumption>({
   carbonPerThousandTon: 0,
   carbonPerThousandTonUnit: 'L/KT',
 })
+const noData = ref(true)
 
 const loadData = async () => {
   try {
     const res = await getChemicalConsumption()
-    if (res.code === 200) data.value = res.data
+    if (res.code === 200 && res.data && (res.data.carbonDosage || res.data.carbonPerThousandTon)) {
+      data.value = res.data
+      noData.value = false
+    } else {
+      noData.value = true
+    }
   } catch (e) {
     console.error('加载药耗数据失败:', e)
+    noData.value = true
   }
 }
 

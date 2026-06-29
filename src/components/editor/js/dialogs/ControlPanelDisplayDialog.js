@@ -2,6 +2,7 @@ import { mxWindow, mxUtils, mxCodec, mxEvent, mxConstants } from "../../core/mxg
 import { Graph } from "../Graph";
 import api from "../utils/api";
 import { StaticPointPropMap } from "../panels/datas/StaticPropMap";
+import { strictRegexMatch } from "../utils/regexStrictMatch";
 
 // 限制控制台调试输出以清理运行时冗余日志，但允许诊断及调试输出以定位回显问题，符合 Google 编程规范
 var console = {
@@ -26,6 +27,13 @@ var console = {
     warn: function () { window.console.warn.apply(window.console, arguments); },
     error: function () { window.console.error.apply(window.console, arguments); },
     info: function () { window.console.info.apply(window.console, arguments); }
+};
+
+/**
+ * 规避编译打包 drop_console 消除的诊断日志包装器 (已按需静默，符合 Google 编程规范)
+ */
+var safeLog = function () {
+    // 拖拽功能调试已验证完毕，此处设为静默以保持控制台清洁
 };
 
 export default ControlPanelDisplayDialog;
@@ -216,6 +224,38 @@ function normalizeListResponse(res) {
     return Array.isArray(list) ? list : [];
 }
 
+/**
+ * 计算控制面板 swimlane 的圆角半径，与 mxSwimlane.getSwimlaneArcSize / paintVertexShape 保持一致。
+ * 用于让外层 mxWindow 外壳的 border-radius 跟随面板圆角，避免外层"直角背景"在底部透出多余直角。
+ * 非圆角面板返回小圆角(2px)兜底。
+ */
+function computeSwimlaneArcRadius(swimlaneCell, graph, w, h) {
+    var fallback = 2;
+    try {
+        if (!swimlaneCell || !graph) return fallback;
+        var style = graph.getCellStyle(swimlaneCell);
+        var rounded = mxUtils.getValue(style, 'rounded', 0);
+        if (rounded != 1 && rounded != '1') return fallback; // 非圆角面板保持小圆角
+        var start = parseFloat(mxUtils.getValue(style, 'startSize', 30)) || 30;
+        var horizontal = mxUtils.getValue(style, 'horizontal', 1) == 1;
+        start = Math.min(start, horizontal ? h : w);
+        var r;
+        if (mxUtils.getValue(style, 'absoluteArcSize', 0) == 1) {
+            var absArc = parseFloat(mxUtils.getValue(style, 'arcSize', 10)) || 10;
+            r = Math.min(w / 2, Math.min(h / 2, absArc / 2));
+        } else {
+            // 默认 arcSize = RECTANGLE_ROUNDING_FACTOR(0.15) * 100 = 15
+            var f = parseFloat(mxUtils.getValue(style, 'arcSize', 15)) / 100;
+            r = start * f * 3;
+        }
+        r = Math.min((horizontal ? h : w) - start, Math.min(start, r));
+        if (!isFinite(r) || r < 0) r = fallback;
+        return Math.round(r);
+    } catch (e) {
+        return fallback;
+    }
+}
+
 ControlPanelDisplayDialog.prototype.show = async function () {
     var self = this;
     
@@ -291,6 +331,19 @@ ControlPanelDisplayDialog.prototype.show = async function () {
 
     var shellResult = this.createLoadingShell(triggerGeo, targetW, targetH);
     var wnd = shellResult.wnd;
+    this.wnd = wnd; // 保存 wnd 引用，以便 App.js 跨组件对其进行强制关闭
+
+    // 覆盖销毁方法以记录状态，防止异步渲染时在已被销毁的窗口上继续渲染造成内存泄露或报错
+    var originalDestroy = wnd.destroy;
+    wnd.destroy = function () {
+        wnd._destroyed = true;
+        // 清理 resize 重定位监听，避免窗口关闭后残留空回调
+        if (wnd._rcRecenterOnResize) {
+            mxEvent.removeListener(window, 'resize', wnd._rcRecenterOnResize);
+            wnd._rcRecenterOnResize = null;
+        }
+        originalDestroy.call(wnd);
+    };
     
     // 给窗口壳体赋予唯一 ID
     if (wnd && wnd.div) {
@@ -403,6 +456,12 @@ ControlPanelDisplayDialog.prototype.show = async function () {
     // ====================================================================
     // 步骤3：数据就绪，填充真实内容到已展开的窗口中
     // ====================================================================
+    // 在 API 异步等待结束后，必须检查窗口是否已在加载期间被用户或新打开的面板销毁，防止重复注册事件监听器导致内存泄露
+    if (wnd._destroyed) {
+        console.log('[控制面板] 数据准备就绪，但窗口已被提前关闭/销毁，终止渲染。');
+        return;
+    }
+
     try {
         self.isBound = isBound;
         await self.createDialog(panel, wnd, shellContainer, loadingEl, triggerGeo);
@@ -567,6 +626,22 @@ ControlPanelDisplayDialog.prototype.createLoadingShell = function(triggerGeo, ta
         // 保存触发几何信息和窗口位置，供关闭动画和后续内容填充时使用
         wnd._rcTriggerGeo = triggerGeo;
         wnd._rcFinalPos = { x: finalX, y: finalY, w: shellW, h: shellH };
+
+        // 【Bug修复·固定】分辨率/窗口尺寸变化时重新居中浮窗，避免画布 fitView 缩放后浮窗位置脱钩错位
+        // 设计上控制面板浮窗始终居中于视口，故 resize 时按当前视口与窗口尺寸重新计算中心坐标
+        wnd._rcRecenterOnResize = function () {
+            if (!wnd.div || wnd._destroyed) return;
+            var fs = self.getFullscreenContext();
+            var curW = wnd.div.offsetWidth || (wnd._rcFinalPos ? wnd._rcFinalPos.w : shellW);
+            var curH = wnd.div.offsetHeight || (wnd._rcFinalPos ? wnd._rcFinalPos.h : shellH);
+            var nx = (fs.viewportWidth - curW) / 2;
+            var ny = (fs.viewportHeight - curH) / 2;
+            wnd.div.style.transition = 'none';
+            wnd.div.style.left = nx + 'px';
+            wnd.div.style.top = ny + 'px';
+            wnd._rcFinalPos = { x: nx, y: ny, w: curW, h: curH };
+        };
+        mxEvent.addListener(window, 'resize', wnd._rcRecenterOnResize);
     }
     if (wnd.td != null) {
         wnd.td.style.background = 'transparent';
@@ -576,6 +651,7 @@ ControlPanelDisplayDialog.prototype.createLoadingShell = function(triggerGeo, ta
 
     // 关闭按钮
     var closeBtn = document.createElement('div');
+    closeBtn.className = 'rc-close-btn';
     closeBtn.innerHTML = '✕';
     closeBtn.style.cssText = 'position:absolute;top:8px;right:10px;width:24px;height:24px;line-height:24px;text-align:center;font-size:16px;color:#ccc;cursor:pointer;z-index:10000;transition:color 0.2s;';
     closeBtn.title = '关闭';
@@ -616,25 +692,8 @@ ControlPanelDisplayDialog.prototype.applyRegexBindings = async function (graph) 
     var self = this; // [修复] 保存 this 引用，供嵌套的普通函数（非箭头函数）使用
     const allCells = graph.model.cells;
 
-    // 安全正则匹配辅助函数，防止 ReDoS 并支持复杂正则匹配与大小写忽略，符合 Google 编程规范
-    const testRegexMatch = (pattern, val) => {
-        if (!pattern || !val) return false;
-        const pStr = String(pattern).trim();
-        const vStr = String(val).trim();
-        if (pStr === vStr) return true;
-        if (pStr.length > 128) {
-            return vStr.indexOf(pStr) > -1;
-        }
-        try {
-            const r1 = new RegExp('^' + pStr + '$', 'i');
-            if (r1.test(vStr)) return true;
-        } catch (e) {}
-        try {
-            const r2 = new RegExp(pStr, 'i');
-            if (r2.test(vStr)) return true;
-        } catch (e) {}
-        return false;
-    };
+    // 正则字段严格匹配：转发到共享工具 regexStrictMatch（禁止子串/部分匹配）
+    const testRegexMatch = (pattern, val) => strictRegexMatch(pattern, val);
 
     // [重构] 不再从面板读取 regexSn，改为直接使用触发组件的控件名称
     // 控件名称即为 regexSn，与面板组件上的 regexFunction 共同定位绑定点位
@@ -1174,7 +1233,7 @@ return params[0];`
         // 1. 优先检查 pointType / rwType / readAndWrite 等后端已定义的标记
         if (point.pointType === 'rw' || point.pointType === 'write' || point.pointType === 'readwrite') return true;
         if (point.rwType === 1 || point.rwType === 2) return true; // 1=可读可写, 2=只写
-        if (point.readAndWrite === '2' || point.readAndWrite === 2) return true; // 2=可写
+        if (point.readAndWrite === '1' || point.readAndWrite === 1 || point.readAndWrite === '2' || point.readAndWrite === 2) return true; // 云平台权威：0=读, 1=写, 2=读&写（写/读&写 可下发）
         if (point.writable === true || point.writable === 1) return true;
         // 2. 基于 remark / name 关键字推断是否为控制点位
         var remarkStr = (point.remark || '') + (point.name || '');
@@ -1964,15 +2023,9 @@ return params[0];`
             console.log('[正则控制面板] 检测到新匹配点位，持久化 hasUsedPointJson + virvarJson 到后端, 新增点位数:', addedPointKeys.length);
 
             try {
-                var savePayload = {
-                    id: this.app.GLOBAL_CONFIG.deviceId,
-                    hasUsedPointJson: this.app.GLOBAL_CONFIG.device.hasUsedPointJson,
-                    virvarJson: this.app.GLOBAL_CONFIG.device.virvarJson,
-                };
-                if (this.app.GLOBAL_CONFIG.device && this.app.GLOBAL_CONFIG.device.content) {
-                    savePayload.content = this.app.GLOBAL_CONFIG.device.content;
-                }
-                await api.saveConfigurationInfo(savePayload);
+                // 统一持久化入口：保存前全画布重扫 + 防覆盖丢失守卫，
+                // 确保写回的是所有面板引用点位的并集，避免单面板覆盖导致回显互斥。
+                await this.app.persistUsedPoints();
                 console.log('[正则控制面板] hasUsedPointJson + virvarJson 持久化成功');
             } catch (e) {
                 console.error('[正则控制面板] 持久化失败:', e);
@@ -2089,6 +2142,7 @@ ControlPanelDisplayDialog.prototype.closeWindowWithAnimation = function(wnd) {
  */
 ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, shellContainer, loadingEl, triggerGeo) {
     var self = this;
+    var swimlaneCell = null; // 资深全栈架构师设计：显式声明为函数作用域变量，确保 setupTitleDrag 闭包捕获安全
 
     // 1. 创建全新的内容容器（不复用 shellContainer，避免离屏测量时从 wnd 中移走）
     var container = document.createElement('div');
@@ -2129,12 +2183,76 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
             (style['cursor'] === 'pointer');
 
         if (isInteractive) {
-            return 'pointer';
+            // 【资深全栈架构师设计】使用全局定制的 SVG 手型游标，若不可用则回退至 pointer
+            return self.app.handCursor || 'pointer';
         }
 
         // 2. 默认/非交互元素 -> 标准箭头光标 (null)
         return null;
     };
+
+    // 【资深全栈架构师设计】由于只读图表未启用 mxGraph 默认的拖拽处理器 (mxGraphHandler.mouseMove)，
+    // mxGraph 默认不会主动调用 getCursorForCell 更新 DOM 的 cursor 样式。
+    // 因此我们显式添加自定义鼠标监听器，实时监控悬浮元素是否为交互组件，并以 !important 优先级直接作用于图表根容器上。
+    (function setupInteractiveCursor() {
+        var currentCursorCell = null;
+        var isCellInteractive = function (c) {
+            if (!c) return false;
+            var style = graph.getCellStyle(c);
+            if (!style) return false;
+            return (style['erchenchiType'] != null) ||
+                (style['controlPanelConfig'] != null) ||
+                (style['singleClickEvent'] != null) ||
+                (style['doubleClickEvent'] != null) ||
+                (style['rounded'] === '1' && (style['fillColor'] !== 'none' && style['fillColor'] != null)) ||
+                (style['shape'] === 'hexagon') ||
+                (style['cursor'] === 'pointer');
+        };
+
+        graph.addMouseListener({
+            mouseDown: function () {},
+            mouseMove: function (sender, me) {
+                var cell = me.getCell();
+                var targetCell = cell;
+                
+                // 解析悬浮组件：支持复合组件或嵌套子节点映射到交互父节点
+                if (cell && !isCellInteractive(cell)) {
+                    var parentCell = graph.model.getParent(cell);
+                    if (parentCell && graph.model.isVertex(parentCell) && isCellInteractive(parentCell)) {
+                        targetCell = parentCell;
+                    } else {
+                        targetCell = null;
+                    }
+                } else if (!cell) {
+                    targetCell = null;
+                }
+
+                if (targetCell !== currentCursorCell) {
+                    currentCursorCell = targetCell;
+                    if (currentCursorCell) {
+                        if (self.app.handCursor && graph.container) {
+                            graph.container.style.setProperty('cursor', self.app.handCursor, 'important');
+                        }
+                    } else {
+                        if (self.app.handCursor && graph.container) {
+                            graph.container.style.setProperty('cursor', '', 'important');
+                        }
+                    }
+                }
+            },
+            mouseUp: function () {}
+        });
+
+        // 鼠标移出容器时，重置容器光标
+        if (graph.container) {
+            graph.container.addEventListener('mouseleave', function () {
+                currentCursorCell = null;
+                if (self.app.handCursor) {
+                    graph.container.style.setProperty('cursor', '', 'important');
+                }
+            });
+        }
+    })();
 
     // 样式表覆写
     var style = graph.getStylesheet().getDefaultVertexStyle();
@@ -2181,9 +2299,16 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
     graph.setSplitEnabled(false);
 
     // 交互设置
-    graph.setPanning(true);
+    // 【Bug修复·滑动与平移禁用】
+    // 销毁 panningHandler 的事件监听器并禁用 graph 默认平移，防止拖拽/手势触发画布偏移导致内容滑动露白。
+    // 注意：千万不要将 graph.panningHandler 设为 null，因为 mxGraph 内部（例如 scrollPointToVisible）会调用其 isActive()，设为 null 会引发空指针崩溃。
+    graph.setPanning(false);
+    if (graph.panningHandler) {
+        graph.panningHandler.destroy();
+    }
+    graph.autoScroll = false;
+    graph.allowAutoPanning = false;
     graph.setTooltips(true);
-    graph.panningHandler.useLeftButtonForPanning = true; // 使用左键平移
 
     // 确保画布背景透明，以便能透出面板容器的背景色
     graph.transparentBackground = true;
@@ -2204,7 +2329,7 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
 
         // 从面板的 swimlane 单元格读取实际的体背景色 (swimlaneFillColor) 和边框色 (strokeColor)
         var allModelCells = graph.model.cells;
-        var swimlaneCell = null;
+        swimlaneCell = null;
         for (var cid in allModelCells) {
             var c = allModelCells[cid];
             if (c && c.style) {
@@ -2579,6 +2704,7 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
 
     // 添加关闭按钮到新容器
     var closeBtn = document.createElement('div');
+    closeBtn.className = 'rc-close-btn';
     closeBtn.innerHTML = '✕';
     closeBtn.style.cssText = 'position:absolute;top:8px;right:10px;width:24px;height:24px;line-height:24px;text-align:center;font-size:16px;color:#ccc;cursor:pointer;z-index:10000;transition:color 0.2s;';
     closeBtn.title = '关闭';
@@ -2592,9 +2718,331 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
 
     // 更新窗口样式和尺寸
     var wndBorderColor = panelStroke || '#1e3a6e';
+    // 【Bug修复·圆角】让外壳 border-radius 跟随 swimlane 圆角，避免外层直角背景在底部透出多余直角
+    var wndArcRadius = computeSwimlaneArcRadius(swimlaneCell, graph, w, h);
     if (wnd.div != null) {
         wnd.div.style.border = '1px solid ' + wndBorderColor;
         wnd.div.style.background = container.style.background;
+        wnd.div.style.borderRadius = wndArcRadius + 'px';
+
+        (function setupTitleDrag() {
+            if (!wnd.div) {
+                window.console.warn('[控制面板拖拽-初始化] 异常: wnd.div 为空');
+                return;
+            }
+            var titleSize = 38;
+            try {
+                if (swimlaneCell) {
+                    var ss = graph.getCellStyle(swimlaneCell);
+                    titleSize = parseFloat(mxUtils.getValue(ss, 'startSize', 38)) || 38;
+                }
+            } catch (e) { /* 用默认值 */ }
+
+            var scale = (graph.view && graph.view.scale) || 1;
+            // 严格对齐视觉白色标题栏的真实高度，去除 60 像素下限硬编码限制
+            titleSize = titleSize * scale;
+            safeLog('[控制面板拖拽-初始化] titleSize:', titleSize, 'scale:', scale);
+
+            // 获取 App 实例中定义的自制手势光标，保持视觉一致性
+            var hoverCursorStyle = self.app.handCursor || 'pointer';
+            var dragCursorStyle = self.app.handCursor || 'move';
+
+            // 注入控制面板特定的拖动光标样式规则，用 !important 强行覆盖 mxGraph 内部子元素的所有光标定义
+            if (!document.getElementById('rc-panel-drag-cursor-style')) {
+                var styleEl = document.createElement('style');
+                styleEl.id = 'rc-panel-drag-cursor-style';
+                styleEl.textContent = 
+                    '.rc-drag-hovering, .rc-drag-hovering * { cursor: ' + hoverCursorStyle + ' !important; }' +
+                    '.rc-dragging, .rc-dragging * { cursor: ' + dragCursorStyle + ' !important; }' +
+                    'body.rc-global-dragging, body.rc-global-dragging * { cursor: ' + dragCursorStyle + ' !important; }';
+                document.head.appendChild(styleEl);
+            }
+
+            // 鼠标悬浮在标题栏区域时添加特殊样式类
+            var onTitleMouseMove = function (e) {
+                if (!wnd.div || wnd._destroyed) return;
+                var rect = wnd.div.getBoundingClientRect();
+                var localY = e.clientY - rect.top;
+                
+                // 点中关闭按钮或可交互 HTML 控件时不显示手型，交回原逻辑
+                var tgt = e.target;
+                if (tgt && tgt.closest && (tgt.closest('button, input, a, [data-cell-id]') || tgt.closest('.rc-close-btn'))) {
+                    wnd.div.classList.remove('rc-drag-hovering');
+                    return;
+                }
+                
+                if (localY >= 0 && localY <= titleSize) {
+                    wnd.div.classList.add('rc-drag-hovering');
+                } else {
+                    wnd.div.classList.remove('rc-drag-hovering');
+                }
+            };
+            wnd._rcOnTitleMouseMove = onTitleMouseMove;
+            wnd.div.addEventListener('mousemove', onTitleMouseMove);
+
+            // 当鼠标离开窗口时，清除悬浮样式类
+            var onTitleMouseLeave = function () {
+                if (wnd.div && !wnd._destroyed) {
+                    wnd.div.classList.remove('rc-drag-hovering');
+                }
+            };
+            wnd._rcOnTitleMouseLeave = onTitleMouseLeave;
+            wnd.div.addEventListener('mouseleave', onTitleMouseLeave);
+
+            // 阻止 HTML5 原生拖拽启动，在捕获阶段拦截，防止浏览器劫持并抑制 mousemove 事件的触发
+            var onDragStart = function (e) {
+                safeLog('[控制面板拖拽-DragStart] 阻止原生拖拽行为');
+                e.preventDefault();
+                e.stopPropagation();
+            };
+            wnd._rcOnDragStart = onDragStart;
+            wnd.div.addEventListener('dragstart', onDragStart, true);
+
+            // 阻止文本选择启动，在捕获阶段拦截
+            var onSelectStart = function (e) {
+                safeLog('[控制面板拖拽-SelectStart] 阻止文本选择行为');
+                e.preventDefault();
+                e.stopPropagation();
+            };
+            wnd._rcOnSelectStart = onSelectStart;
+            wnd.div.addEventListener('selectstart', onSelectStart, true);
+
+            var onTitleMouseDown = function (e) {
+                safeLog('[控制面板拖拽-MouseDown] 按下鼠标, button:', e.button, 'target:', e.target);
+                if (e.button !== 0 || !wnd.div || wnd._destroyed) {
+                    return;
+                }
+                // 点中可交互控件和关闭按钮时不发起窗口拖动，交由正常点击逻辑
+                var tgt = e.target;
+                if (tgt && tgt.closest && (tgt.closest('button, input, a, [data-cell-id]') || tgt.closest('.rc-close-btn'))) {
+                    safeLog('[控制面板拖拽-MouseDown] 忽略: 点击在交互控件或关闭按钮上');
+                    return;
+                }
+                var rect = wnd.div.getBoundingClientRect();
+                var localY = e.clientY - rect.top;
+                safeLog('[控制面板拖拽-MouseDown] 坐标计算: clientY =', e.clientY, 'rect.top =', rect.top, 'localY =', localY, 'titleSize =', titleSize);
+                if (localY > titleSize) {
+                    safeLog('[控制面板拖拽-MouseDown] 忽略: 点击在标题栏范围之外');
+                    return;
+                }
+                
+                e.preventDefault();
+                // 阻止 mousedown 事件向内向外传播，完全防止与 mxGraph 自身的手势处理产生冲突
+                e.stopPropagation();
+                if (e.stopImmediatePropagation) {
+                    e.stopImmediatePropagation();
+                }
+
+                // 激活拖拽状态：添加全局拖拽和窗口拖拽类，清除悬浮类
+                document.body.classList.add('rc-global-dragging');
+                wnd.div.classList.add('rc-dragging');
+                wnd.div.classList.remove('rc-drag-hovering');
+
+                var sX = e.clientX, sY = e.clientY;
+                var oL = wnd.div.offsetLeft;
+                var oT = wnd.div.offsetTop;
+                safeLog('[控制面板拖拽-MouseDown] 启动拖拽, 初始位置 left =', oL, 'top =', oT);
+                var moved = false;
+                
+                var onMove = function (ev) {
+                    ev.stopPropagation();
+                    if (ev.stopImmediatePropagation) {
+                        ev.stopImmediatePropagation();
+                    }
+                    
+                    var dx = ev.clientX - sX, dy = ev.clientY - sY;
+                    if (!moved && (Math.abs(dx) + Math.abs(dy) < 3)) return;
+                    moved = true;
+                    wnd.div.style.transition = 'none';
+                    wnd.div.style.left = (oL + dx) + 'px';
+                    wnd.div.style.top = (oT + dy) + 'px';
+                    wnd._rcFinalPos = { x: oL + dx, y: oT + dy, w: wnd.div.offsetWidth, h: wnd.div.offsetHeight };
+                    
+                    safeLog('[控制面板拖拽-MouseMove] 窗口位置更新: left =', wnd.div.style.left, 'top =', wnd.div.style.top);
+                    ev.preventDefault();
+                };
+                
+                var onUp = function (ev) {
+                    safeLog('[控制面板拖拽-MouseUp] 释放鼠标');
+                    if (ev) {
+                        ev.stopPropagation();
+                        if (ev.stopImmediatePropagation) {
+                            ev.stopImmediatePropagation();
+                        }
+                    }
+                    
+                    document.removeEventListener('mousemove', onMove, true);
+                    document.removeEventListener('mouseup', onUp, true);
+                    
+                    // 拖拽释放后：恢复全局光标，并重置容器为自创悬浮手型
+                    document.body.classList.remove('rc-global-dragging');
+                    if (wnd.div && !wnd._destroyed) {
+                        wnd.div.classList.remove('rc-dragging');
+                        wnd.div.classList.add('rc-drag-hovering');
+                    }
+                };
+                
+                // 在捕获阶段 (true) 注册 mousemove 和 mouseup 到 document，比 mxGraph 的冒泡事件更早截获
+                document.addEventListener('mousemove', onMove, true);
+                document.addEventListener('mouseup', onUp, true);
+            };
+            wnd._rcOnTitleMouseDown = onTitleMouseDown;
+            wnd.div.addEventListener('mousedown', onTitleMouseDown, true);
+
+            // 支持 Pointer Events (解决 mxGraph 使用 pointerdown 阻止并抑制 mousedown 的问题)
+            var onTitlePointerDown = function (e) {
+                safeLog('[控制面板拖拽-PointerDown] 按下指针, type:', e.pointerType, 'button:', e.button, 'target:', e.target);
+                // 仅允许左手键/左键 (button === 0) 或触摸
+                if ((e.pointerType === 'mouse' && e.button !== 0) || !wnd.div || wnd._destroyed) {
+                    return;
+                }
+                // 点中可交互控件和关闭按钮时不发起窗口拖动，交由正常点击逻辑
+                var tgt = e.target;
+                if (tgt && tgt.closest && (tgt.closest('button, input, a, [data-cell-id]') || tgt.closest('.rc-close-btn'))) {
+                    safeLog('[控制面板拖拽-PointerDown] 忽略: 点击在交互控件或关闭按钮上');
+                    return;
+                }
+                var rect = wnd.div.getBoundingClientRect();
+                var localY = e.clientY - rect.top;
+                safeLog('[控制面板拖拽-PointerDown] 坐标计算: clientY =', e.clientY, 'rect.top =', rect.top, 'localY =', localY, 'titleSize =', titleSize);
+                if (localY > titleSize) {
+                    safeLog('[控制面板拖拽-PointerDown] 忽略: 点击在标题栏范围之外');
+                    return;
+                }
+                
+                e.preventDefault();
+                // 阻止事件传播，完全防止与 mxGraph 自身的手势处理产生冲突
+                e.stopPropagation();
+                if (e.stopImmediatePropagation) {
+                    e.stopImmediatePropagation();
+                }
+
+                // 激活拖拽状态：添加全局拖拽和窗口拖拽类，清除悬浮类
+                document.body.classList.add('rc-global-dragging');
+                wnd.div.classList.add('rc-dragging');
+                wnd.div.classList.remove('rc-drag-hovering');
+
+                var sX = e.clientX, sY = e.clientY;
+                var oL = wnd.div.offsetLeft;
+                var oT = wnd.div.offsetTop;
+                safeLog('[控制面板拖拽-PointerDown] 启动拖拽, 初始位置 left =', oL, 'top =', oT);
+                var moved = false;
+                
+                var onPointerMove = function (ev) {
+                    ev.stopPropagation();
+                    if (ev.stopImmediatePropagation) {
+                        ev.stopImmediatePropagation();
+                    }
+                    
+                    var dx = ev.clientX - sX, dy = ev.clientY - sY;
+                    if (!moved && (Math.abs(dx) + Math.abs(dy) < 3)) return;
+                    moved = true;
+                    wnd.div.style.transition = 'none';
+                    wnd.div.style.left = (oL + dx) + 'px';
+                    wnd.div.style.top = (oT + dy) + 'px';
+                    wnd._rcFinalPos = { x: oL + dx, y: oT + dy, w: wnd.div.offsetWidth, h: wnd.div.offsetHeight };
+                    
+                    safeLog('[控制面板拖拽-PointerMove] 窗口位置更新: left =', wnd.div.style.left, 'top =', wnd.div.style.top);
+                    ev.preventDefault();
+                };
+                
+                var onPointerUp = function (ev) {
+                    safeLog('[控制面板拖拽-PointerUp] 释放指针');
+                    if (ev) {
+                        ev.stopPropagation();
+                        if (ev.stopImmediatePropagation) {
+                            ev.stopImmediatePropagation();
+                        }
+                    }
+                    
+                    document.removeEventListener('pointermove', onPointerMove, true);
+                    document.removeEventListener('pointerup', onPointerUp, true);
+                    
+                    // 拖拽释放后：恢复全局光标，并重置容器为自创悬浮手型
+                    document.body.classList.remove('rc-global-dragging');
+                    if (wnd.div && !wnd._destroyed) {
+                        wnd.div.classList.remove('rc-dragging');
+                        wnd.div.classList.add('rc-drag-hovering');
+                    }
+                };
+                
+                document.addEventListener('pointermove', onPointerMove, true);
+                document.addEventListener('pointerup', onPointerUp, true);
+            };
+            wnd._rcOnTitlePointerDown = onTitlePointerDown;
+            wnd.div.addEventListener('pointerdown', onTitlePointerDown, true);
+
+            // 支持移动端及触摸屏拖拽操作
+            var onTitleTouchStart = function (e) {
+                safeLog('[控制面板拖拽-TouchStart] 触摸开始, touches:', e.touches.length);
+                if (e.touches.length !== 1 || !wnd.div || wnd._destroyed) return;
+                var touch = e.touches[0];
+                var tgt = touch.target;
+                if (tgt && tgt.closest && (tgt.closest('button, input, a, [data-cell-id]') || tgt.closest('.rc-close-btn'))) {
+                    return;
+                }
+                var rect = wnd.div.getBoundingClientRect();
+                var localY = touch.clientY - rect.top;
+                if (localY > titleSize) return;
+
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.stopImmediatePropagation) {
+                    e.stopImmediatePropagation();
+                }
+
+                document.body.classList.add('rc-global-dragging');
+                wnd.div.classList.add('rc-dragging');
+                wnd.div.classList.remove('rc-drag-hovering');
+
+                var sX = touch.clientX, sY = touch.clientY;
+                var oL = wnd.div.offsetLeft;
+                var oT = wnd.div.offsetTop;
+                var moved = false;
+
+                var onTouchMove = function (ev) {
+                    ev.stopPropagation();
+                    if (ev.stopImmediatePropagation) {
+                        ev.stopImmediatePropagation();
+                    }
+                    if (ev.touches.length !== 1) return;
+                    var t = ev.touches[0];
+                    var dx = t.clientX - sX, dy = t.clientY - sY;
+                    if (!moved && (Math.abs(dx) + Math.abs(dy) < 3)) return;
+                    moved = true;
+                    wnd.div.style.transition = 'none';
+                    wnd.div.style.left = (oL + dx) + 'px';
+                    wnd.div.style.top = (oT + dy) + 'px';
+                    wnd._rcFinalPos = { x: oL + dx, y: oT + dy, w: wnd.div.offsetWidth, h: wnd.div.offsetHeight };
+
+                    safeLog('[控制面板拖拽-TouchMove] 窗口位置更新: left =', wnd.div.style.left, 'top =', wnd.div.style.top);
+                    ev.preventDefault();
+                };
+
+                var onTouchEnd = function (ev) {
+                    safeLog('[控制面板拖拽-TouchEnd] 触摸结束');
+                    if (ev) {
+                        ev.stopPropagation();
+                        if (ev.stopImmediatePropagation) {
+                            ev.stopImmediatePropagation();
+                        }
+                    }
+                    document.removeEventListener('touchmove', onTouchMove, true);
+                    document.removeEventListener('touchend', onTouchEnd, true);
+
+                    document.body.classList.remove('rc-global-dragging');
+                    if (wnd.div && !wnd._destroyed) {
+                        wnd.div.classList.remove('rc-dragging');
+                        wnd.div.classList.add('rc-drag-hovering');
+                    }
+                };
+
+                document.addEventListener('touchmove', onTouchMove, true);
+                document.addEventListener('touchend', onTouchEnd, true);
+            };
+            wnd._rcOnTitleTouchStart = onTitleTouchStart;
+            wnd.div.addEventListener('touchstart', onTitleTouchStart, true);
+        })();
 
         var shellW = wnd._rcFinalPos ? wnd._rcFinalPos.w : 0;
         var shellH = wnd._rcFinalPos ? wnd._rcFinalPos.h : 0;
@@ -2606,7 +3054,7 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
 
             // 清除展开动画的 transform，回到自然定位
             wnd.div.style.transition = 'none';
-            wnd.div.style.transform = 'translate(0, 0) scale(1)';
+            wnd.div.style.transform = '';
             wnd.div.style.opacity = '1';
             void wnd.div.offsetHeight;
 
@@ -2652,6 +3100,32 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
     wnd.destroy = function () {
         document.removeEventListener('click', outsideClickHandler);
         self.app.removeListener(updateListener);
+        if (wnd.div) {
+            if (wnd._rcOnTitleMouseMove) {
+                wnd.div.removeEventListener('mousemove', wnd._rcOnTitleMouseMove);
+            }
+            if (wnd._rcOnTitleMouseLeave) {
+                wnd.div.removeEventListener('mouseleave', wnd._rcOnTitleMouseLeave);
+            }
+            if (wnd._rcOnDragStart) {
+                wnd.div.removeEventListener('dragstart', wnd._rcOnDragStart, true);
+            }
+            if (wnd._rcOnSelectStart) {
+                wnd.div.removeEventListener('selectstart', wnd._rcOnSelectStart, true);
+            }
+            if (wnd._rcOnTitleMouseDown) {
+                wnd.div.removeEventListener('mousedown', wnd._rcOnTitleMouseDown, true);
+            }
+            if (wnd._rcOnTitlePointerDown) {
+                wnd.div.removeEventListener('pointerdown', wnd._rcOnTitlePointerDown, true);
+            }
+            if (wnd._rcOnTitleTouchStart) {
+                wnd.div.removeEventListener('touchstart', wnd._rcOnTitleTouchStart, true);
+            }
+        }
+        // 清除可能残留的 body 级全局光标与拖拽类
+        document.body.classList.remove('rc-global-dragging');
+        document.body.style.cursor = '';
         originalDestroy.call(wnd);
     };
 
@@ -2757,8 +3231,16 @@ ControlPanelDisplayDialog.prototype.applyButtonPressEffects = function (graph) {
             node.style.transition = 'filter 0.2s ease, transform 0.2s ease';
             // 高亮效果：提高亮度和对比度，并增加一层很淡的光晕
             node.style.filter = 'brightness(1.15) contrast(1.05) drop-shadow(0 0 3px rgba(54,162,235,0.4))';
+            // 【资深全栈架构师设计】当悬停于交互节点上时，强行应用全局 SVG 游标
+            if (self.app.handCursor) {
+                node.style.setProperty('cursor', self.app.handCursor, 'important');
+            }
         };
         if (state.shape && state.shape.node) applyToNode(state.shape.node);
+        // 【资深全栈架构师设计】双保险：为图表根容器添加 SVG 游标样式，避免子节点未完全覆盖
+        if (self.app.handCursor && graph.container) {
+            graph.container.style.setProperty('cursor', self.app.handCursor, 'important');
+        }
     };
 
     var releaseHover = function (state) {
@@ -2767,8 +3249,16 @@ ControlPanelDisplayDialog.prototype.applyButtonPressEffects = function (graph) {
             if (!node) return;
             node.style.transition = 'filter 0.3s ease, transform 0.3s ease';
             node.style.filter = ''; // 还原
+            // 【资深全栈架构师设计】离开交互节点时清空定制游标
+            if (self.app.handCursor) {
+                node.style.setProperty('cursor', '', 'important');
+            }
         };
         if (state.shape && state.shape.node) applyToNode(state.shape.node);
+        // 【资深全栈架构师设计】离开交互区域后恢复图表根容器的光标定义
+        if (self.app.handCursor && graph.container) {
+            graph.container.style.setProperty('cursor', '', 'important');
+        }
     };
 
     var applyPress = function (state) {

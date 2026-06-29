@@ -57,39 +57,10 @@ ScadaDisplayDialog.prototype.show = function () {
     }
 
     // 3. 构建安全的同源 targetUrl，并增加 &fit=contain 参数使渲染时自动无滚动条自适应拉伸
-    // 【架构师安全审计与适配】：当前项目采用 Hash 路由，故预览页面路径为 #/scada/preview。
-    // 拼接本地 Token、租户ID以及环境变量中的 API/WS 地址，保证 iframe 内能够正确建立网络连接与鉴权。
     var baseUrl = window.location.origin + window.location.pathname;
-    var hashRoute = '#/scada/preview';
-    var token = localStorage.getItem('token') || '';
-    var tenantId = localStorage.getItem('tenant_id') || '';
-    // 【架构师防同源 hash 优化阻断设计】：在 base path 后面附加 ?iframe_load=1，
-    // 强制浏览器将其视作全新的资源请求，阻止浏览器因“同源且仅有 hash 变更”而采取就地优化导致 iframe 停留在 about:blank 的问题。
-    var targetUrl = baseUrl + '?iframe_load=1' + hashRoute + '?deviceId=' + this.scadaId + '&fit=contain';
-    if (token) {
-        targetUrl += '&tt=' + encodeURIComponent(token);
-    }
-    if (tenantId) {
-        targetUrl += '&tenantId=' + encodeURIComponent(tenantId);
-    }
-    
-    var apiUrl = '';
-    var wsUrl = '';
-    try {
-        apiUrl = import.meta.env.VITE_APP_API_URL || '';
-        wsUrl = import.meta.env.VITE_APP_WS_API_URL || '';
-    } catch (e) {
-        console.warn('[跳转组态弹窗] 获取环境变量异常:', e);
-    }
-    if (apiUrl) {
-        targetUrl += '&api_url=' + encodeURIComponent(apiUrl);
-    }
-    if (wsUrl) {
-        targetUrl += '&ws_url=' + encodeURIComponent(wsUrl);
-    }
+    var targetUrl = baseUrl + '?deviceId=' + this.scadaId + '&fit=contain';
 
-
-    // 4. 计算自适应位置 and 宽高
+    // 4. 计算自适应位置和宽高
     var viewW = document.documentElement.clientWidth || window.innerWidth;
     var viewH = document.documentElement.clientHeight || window.innerHeight;
 
@@ -107,23 +78,14 @@ ScadaDisplayDialog.prototype.show = function () {
     var posY = (viewH - wndH) / 2;
 
     // 5. 创建内容容器与 Iframe 元素
-    // 【高度坍塌优化】：直接根据配置的窗口高度设定确切的像素高度，以彻底解决 CSS height: 100% 在 mxWindowPane 内部坍塌为 0px 的问题。
-    var clientHeight = (wndH - 42) + 'px';
     var container = document.createElement('div');
-    container.style.cssText = 'width:100%;height:' + clientHeight + ';background:#ffffff;position:relative;overflow:hidden;margin:0;padding:0;box-sizing:border-box;';
+    container.style.cssText = 'width:100%;height:100%;background:#ffffff;position:relative;overflow:hidden;margin:0;padding:0;box-sizing:border-box;';
 
     var iframe = document.createElement('iframe');
-    // 【架构师稳定性升级】：在创建 iframe 时直接赋予 src 属性与属性值，确保在浏览器初次解析 DOM 时便能识别目标源，规避因 blank 页面加载完成导致的 hash 路由不触发更新问题。
-    iframe.setAttribute('src', targetUrl);
     iframe.src = targetUrl;
-    iframe.style.cssText = 'width:100%;height:' + clientHeight + ';border:none;outline:none;background:#ffffff;display:block;margin:0;padding:0;';
-    
-
-    
+    iframe.style.cssText = 'width:100%;height:100%;border:none;outline:none;background:#ffffff;display:block;margin:0;padding:0;';
     container.appendChild(iframe);
     this.iframeEl = iframe;
-
-
 
     // 6. 创建遮罩层，提升视觉专注度
     var overlay = document.createElement('div');
@@ -146,15 +108,8 @@ ScadaDisplayDialog.prototype.show = function () {
     wnd.setResizable(true); // 允许用户拉伸大小
     wnd.setClosable(true);
 
-    // 资深全栈架构师设计：监听窗口拉伸事件，向 iframe 派发原生 resize 信号触发组态重绘缩放，同时动态同步像素高度
+    // 资深全栈架构师设计：监听窗口拉伸事件，向 iframe 派发原生 resize 信号触发组态重绘缩放
     wnd.addListener(mxEvent.RESIZE, function () {
-        var newH = wnd.div.offsetHeight;
-        if (self.iframeEl) {
-            self.iframeEl.style.height = (newH - 42) + 'px';
-        }
-        if (container) {
-            container.style.height = (newH - 42) + 'px';
-        }
         if (self.iframeEl && self.iframeEl.contentWindow) {
             try {
                 self.iframeEl.contentWindow.dispatchEvent(new Event('resize'));
@@ -162,13 +117,6 @@ ScadaDisplayDialog.prototype.show = function () {
         }
     });
     wnd.addListener(mxEvent.RESIZE_END, function () {
-        var newH = wnd.div.offsetHeight;
-        if (self.iframeEl) {
-            self.iframeEl.style.height = (newH - 42) + 'px';
-        }
-        if (container) {
-            container.style.height = (newH - 42) + 'px';
-        }
         if (self.iframeEl && self.iframeEl.contentWindow) {
             try {
                 self.iframeEl.contentWindow.dispatchEvent(new Event('resize'));
@@ -275,7 +223,6 @@ ScadaDisplayDialog.prototype.show = function () {
         if (isClosing) return;
         isClosing = true;
 
-
         // 播完退场收缩动画后再执行实际的 destroy 卸载
         self.closeWindowWithAnimation(wnd, function () {
             // 先移除遮罩层
@@ -308,19 +255,6 @@ ScadaDisplayDialog.prototype.show = function () {
 
     // 13. 呈现窗口
     wnd.setVisible(true);
-
-    // 14. 【架构师双轨加载保障】：在窗口已完成 setVisible 且 DOM 挂载最终稳定后，同步对 src 进行一次重写赋值，
-    // 并显式调用 location.replace 强制浏览器刷新加载目标，解决 DOM 搬移导致 iframe 重置且 src 同值赋值被浏览器忽略的问题。
-    if (self.iframeEl) {
-        self.iframeEl.src = targetUrl;
-        if (self.iframeEl.contentWindow) {
-            try {
-                self.iframeEl.contentWindow.location.replace(targetUrl);
-            } catch (e) {
-                console.warn('[跳转组态弹窗] contentWindow.location.replace 调用失败:', e);
-            }
-        }
-    }
 };
 
 /**

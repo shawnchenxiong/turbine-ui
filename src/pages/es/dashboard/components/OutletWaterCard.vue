@@ -10,8 +10,8 @@
       <div class="flow-info">
         <div class="flow-label">出水流量</div>
         <div class="flow-value">
-          {{ outletData.flowRate }}
-          <span class="flow-unit">{{ outletData.flowUnit }}</span>
+          {{ noData ? 'N/A' : outletData.flowRate }}
+          <span class="flow-unit">{{ noData ? '' : outletData.flowUnit }}</span>
         </div>
       </div>
     </div>
@@ -28,13 +28,20 @@ const outletData = ref<FlowSection>({
   flowUnit: 'm³/h',
   metrics: [],
 })
+const noData = ref(true)
 
 const loadData = async () => {
   try {
     const res = await getOutletData()
-    if (res.code === 200) outletData.value = res.data
+    if (res.code === 200 && res.data && (res.data.flowRate || res.data.metrics?.length)) {
+      outletData.value = res.data
+      noData.value = false
+    } else {
+      noData.value = true
+    }
   } catch (e) {
     console.error('加载出水数据失败:', e)
+    noData.value = true
   }
 }
 

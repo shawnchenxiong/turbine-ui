@@ -498,6 +498,15 @@ export const StaticPointPropMap = {
         props: ['playUrl', 'poster', 'hideUI'],
         category: 'data',
     },
+    'iframeValues': {
+        hasSaveClear: false,
+        hasVirvar: false,
+        dpropKey: 'iframeValues',
+        name: '网页/播放配置',
+        consType: 6,
+        props: ['iframeUrl', 'iframeHtml', 'ctrlPanel'],
+        category: 'data',
+    },
     'htmlTextareaDefaultValues': {
         hasSaveClear: true,
         hasVirvar: true,
@@ -1984,6 +1993,7 @@ export const StaticStylePropMap = {
             required: false,
         },
     },
+    // ── 粒子穿梭模式专属属性（仅当 flowType=light 时显示）──
     'particleTrailWidth': {
         name: '轨迹宽度',
         type: 'input',
@@ -2011,6 +2021,24 @@ export const StaticStylePropMap = {
             required: false,
         },
     },
+    'particleTrailOpacity': {
+        name: '轨迹透明度',
+        type: 'input',
+        key: 'particleTrailOpacity',
+        dependsOn: 'flowType',
+        dependsValue: 'light',
+        defVal: '100',
+        config: {
+            type: 'number',
+            min: 0,
+            max: 100,
+            step: 1,
+            hideStep: false,
+            decimal: false,
+            required: false,
+            unit: '%',
+        },
+    },
     'particleSize': {
         name: '粒子大小',
         type: 'input',
@@ -2019,7 +2047,7 @@ export const StaticStylePropMap = {
         dependsValue: 'light',
         config: {
             type: 'number',
-            min: 1,
+            min: 2,
             max: 50,
             step: 1,
             hideStep: false,
@@ -2163,6 +2191,35 @@ export const StaticStylePropMap = {
             trueLabel: '隐藏',
             falseLabel: '显示'
         },
+    },
+    'iframeUrl': {
+        name: '播放地址 (URL)',
+        type: 'input',
+        key: 'iframeUrl',
+        config: {
+            type: 'text',
+            required: false,
+            placeholder: '例如 192.168.100.181:8083 或 http://...'
+        },
+    },
+    'iframeHtml': {
+        name: '页面内容 (HTML)',
+        type: 'textarea',
+        key: 'iframeHtml',
+        config: {
+            rows: 6,
+            placeholder: '从头编写的 HTML 页面代码'
+        },
+    },
+    'ctrlPanel': {
+        name: '放入控制面板',
+        type: 'switch',
+        key: 'ctrlPanel',
+        defVal: '0',
+        config: {
+            trueLabel: '是',
+            falseLabel: '否'
+        }
     },
     'showScale': {
         name: '显示刻度',
@@ -3570,13 +3627,23 @@ export const StaticStylePropMap = {
         config: { type: 'number', min: 0, max: 100, placeholder: '0-100' }
     },
     'hotzoneEditBtn': {
-        name: '编辑形状',
+        name: '自由手绘',
         type: 'button',
         key: 'hotzoneEditBtn',
         defVal: '',
         config: {},
         onClick: function(cell, graph, editorUi) {
-            window.__hotzoneStartDraw(cell);
+            window.__hotzoneStartDraw(cell, 'freehand');
+        }
+    },
+    'hotzonePolyEditBtn': {
+        name: '多边形绘制',
+        type: 'button',
+        key: 'hotzonePolyEditBtn',
+        defVal: '',
+        config: {},
+        onClick: function(cell, graph, editorUi) {
+            window.__hotzoneStartDraw(cell, 'polygon');
         }
     },
     'flowLineEditBtn': {

@@ -3,6 +3,8 @@ import { mxUtils, mxEvent, mxEventObject, mxCodec, mxGraphModel } from '../../co
 import BaseDialog from './BaseDialog';
 import api from '../utils/api';
 import { StaticPointPropMap } from '../panels/datas/StaticPropMap';
+import { strictRegexMatch } from '../utils/regexStrictMatch';
+import { computeHealPlan, applyPlan, persistPlan, renderHealPreview } from '../utils/VirvarIdHeal';
 
 // 静默控制台调试输出以清理运行时冗余日志
 var console = {
@@ -595,25 +597,8 @@ RegexBindDialog.prototype.init = function () {
 
             var matchedCount = 0, unmatchedCount = 0;
 
-            // 安全正则匹配辅助函数，防止 ReDoS 并支持复杂正则匹配与大小写忽略，符合 Google 编程规范
-            var testRegexMatch = function (pattern, val) {
-                if (!pattern || !val) return false;
-                var pStr = String(pattern).trim();
-                var vStr = String(val).trim();
-                if (pStr === vStr) return true;
-                if (pStr.length > 128) {
-                    return vStr.indexOf(pStr) > -1;
-                }
-                try {
-                    var r1 = new RegExp('^' + pStr + '$', 'i');
-                    if (r1.test(vStr)) return true;
-                } catch (e) {}
-                try {
-                    var r2 = new RegExp(pStr, 'i');
-                    if (r2.test(vStr)) return true;
-                } catch (e) {}
-                return false;
-            };
+            // 正则字段严格匹配：转发到共享工具 regexStrictMatch（禁止子串/部分匹配）
+            var testRegexMatch = function (pattern, val) { return strictRegexMatch(pattern, val); };
 
             allItems.forEach(function (item) {
                 var matched = null;
@@ -1032,10 +1017,57 @@ RegexBindDialog.prototype.applyBindings = function (regexItems, panelRegexItems,
             ui.GLOBAL_CONFIG.device.hasUsedPointJson = JSON.stringify(mergedUsedPoints);
         }
     } catch (e) { }
-    if (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.device && typeof ui.saveVirvarJson === 'function') {
-        ui.saveVirvarJson(ui.GLOBAL_CONFIG.device.virvarJson);
+    // ============================================================
+    // [嵌合体 id 治理] 编辑态绑定正则控制面板时，用后端权威 dwkey 修正 virvar id 偏移
+    // 规则：id 取该 pointId 的后端 dwkey；按 pointId 去重；引用被删/被改 id 的组件重绑。
+    // 检测到改动则弹窗(改动前→改动后)确认后应用，无改动静默。
+    // 注：此为编辑态绑定流程；运行态(预览)不会进入本对话框，故运行态只显示不修复。
+    // ============================================================
+    try {
+        var _healPid2Dwkey = {};
+        var _allBindItems = regexItems.concat(panelRegexItems);
+        for (var _hi = 0; _hi < _allBindItems.length; _hi++) {
+            var _hit = _allBindItems[_hi];
+            if (_hit && _hit.matchedPoint && _hit.matchedPoint.id != null) {
+                var _hdw = _hit.matchedPoint.dwkey;
+                if (_hdw && !/^[0-9a-f-]{20,}$/i.test(_hdw)) {
+                    _healPid2Dwkey[String(_hit.matchedPoint.id)] = String(_hdw);
+                }
+            }
+        }
+        var _healPlan = computeHealPlan({
+            virvarArr: mergedVirvars,
+            pointIdToDwkey: _healPid2Dwkey,
+            graph: graph
+        });
+        if (_healPlan.hasChanges) {
+            window.console.log('[RegexBindDialog-id治理] 检测到 id 偏移, 记录变更:', _healPlan.recordChanges.length, '绑定变更:', _healPlan.bindingChanges.length);
+            renderHealPreview(_healPlan, {
+                onConfirm: async function (plan) {
+                    try {
+                        applyPlan(plan, { app: ui, graph: graph });
+                        await persistPlan(plan, ui);
+                    } catch (e3) {
+                        window.console.error('[RegexBindDialog-id治理] 应用失败:', e3);
+                    }
+                },
+                onCancel: function () {}
+            });
+        }
+    } catch (_healErr) {
+        window.console.warn('[RegexBindDialog-id治理] 异常, 已跳过:', _healErr);
     }
-    if (typeof ui.updateHasUsedPointJson === 'function') ui.updateHasUsedPointJson();
+
+    // 统一持久化入口（全画布重扫 + 防覆盖丢失守卫 + 保存）。
+    // 注：旧的 ui.saveVirvarJson 已不在当前代码中（仅存于历史 .tmp），改走统一入口，
+    // 既补齐持久化、又保证写入的是所有面板引用点位的并集。
+    if (ui.GLOBAL_CONFIG && ui.GLOBAL_CONFIG.device && typeof ui.persistUsedPoints === 'function') {
+        ui.persistUsedPoints().catch(function (e) {
+            console.error('[RegexBindDialog] 点位持久化失败:', e);
+        });
+    } else if (typeof ui.updateHasUsedPointJson === 'function') {
+        ui.updateHasUsedPointJson();
+    }
 
     // 5. 刷新面板
     try { ui.fireEvent(new mxEventObject('styleChanged', 'keys', [], 'values', [], 'cells', [])); } catch (e) { }

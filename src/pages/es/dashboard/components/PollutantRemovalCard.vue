@@ -4,11 +4,11 @@
     <div class="divider"></div>
 
     <div class="compliance-grid">
-      <div v-for="item in complianceData" :key="item.label" class="compliance-item">
+      <div v-for="item in displayCompliance" :key="item.label" class="compliance-item">
         <img :src="'/images/icons/param-' + item.label + '.png'" :alt="item.label" class="param-img" />
         <div class="compliance-info">
           <div class="compliance-label">{{ item.label }}</div>
-          <div class="compliance-pct">{{ item.percentage }}%</div>
+          <div class="compliance-pct">{{ noData ? 'N/A' : item.percentage + '%' }}</div>
         </div>
       </div>
     </div>
@@ -16,18 +16,41 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import type { MonthlyComplianceItem } from '@/api/types/ww-dashboard'
 import { getMonthlyCompliance } from '@/api/wwDashboardApi'
 
+type ComplianceRow = { label: string; value?: string | number; unit?: string; percentage: string | number }
+
 const complianceData = ref<MonthlyComplianceItem[]>([])
+const noData = ref(true)
+
+/** 无数据时保留达标情况结构的标准指标（百分比 N/A） */
+const FALLBACK_COMPLIANCE: ComplianceRow[] = [
+  { label: 'SS', percentage: 'N/A' },
+  { label: 'COD', percentage: 'N/A' },
+  { label: 'NH3-N', percentage: 'N/A' },
+  { label: 'TP', percentage: 'N/A' },
+  { label: 'TN', percentage: 'N/A' },
+  { label: 'RCL', percentage: 'N/A' },
+]
+
+const displayCompliance = computed<ComplianceRow[]>(() =>
+  noData.value ? FALLBACK_COMPLIANCE : (complianceData.value as unknown as ComplianceRow[]),
+)
 
 const loadData = async () => {
   try {
     const res = await getMonthlyCompliance()
-    if (res.code === 200) complianceData.value = res.data
+    if (res.code === 200 && res.data && res.data.length) {
+      complianceData.value = res.data
+      noData.value = false
+    } else {
+      noData.value = true
+    }
   } catch (e) {
     console.error('加载月均达标数据失败:', e)
+    noData.value = true
   }
 }
 

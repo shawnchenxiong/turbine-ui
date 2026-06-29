@@ -10,8 +10,8 @@
       <div class="flow-info">
         <div class="flow-label">进水流量</div>
         <div class="flow-value">
-          {{ inletData.flowRate }}
-          <span class="flow-unit">{{ inletData.flowUnit }}</span>
+          {{ noData ? 'N/A' : inletData.flowRate }}
+          <span class="flow-unit">{{ noData ? '' : inletData.flowUnit }}</span>
         </div>
       </div>
     </div>
@@ -25,7 +25,7 @@
         </tr>
       </thead>
       <tbody>
-        <tr v-for="m in inletData.metrics" :key="m.label">
+        <tr v-for="m in displayMetrics" :key="m.label">
           <td>{{ m.label }}</td>
           <td class="val">{{ m.value }}</td>
           <td>{{ m.unit }}</td>
@@ -36,22 +36,45 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import type { FlowSection } from '@/api/types/ww-dashboard'
 import { getInletData } from '@/api/wwDashboardApi'
+
+type MetricRow = { label: string; value: string | number; unit: string }
 
 const inletData = ref<FlowSection>({
   flowRate: 0,
   flowUnit: 'm³/h',
   metrics: [],
 })
+const noData = ref(true)
+
+/** 无数据时保留表格结构的标准指标行（值为 N/A） */
+const FALLBACK_METRICS: MetricRow[] = [
+  { label: 'PH', value: 'N/A', unit: '' },
+  { label: 'SS', value: 'N/A', unit: 'mg/L' },
+  { label: 'COD', value: 'N/A', unit: 'mg/L' },
+  { label: 'NH3-N', value: 'N/A', unit: 'mg/L' },
+  { label: 'TP', value: 'N/A', unit: 'mg/L' },
+  { label: 'TN', value: 'N/A', unit: 'mg/L' },
+]
+
+const displayMetrics = computed<MetricRow[]>(() =>
+  noData.value ? FALLBACK_METRICS : (inletData.value.metrics as MetricRow[]),
+)
 
 const loadData = async () => {
   try {
     const res = await getInletData()
-    if (res.code === 200) inletData.value = res.data
+    if (res.code === 200 && res.data && (res.data.metrics?.length || res.data.flowRate)) {
+      inletData.value = res.data
+      noData.value = false
+    } else {
+      noData.value = true
+    }
   } catch (e) {
     console.error('加载进水数据失败:', e)
+    noData.value = true
   }
 }
 

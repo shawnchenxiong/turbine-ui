@@ -24,8 +24,12 @@ export const pvMenuList = [
     name: '趋势分析',
     children: [
       { id: 'pv-data-trend-query', name: '数据趋势查询', path: '/pv/analysis/data-trend-query' },
-      { id: 'pv-energy-consumption', name: '能耗数据分析（演示）', path: '/pv/analysis/energy-consumption' },
     ],
+  },
+  {
+    id: 'pv-energy-analysis',
+    name: '能耗分析',
+    path: '/pv/analysis/energy-consumption',
   },
   {
     id: 'pv-diagnosis',
@@ -68,7 +72,6 @@ export const esMenuList = [
     name: '趋势分析',
     children: [
       { id: 'es-data-trend-query', name: '数据趋势查询', path: '/es/analysis/data-trend-query' },
-      { id: 'es-energy-consumption', name: '能耗数据分析（演示）', path: '/es/analysis/energy-consumption' },
       {
         id: 'es-device-data',
         name: '设备数据',
@@ -76,6 +79,11 @@ export const esMenuList = [
         children: [] as any[]
       },
     ],
+  },
+  {
+    id: 'es-energy-analysis',
+    name: '能耗分析',
+    path: '/es/analysis/energy-consumption',
   },
   {
     id: 'es-diagnosis',

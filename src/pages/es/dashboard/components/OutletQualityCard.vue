@@ -6,26 +6,27 @@
     </div>
     <div class="divider"></div>
 
-    <div v-for="item in qualityData" :key="item.label" class="quality-row">
+    <div v-for="item in displayQuality" :key="item.label" class="quality-row">
       <div class="q-label">{{ item.label }}</div>
       <div class="q-bar-wrap">
         <div class="q-bar-track">
-          <div class="q-bar-fill" :style="{ width: item.percentage + '%' }"></div>
+          <div class="q-bar-fill" :style="{ width: (noData ? 0 : item.percentage) + '%' }"></div>
         </div>
       </div>
-      <div class="q-value">{{ item.value }}</div>
-      <div class="q-unit">{{ item.unit }}</div>
+      <div class="q-value">{{ noData ? 'N/A' : item.value }}</div>
+      <div class="q-unit">{{ noData ? '' : item.unit }}</div>
     </div>
 
     <div class="section-title">主要污染物去除率</div>
     <div class="divider"></div>
 
     <div class="removal-grid">
-      <div v-for="item in removalFiltered" :key="item.pollutant" class="removal-item">
+      <div v-for="item in displayRemovalFiltered" :key="item.pollutant" class="removal-item">
         <div class="removal-circle">
           <svg viewBox="0 0 100 100" width="80" height="80">
             <circle cx="50" cy="50" r="42" fill="none" stroke="#163460" stroke-width="5" />
             <circle
+              v-if="!noData"
               cx="50" cy="50" r="42"
               fill="none"
               stroke="#53f8f5"
@@ -35,17 +36,17 @@
               transform="rotate(-90 50 50)"
             />
           </svg>
-          <div class="removal-pct">{{ item.rate }}%</div>
+          <div class="removal-pct">{{ noData ? 'N/A' : item.rate + '%' }}</div>
         </div>
         <div class="removal-name">{{ item.pollutant }}</div>
       </div>
     </div>
 
     <div class="compliance-row">
-      <div v-for="item in removalFiltered" :key="'c'+item.pollutant" class="compliance-item">
+      <div v-for="item in displayRemovalFiltered" :key="'c'+item.pollutant" class="compliance-item">
         <img :src="'/images/icons/param-' + item.pollutant + '.png'" :alt="item.pollutant" class="param-img" />
         <span class="compliance-text">{{ item.pollutant }}</span>
-        <span class="compliance-pct">{{ item.compliance }}%</span>
+        <span class="compliance-pct">{{ noData ? 'N/A' : item.compliance + '%' }}</span>
       </div>
     </div>
   </div>
@@ -56,17 +57,50 @@ import { ref, computed, onMounted } from 'vue'
 import type { OutletQualityItem, RemovalRateItem } from '@/api/types/ww-dashboard'
 import { getOutletQuality, getRemovalRates } from '@/api/wwDashboardApi'
 
+type QualityRow = { label: string; value: string | number; unit: string; percentage: number }
+type RemovalRow = { pollutant: string; rate: string | number; compliance: string | number }
+
 const qualityData = ref<OutletQualityItem[]>([])
 const removalData = ref<RemovalRateItem[]>([])
-const removalFiltered = computed(() => removalData.value.filter(r => r.pollutant === 'NH3-N' || r.pollutant === 'TN'))
+const noData = ref(true)
+
+/** 无数据时保留结构的标准出水指标行（值 N/A、进度 0） */
+const FALLBACK_QUALITY: QualityRow[] = [
+  { label: 'PH', value: 'N/A', unit: '', percentage: 0 },
+  { label: 'SS', value: 'N/A', unit: 'mg/L', percentage: 0 },
+  { label: 'COD', value: 'N/A', unit: 'mg/L', percentage: 0 },
+  { label: 'NH3-N', value: 'N/A', unit: 'mg/L', percentage: 0 },
+  { label: 'TP', value: 'N/A', unit: 'mg/L', percentage: 0 },
+  { label: 'TN', value: 'N/A', unit: 'mg/L', percentage: 0 },
+  { label: 'RCL', value: 'N/A', unit: 'mg/L', percentage: 0 },
+]
+/** 无数据时保留去除率环结构（NH3-N / TN） */
+const FALLBACK_REMOVAL: RemovalRow[] = [
+  { pollutant: 'NH3-N', rate: 'N/A', compliance: 'N/A' },
+  { pollutant: 'TN', rate: 'N/A', compliance: 'N/A' },
+]
+
+const displayQuality = computed<QualityRow[]>(() =>
+  noData.value ? FALLBACK_QUALITY : (qualityData.value as unknown as QualityRow[]),
+)
+const displayRemoval = computed<RemovalRow[]>(() =>
+  noData.value ? FALLBACK_REMOVAL : (removalData.value as unknown as RemovalRow[]),
+)
+const displayRemovalFiltered = computed(() =>
+  displayRemoval.value.filter(r => r.pollutant === 'NH3-N' || r.pollutant === 'TN'),
+)
 
 const loadData = async () => {
   try {
     const [qRes, rRes] = await Promise.all([getOutletQuality(), getRemovalRates()])
-    if (qRes.code === 200) qualityData.value = qRes.data
-    if (rRes.code === 200) removalData.value = rRes.data
+    const qOk = qRes.code === 200 && qRes.data && qRes.data.length
+    const rOk = rRes.code === 200 && rRes.data && rRes.data.length
+    if (qOk) qualityData.value = qRes.data
+    if (rOk) removalData.value = rRes.data
+    noData.value = !(qOk || rOk)
   } catch (e) {
     console.error('加载出水水质数据失败:', e)
+    noData.value = true
   }
 }
 

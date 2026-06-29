@@ -68,7 +68,8 @@ export const useScadaIframeStore = defineStore('scadaIframe', () => {
     const token = localStorage.getItem('token') || userStore.token || ''
     const tenantId = tenantStore.currentTenantId || localStorage.getItem('tenant_id') || '1'
 
-    let url = `${window.location.origin}${window.location.pathname}#/scada/preview?deviceId=${deviceId}`
+    // fit=cover：运行时按 object-fit:cover 等比铺满（取宽高比最大值、溢出裁切），彻底关闭滚动条且永无白边/亚像素缝隙（见 EditorUi.js chromelessResize 的 cover 分支）
+    let url = `${window.location.origin}${window.location.pathname}#/scada/preview?deviceId=${deviceId}&fit=cover`
     if (templeteId) url += `&templeteId=${templeteId}`
     url += `&tt=${token}&tenantId=${tenantId}`
     if (apiUrl) url += `&api_url=${encodeURIComponent(apiUrl)}`
