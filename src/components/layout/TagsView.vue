@@ -172,7 +172,7 @@ const closeMenu = () => {
 
 <style scoped lang="scss">
 .tags-view-container {
-  height: 34px;
+  height: 53px; /* +19px：与 header-top(62) 合计 115px，使 1920×1080 全屏下组态运行区恰为 1920×965，与 1920×965 画布 1:1 适配 */
   flex: 1;
   width: 0; /* allows flex-1 to shrink properly without overflowing */
   padding: 0 10px;
@@ -197,8 +197,8 @@ const closeMenu = () => {
       align-items: center;
       position: relative;
       cursor: pointer;
-      height: 26px;
-      line-height: 26px;
+      height: 34px;
+      line-height: 34px;
       // tech-blue style matching current header design
       border: 1px solid rgba(0, 162, 255, 0.3);
       color: rgba(255, 255, 255, 0.65);
