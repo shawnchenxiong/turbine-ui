@@ -28,7 +28,7 @@ export const pvMenuList = [
   },
   {
     id: 'pv-energy-analysis',
-    name: '能耗分析',
+    name: '能耗分析（演示）',
     path: '/pv/analysis/energy-consumption',
   },
   {
@@ -82,7 +82,7 @@ export const esMenuList = [
   },
   {
     id: 'es-energy-analysis',
-    name: '能耗分析',
+    name: '能耗分析（演示）',
     path: '/es/analysis/energy-consumption',
   },
   {

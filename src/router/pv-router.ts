@@ -91,9 +91,9 @@ export const pvRouter = {
       name: 'PvAnalysisEnergyConsumption',
       component: () => import('@/pages/pv/analysis/energy-consumption/index.vue'),
       meta: {
-        title: '能耗分析',
+        title: '能耗分析（演示）',
         requiresAuth: true,
-        breadcrumb: ['能耗分析'],
+        breadcrumb: ['能耗分析（演示）'],
       },
     },
     // 告警分析模块
