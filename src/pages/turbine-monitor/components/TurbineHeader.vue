@@ -34,7 +34,8 @@
                         <span class="menu-name">鹤问湖二期工厂</span>
                       </div>
                     </el-dropdown-item>
-                    <el-dropdown-item command="turbine" :class="{ 'is-active': true }">
+                    <!-- 暂时屏蔽多能互补场景演示下拉选项，根据业务需求进行控制 -->
+                    <el-dropdown-item v-if="false" command="turbine" :class="{ 'is-active': true }">
                       <div class="el-dropdown-item-inner">
                         <span class="menu-name">多能互补场景演示</span>
                       </div>
@@ -75,7 +76,8 @@
                         <span class="menu-name">鹤问湖二期工厂</span>
                       </div>
                     </el-dropdown-item>
-                    <el-dropdown-item command="turbine" :class="{ 'is-active': true }">
+                    <!-- 暂时屏蔽多能互补场景演示下拉选项（移动端） -->
+                    <el-dropdown-item v-if="false" command="turbine" :class="{ 'is-active': true }">
                       <div class="el-dropdown-item-inner">
                         <span class="menu-name">多能互补场景演示</span>
                       </div>

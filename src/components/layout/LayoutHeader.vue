@@ -41,7 +41,9 @@
                         <span class="menu-name">鹤问湖二期工厂</span>
                       </div>
                     </el-dropdown-item>
+                    <!-- 暂时屏蔽风力发电机监控平台下拉选项，根据业务需求进行控制 -->
                     <el-dropdown-item
+                      v-if="false"
                       command="turbine"
                       :class="{ 'is-active': route.path === '/turbine-monitor' }"
                     >
@@ -92,7 +94,9 @@
                         <span class="menu-name">鹤问湖二期工厂</span>
                       </div>
                     </el-dropdown-item>
+                    <!-- 暂时屏蔽风力发电机监控平台下拉选项（移动端） -->
                     <el-dropdown-item
+                      v-if="false"
                       command="turbine"
                       :class="{ 'is-active': route.path === '/turbine-monitor' }"
                     >
