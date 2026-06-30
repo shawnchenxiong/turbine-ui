@@ -201,6 +201,9 @@
       </div>
     </div>
 
+    <!-- ========== 节能降耗分析（演示数据） ========== -->
+    <EsavingSection />
+
     <!-- ========== 中部：昨日24小时用能趋势 ========== -->
     <div class="trend-section daily-trend-section">
       <div class="section-title-bar">
@@ -316,6 +319,7 @@ import { ref, onMounted, onBeforeUnmount, nextTick, computed } from 'vue'
 import * as echarts from 'echarts'
 import type { ECharts, EChartsOption } from 'echarts'
 import dayjs from 'dayjs'
+import EsavingSection from './EsavingSection.vue'
 
 // ========== 接口定义 ==========
 /** 能耗概览数据 */
