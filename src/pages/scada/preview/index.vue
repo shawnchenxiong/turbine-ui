@@ -96,4 +96,9 @@ body {
     margin: 0;
     padding: 0;
 }
+
+/* 抵消 mxGraph 图纸容器的默认白色背景，使边缘空余区域显示为底色 */
+.scada-preview-root .geDiagramContainer {
+    background-color: transparent !important;
+}
 </style>

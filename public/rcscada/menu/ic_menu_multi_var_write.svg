@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- 状态面板 -->
+  <rect x="20" y="8" width="32" height="42" rx="6" fill="#eaf2fe" stroke="#2f6fdb" stroke-width="2.5"/>
+  <!-- 三条状态条 -->
+  <rect x="26" y="16" width="20" height="6" rx="3" fill="#2f6fdb"/>
+  <rect x="26" y="26" width="14" height="6" rx="3" fill="#f5a623"/>
+  <rect x="26" y="36" width="20" height="6" rx="3" fill="#37c876"/>
+  <!-- 三个变量节点 -->
+  <circle cx="9" cy="19" r="3.5" fill="#2f6fdb"/>
+  <circle cx="9" cy="29" r="3.5" fill="#f5a623"/>
+  <circle cx="9" cy="39" r="3.5" fill="#37c876"/>
+  <!-- 变量 → 面板 连线 -->
+  <path d="M12.5 19 H20 M12.5 29 H20 M12.5 39 H20" fill="none" stroke="#9bb8da" stroke-width="2" stroke-linecap="round"/>
+  <!-- 下发箭头徽标 -->
+  <circle cx="49" cy="49" r="12" fill="#ffffff" stroke="#e8483a" stroke-width="2.5"/>
+  <path d="M49 42 V55 M43 49.5 L49 55 L55 49.5" fill="none" stroke="#e8483a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

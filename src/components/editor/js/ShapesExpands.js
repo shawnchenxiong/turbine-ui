@@ -107,6 +107,7 @@ import mxRc_demoTrendChart from "./expands/mxRc_demoTrendChart";
 // 脉冲控制组件 - 用于点击触发脉冲信号控制
 import mxRc_pulseControl from "./expands/mxRc_pulseControl";
 import mxRc_buttonControl from "./expands/mxRc_buttonControl";
+import mxRc_multiVarWriteControl from "./expands/mxRc_multiVarWriteControl";
 // 公式计算器组件 - 用于多变量公式计算
 import mxRc_formulaCalculator from "./expands/mxRc_formulaCalculator";
 import mxRc_panelKnob from "./expands/mxRc_panelKnob";
@@ -213,6 +214,8 @@ mxCellRenderer.registerShape(mxRc_demoTrendChart.prototype.cst.SHAPE_NAME, mxRc_
 mxCellRenderer.registerShape(mxRc_pulseControl.prototype.cst.SHAPE_NAME, mxRc_pulseControl);
 // 注册按钮控制组件
 mxCellRenderer.registerShape(mxRc_buttonControl.prototype.cst.SHAPE_NAME, mxRc_buttonControl);
+// 注册多变量下发组件
+mxCellRenderer.registerShape(mxRc_multiVarWriteControl.prototype.cst.SHAPE_NAME, mxRc_multiVarWriteControl);
 mxCellRenderer.registerShape(mxRc_panelKnob.prototype.cst.SHAPE_NAME, mxRc_panelKnob);
 mxCellRenderer.registerShape(mxRc_stepAdjuster.prototype.cst.SHAPE_NAME, mxRc_stepAdjuster);
 // 注册公式计算器组件

@@ -39,6 +39,9 @@ export const useScadaIframeStore = defineStore('scadaIframe', () => {
   /** 当前路由是否为 SCADA 组态预览路由 */
   const isScadaRouteActive = ref(false)
 
+  /** 顶部导航栏是否已折叠隐藏（组态全屏模式） */
+  const isHeaderCollapsed = ref(false)
+
   /**
    * LRU 访问顺序队列：数组末尾为最近访问的 deviceId。
    * 当缓存数量超过上限时，队列头部（最久未访问）的 iframe 将被淘汰候选。
@@ -68,8 +71,8 @@ export const useScadaIframeStore = defineStore('scadaIframe', () => {
     const token = localStorage.getItem('token') || userStore.token || ''
     const tenantId = tenantStore.currentTenantId || localStorage.getItem('tenant_id') || '1'
 
-    // fit=cover：运行时按 object-fit:cover 等比铺满（取宽高比最大值、溢出裁切），彻底关闭滚动条且永无白边/亚像素缝隙（见 EditorUi.js chromelessResize 的 cover 分支）
-    let url = `${window.location.origin}${window.location.pathname}#/scada/preview?deviceId=${deviceId}&fit=cover`
+    // fit=contain：运行时以 contain 模式等比缩放。在 1920*965 视口下（可能因滚动条或浏览器边框导致宽/高略小于设计值）保证画布完整展示，不出现任何截断，且彻底关闭滚动条。
+    let url = `${window.location.origin}${window.location.pathname}#/scada/preview?deviceId=${deviceId}&fit=contain`
     if (templeteId) url += `&templeteId=${templeteId}`
     url += `&tt=${token}&tenantId=${tenantId}`
     if (apiUrl) url += `&api_url=${encodeURIComponent(apiUrl)}`
@@ -155,11 +158,20 @@ export const useScadaIframeStore = defineStore('scadaIframe', () => {
   }
 
   /**
+   * 切换顶部导航栏的折叠/显示状态。
+   */
+  function toggleHeaderCollapse() {
+    isHeaderCollapsed.value = !isHeaderCollapsed.value
+  }
+
+  /**
    * 离开 SCADA 路由时调用。
    * 仅标记 isScadaRouteActive = false，iframe 缓存保留在 DOM 中继续运行。
+   * 同时重置折叠状态，确保切换至其他路由时导航栏处于展开状态。
    */
   function deactivate() {
     isScadaRouteActive.value = false
+    isHeaderCollapsed.value = false
     // 注意：不清除 currentDeviceId 和 iframeList，
     // 以便用户返回时能瞬间恢复显示
   }
@@ -192,6 +204,7 @@ export const useScadaIframeStore = defineStore('scadaIframe', () => {
     iframeList,
     currentDeviceId,
     isScadaRouteActive,
+    isHeaderCollapsed,
     // 计算属性
     iframeCount,
     isFull,
@@ -200,6 +213,7 @@ export const useScadaIframeStore = defineStore('scadaIframe', () => {
     getOldestIframe,
     activateIframe,
     evictOldest,
+    toggleHeaderCollapse,
     deactivate,
     removeIframe,
     clearAll,

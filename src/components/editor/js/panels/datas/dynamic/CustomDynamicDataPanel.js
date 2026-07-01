@@ -112,8 +112,8 @@ CustomDynamicDataPanel.prototype.init = function () {
         return;
     }
 
-    // 多变量状态图片特殊面板
-    if (prop.dpropKey === 'multiVarStateImageValues') {
+    // 多变量状态图片 / 多变量下发 特殊面板
+    if (prop.dpropKey === 'multiVarStateImageValues' || prop.dpropKey === 'multiVarWriteValues') {
         this.initMultiVarStatePanel();
         return;
     }
@@ -1558,6 +1558,163 @@ CustomDynamicDataPanel.prototype.initThreeAnimPanel = function () {
     }
 };
 
+/**
+ * 辅助函数：构建「下发动作」区块（多变量下发组件专用）
+ * 一组 [目标变量 + 下发值 + 输出类型 + 删除] + 添加按钮 + 下发前确认开关。
+ * @param {Array} writesArr  下发目标数组 { virvarId, value, outputType }（原址 mutate）
+ * @param {Function} getConfirm  返回 boolean（是否下发前确认）
+ * @param {Function} setConfirm  接收 boolean
+ * @param {Object} self  CustomDynamicDataPanel 实例（用于 createOnly* 与 autoSave）
+ * @returns {HTMLElement} 外层 div
+ */
+function buildWriteActionsBlock(writesArr, getConfirm, setConfirm, self) {
+    if (!Array.isArray(writesArr)) writesArr = [];
+    var wrap = document.createElement('div');
+    wrap.style.cssText = 'border-top:1px dashed #ccc;margin-top:10px;padding-top:8px;';
+
+    var header = document.createElement('div');
+    header.style.cssText = 'font-weight:bold;margin-bottom:6px;color:#444;';
+    header.innerText = '下发动作（点击组件时下发）：';
+    wrap.appendChild(header);
+
+    var listWrap = document.createElement('div');
+    listWrap.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
+    wrap.appendChild(listWrap);
+
+    var outputOptions = [
+        { key: 'numeric', title: '数值' },
+        { key: 'boolean', title: '布尔' },
+        { key: 'string', title: '字符串' }
+    ];
+
+    function makeLabel(text) {
+        var el = document.createElement('div');
+        el.style.cssText = 'font-size:12px;color:#888;margin-bottom:2px;';
+        el.innerText = text;
+        return el;
+    }
+
+    function renderRows() {
+        listWrap.innerHTML = '';
+        writesArr.forEach(function (w, idx) {
+            if (!w) return;
+            // 每个下发目标独立成卡，纵向排列，避免横向拥挤重叠
+            var card = document.createElement('div');
+            card.style.cssText = 'position:relative;border:1px solid #e0e0e0;border-radius:4px;background:#fff;padding:6px 28px 6px 6px;';
+
+            // 删除按钮（绝对定位右上角）
+            var delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.innerText = '✕';
+            delBtn.title = '删除该下发目标';
+            delBtn.style.cssText = 'position:absolute;top:4px;right:4px;width:20px;height:20px;padding:0;line-height:18px;cursor:pointer;border:none;background:transparent;color:#999;font-size:13px;';
+            mxEvent.addListener(delBtn, 'click', function () {
+                writesArr.splice(idx, 1);
+                self.autoSave();
+                renderRows();
+            });
+            card.appendChild(delBtn);
+
+            // 目标点位（整行）
+            card.appendChild(makeLabel('目标点位'));
+            var virvarCell = self.createOnlyChooseVirvarCell({
+                placeholder: '选择下发目标点位'
+            }, function () {
+                return w.virvarId;
+            }, function (virvarId, virvar /*, regexFunction */) {
+                // ChooseVirvarCell 初始化 / 切回手动模式时会用 null 调用 setValueFn，不能覆盖已有绑定
+                if (virvarId === undefined || virvarId === null || virvarId === '') return;
+                w.virvarId = virvarId;
+                // 缓存绑定元数据：下发时直接用真实 pointId/sxDeviceId锛岄伩鍏?virvarJson 不完整记录导致 pointId=0
+                if (virvar) {
+                    w.pointId = virvar.pointId || null;
+                    w.sxDeviceId = virvar.sxDeviceId || virvar.deviceId || null;
+                    w.dwkey = virvar.dwkey || null;
+                    w.address = virvar.address || null;
+                }
+                // 选择点位是离散动作：立即同步保存（immediate=true），避免切换组件/面板刷新时防抖(500ms)未触发而丢失
+                self.autoSave(null, true);
+            });
+            // 用逐项赋值而非 cssText，避免覆盖 ChooseVirvarCell 内联的 flex-direction:column 等（正则模式依赖纵向堆叠）
+            virvarCell.root.style.width = '100%';
+            virvarCell.root.style.boxSizing = 'border-box';
+            card.appendChild(virvarCell.root);
+
+            // 下发值 + 输出类型（并排）
+            var kvRow = document.createElement('div');
+            kvRow.style.cssText = 'display:flex;gap:6px;margin-top:6px;';
+
+            var valCol = document.createElement('div');
+            valCol.style.cssText = 'flex:1;min-width:0;';
+            valCol.appendChild(makeLabel('下发值'));
+            var valCell = self.createOnlyInput({
+                type: 'text',
+                textAlign: 'left',
+                placeholder: '值'
+            }, function () {
+                return w.value;
+            }, function (val) {
+                w.value = val;
+                self.autoSave();
+            });
+            valCell.root.style.width = '100%';
+            valCell.root.style.boxSizing = 'border-box';
+            valCol.appendChild(valCell.root);
+            kvRow.appendChild(valCol);
+
+            var typeCol = document.createElement('div');
+            typeCol.style.cssText = 'flex:0 0 80px;';
+            typeCol.appendChild(makeLabel('输出类型'));
+            var typeCell = self.createOnlySelect({
+                options: outputOptions
+            }, function () {
+                return w.outputType || 'numeric';
+            }, function (val) {
+                w.outputType = val.key;
+                self.autoSave();
+            });
+            typeCell.root.style.width = '100%';
+            typeCell.root.style.boxSizing = 'border-box';
+            typeCol.appendChild(typeCell.root);
+            kvRow.appendChild(typeCol);
+
+            card.appendChild(kvRow);
+            listWrap.appendChild(card);
+        });
+    }
+    renderRows();
+
+    // 添加下发变量
+    var addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.innerText = '＋ 添加下发变量';
+    addBtn.style.cssText = 'margin-top:6px;cursor:pointer;border:1px solid #ccc;background:#fafafa;border-radius:3px;padding:4px 8px;width:100%;box-sizing:border-box;';
+    mxEvent.addListener(addBtn, 'click', function () {
+        writesArr.push({ virvarId: null, value: '', outputType: 'numeric' });
+        self.autoSave();
+        renderRows();
+    });
+    wrap.appendChild(addBtn);
+
+    // 下发前确认开关
+    var confirmWrap = document.createElement('div');
+    confirmWrap.style.cssText = 'margin-top:8px;display:flex;align-items:center;gap:6px;';
+    var confirmCb = document.createElement('input');
+    confirmCb.type = 'checkbox';
+    confirmCb.checked = !!getConfirm();
+    mxEvent.addListener(confirmCb, 'change', function () {
+        setConfirm(confirmCb.checked);
+        self.autoSave();
+    });
+    var confirmLabel = document.createElement('span');
+    confirmLabel.innerText = '下发前确认';
+    confirmWrap.appendChild(confirmCb);
+    confirmWrap.appendChild(confirmLabel);
+    wrap.appendChild(confirmWrap);
+
+    return wrap;
+}
+
 CustomDynamicDataPanel.prototype.initMultiVarStatePanel = function () {
     const self = this;
     const ui = this.editorUi;
@@ -1746,6 +1903,23 @@ CustomDynamicDataPanel.prototype.initMultiVarStatePanel = function () {
     defaultImgSection.appendChild(defaultImgCell.root);
     container.appendChild(defaultImgSection);
 
+    // ── 多变量下发：默认状态（无匹配时）下发动作 ──
+    if (prop.dpropKey === 'multiVarWriteValues') {
+        var defaultWriteSection = document.createElement('div');
+        defaultWriteSection.style.cssText = 'margin-top:10px;';
+        var defaultWriteHeader = document.createElement('div');
+        defaultWriteHeader.style.cssText = 'font-weight:bold;color:#444;margin-bottom:4px;';
+        defaultWriteHeader.innerText = '默认状态下发（无匹配时点击生效）：';
+        defaultWriteSection.appendChild(defaultWriteHeader);
+        defaultWriteSection.appendChild(buildWriteActionsBlock(
+            prop.defaultWrites || (prop.defaultWrites = []),
+            function () { return prop.defaultWriteConfirm; },
+            function (v) { prop.defaultWriteConfirm = v; },
+            self
+        ));
+        container.appendChild(defaultWriteSection);
+    }
+
     // ── 条件卡片区域 ──
     const cardContainer = document.createElement('div');
     cardContainer.style.cssText = 'padding: 0 6px;';
@@ -1883,7 +2057,18 @@ CustomDynamicDataPanel.prototype.initMultiVarStatePanel = function () {
             } else {
                 for (let i = 0; i < prop.cons.length; i++) {
                     var card = document.createElement('div');
-                    card.style.cssText = 'border: 1px solid #e8e8e8; border-radius: 4px; padding: 8px; margin-bottom: 8px; background: #fafafa;';
+                    if (prop.dpropKey === 'multiVarWriteValues') {
+                        // 多变量下发：每个状态用独立配色 + 徽标 + 阴影，突出层级与不同状态
+                        var _MVW_COLORS = ['#1890ff', '#52c41a', '#fa8c16', '#722ed1', '#13c2c2', '#eb2f96'];
+                        var _mvwAccent = _MVW_COLORS[i % _MVW_COLORS.length];
+                        card.style.cssText = 'position:relative;background:#fff;border:1px solid #e3e3e3;border-left:4px solid ' + _mvwAccent + ';border-radius:6px;padding:8px 10px 10px;margin:0 0 10px 0;box-shadow:0 1px 4px rgba(0,0,0,0.07);';
+                        var _mvwBadge = document.createElement('div');
+                        _mvwBadge.style.cssText = 'display:inline-flex;align-items:center;font-size:11px;font-weight:600;color:#fff;background:' + _mvwAccent + ';padding:2px 9px;border-radius:10px;margin-bottom:6px;letter-spacing:0.5px;';
+                        _mvwBadge.textContent = '状态' + (i + 1);
+                        card.appendChild(_mvwBadge);
+                    } else {
+                        card.style.cssText = 'border: 1px solid #e8e8e8; border-radius: 4px; padding: 8px; margin-bottom: 8px; background: #fafafa;';
+                    }
 
                     // ── 状态名称 + 删除按钮 ──
                     var row1 = document.createElement('div');
@@ -1947,6 +2132,11 @@ CustomDynamicDataPanel.prototype.initMultiVarStatePanel = function () {
                     if (!prop.cons[i].valType) prop.cons[i].valType = 'image';
                     card.appendChild(buildValTypeRow(prop.cons[i], self));
 
+                    // ── 多变量下发：该状态下发动作 ──
+                    if (prop.dpropKey === 'multiVarWriteValues') {
+                        card.appendChild(buildWriteActionsBlock(prop.cons[i].writes || (prop.cons[i].writes = []), function () { return prop.cons[i].writeConfirm; }, function (v) { prop.cons[i].writeConfirm = v; }, self));
+                    }
+
                     cardContainer.appendChild(card);
                 }
             }
@@ -1962,7 +2152,18 @@ CustomDynamicDataPanel.prototype.initMultiVarStatePanel = function () {
             } else {
                 for (let i = 0; i < prop.cons.length; i++) {
                     var card = document.createElement('div');
-                    card.style.cssText = 'border: 1px solid #e8e8e8; border-radius: 4px; padding: 8px; margin-bottom: 8px; background: #fafafa;';
+                    if (prop.dpropKey === 'multiVarWriteValues') {
+                        // 多变量下发：每个状态用独立配色 + 徽标 + 阴影，突出层级与不同状态
+                        var _MVW_COLORS = ['#1890ff', '#52c41a', '#fa8c16', '#722ed1', '#13c2c2', '#eb2f96'];
+                        var _mvwAccent = _MVW_COLORS[i % _MVW_COLORS.length];
+                        card.style.cssText = 'position:relative;background:#fff;border:1px solid #e3e3e3;border-left:4px solid ' + _mvwAccent + ';border-radius:6px;padding:8px 10px 10px;margin:0 0 10px 0;box-shadow:0 1px 4px rgba(0,0,0,0.07);';
+                        var _mvwBadge = document.createElement('div');
+                        _mvwBadge.style.cssText = 'display:inline-flex;align-items:center;font-size:11px;font-weight:600;color:#fff;background:' + _mvwAccent + ';padding:2px 9px;border-radius:10px;margin-bottom:6px;letter-spacing:0.5px;';
+                        _mvwBadge.textContent = '状态' + (i + 1);
+                        card.appendChild(_mvwBadge);
+                    } else {
+                        card.style.cssText = 'border: 1px solid #e8e8e8; border-radius: 4px; padding: 8px; margin-bottom: 8px; background: #fafafa;';
+                    }
 
                     // ── 第一行：状态名称 + 删除按钮 ──
                     var row1 = document.createElement('div');
@@ -2121,6 +2322,11 @@ CustomDynamicDataPanel.prototype.initMultiVarStatePanel = function () {
                     if (!prop.cons[i].valType) prop.cons[i].valType = 'image';
                     card.appendChild(buildValTypeRow(prop.cons[i], self));
 
+                    // ── 多变量下发：该状态下发动作 ──
+                    if (prop.dpropKey === 'multiVarWriteValues') {
+                        card.appendChild(buildWriteActionsBlock(prop.cons[i].writes || (prop.cons[i].writes = []), function () { return prop.cons[i].writeConfirm; }, function (v) { prop.cons[i].writeConfirm = v; }, self));
+                    }
+
                     cardContainer.appendChild(card);
                 }
             }
@@ -2135,10 +2341,10 @@ CustomDynamicDataPanel.prototype.initMultiVarStatePanel = function () {
             if (!prop.cons) prop.cons = [];
             if (prop.logicMode) {
                 // 逻辑条件模式：新增时默认图片类型
-                prop.cons.push({ label: '', formula: '', val: null, valType: 'image', textStyle: { fontSize: 16, color: '#333333' } });
+                prop.cons.push({ label: '', formula: '', val: null, valType: 'image', textStyle: { fontSize: 16, color: '#333333' }, writes: [], writeConfirm: false });
             } else {
                 // 条件匹配模式：新增时默认图片类型
-                prop.cons.push({ virvarId: null, cot: 0, min: 0, max: null, val: null, valType: 'image', textStyle: { fontSize: 16, color: '#333333' } });
+                prop.cons.push({ virvarId: null, cot: 0, min: 0, max: null, val: null, valType: 'image', textStyle: { fontSize: 16, color: '#333333' }, writes: [], writeConfirm: false });
             }
             syncVirvarIds();
             self.autoSave();

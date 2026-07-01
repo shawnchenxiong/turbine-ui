@@ -1,6 +1,8 @@
 <template>
-  <div class="main-layout">
-    <LayoutHeader />
+  <div class="main-layout" :style="layoutStyle">
+    <transition name="header-slide">
+      <LayoutHeader v-show="!scadaStore.isHeaderCollapsed" />
+    </transition>
     <div class="main-content">
       <!--
         正常路由内容区域。
@@ -37,19 +39,75 @@
     </div>
     <!-- 浮动告警铃铛 -->
     <AlarmNotification />
+
+    <!-- 顶部布局折叠/展开浮动按钮 (仅在 SCADA 路由激活时显示) -->
+    <div 
+      v-if="scadaStore.isScadaRouteActive" 
+      class="scada-layout-toggle-btn"
+      :class="{ 'is-collapsed': scadaStore.isHeaderCollapsed }"
+      @click="scadaStore.toggleHeaderCollapse"
+      :title="scadaStore.isHeaderCollapsed ? '展开导航栏' : '收起导航栏'"
+    >
+      <el-icon>
+        <ArrowUp v-if="!scadaStore.isHeaderCollapsed" />
+        <ArrowDown v-else />
+      </el-icon>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import type { RouteLocationNormalized } from 'vue-router'
 import LayoutHeader from '@/components/layout/LayoutHeader.vue';
 import AlarmNotification from '@/components/common/AlarmNotification.vue';
 import { useScadaIframeStore } from '@/stores/scadaIframe'
+import { ArrowUp, ArrowDown } from '@element-plus/icons-vue'
 
 const route = useRoute()
 const scadaStore = useScadaIframeStore()
+
+const viewportWidth = ref(window.innerWidth)
+const viewportHeight = ref(window.innerHeight)
+
+const handleResize = () => {
+  viewportWidth.value = window.innerWidth
+  viewportHeight.value = window.innerHeight
+}
+
+onMounted(() => {
+  window.addEventListener('resize', handleResize)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('resize', handleResize)
+})
+
+/**
+ * 动态计算大屏自适应缩放样式。
+ * 当处于组态路由激活状态时，根据当前浏览器视口与设计分辨率（1920*1080，折叠时为1920*965）的比例，
+ * 对整个页面应用 CSS transform 等比缩放，彻底消除滚动条与留白边。
+ */
+const layoutStyle = computed(() => {
+  if (!scadaStore.isScadaRouteActive) {
+    return {}
+  }
+  const designWidth = 1920
+  const designHeight = scadaStore.isHeaderCollapsed ? 965 : 1080
+  const scaleX = viewportWidth.value / designWidth
+  const scaleY = viewportHeight.value / designHeight
+  return {
+    width: `${designWidth}px`,
+    height: `${designHeight}px`,
+    transform: `scale(${scaleX}, ${scaleY})`,
+    transformOrigin: '0 0',
+    position: 'fixed',
+    left: '0',
+    top: '0',
+    overflow: 'hidden'
+  }
+})
 
 /** SCADA 组态预览路由的名称集合 */
 const SCADA_ROUTE_NAMES = new Set(['PvMonitorScadaPreview', 'EsMonitorScadaPreview'])
@@ -96,7 +154,7 @@ const getRouteKey = (r: RouteLocationNormalized): string => {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #000;
+  background-color: transparent !important;
 }
 
 .scada-iframe-pool iframe {
@@ -130,6 +188,71 @@ const getRouteKey = (r: RouteLocationNormalized): string => {
 
 .main-content::-webkit-scrollbar-thumb:hover {
   background: rgba(0, 212, 255, 0.5);
+}
+
+/* 导航栏收缩/展开动画 */
+.header-slide-enter-active,
+.header-slide-leave-active {
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  max-height: 115px; /* header-top(62px) + child-menu/TagsView(53px) */
+  opacity: 1;
+  overflow: hidden;
+}
+
+.header-slide-enter-from,
+.header-slide-leave-to {
+  max-height: 0;
+  opacity: 0;
+}
+
+/* SCADA 全屏悬浮切换按钮 */
+.scada-layout-toggle-btn {
+  position: fixed;
+  top: 15px;
+  right: 20px;
+  width: 32px;
+  height: 32px;
+  background: rgba(10, 24, 45, 0.7);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(0, 212, 255, 0.4);
+  border-radius: 4px;
+  color: #00d4ff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 10000;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+
+  &:hover {
+    background: rgba(0, 212, 255, 0.2);
+    border-color: #00eaff;
+    box-shadow: 0 0 10px rgba(0, 212, 255, 0.5);
+    color: #fff;
+    transform: translateY(-2px);
+  }
+
+  &:active {
+    transform: translateY(0);
+  }
+
+  &.is-collapsed {
+    background: rgba(0, 212, 255, 0.1);
+    animation: pulse-glow 2s infinite;
+  }
+}
+
+@keyframes pulse-glow {
+  0% {
+    box-shadow: 0 0 5px rgba(0, 212, 255, 0.3);
+  }
+  50% {
+    box-shadow: 0 0 15px rgba(0, 212, 255, 0.6);
+  }
+  100% {
+    box-shadow: 0 0 5px rgba(0, 212, 255, 0.3);
+  }
 }
 </style>
 

@@ -198,6 +198,35 @@ export const StaticPointPropMap = {
         props: [],
         category: 'data',
     },
+    'multiVarWriteValues': {// 多变量下发组件 - 每个状态条件显示图片/文字，并可配置一组下发动作
+        hasSaveClear: true,
+        hasVirvar: false,                 // 每行条件独立绑定变量，与多变量组件一致
+        dpropKey: 'multiVarWriteValues',
+        virvarId: null,
+        virvarIds: [],                    // 条件变量集合（显示评估用）
+        name: '多变量下发',
+        remark: '状态条件 + 下发动作',
+        valType: 'image',                 // 每状态显示值类型：image | text
+        key: 'style:stateImage',          // 运行态写入的样式键，与多变量组件一致
+        fixed: false,
+        consType: 5,                      // 条件列表
+        hasLabelCol: true,
+        labelKeyword: '状态',
+        valDisable: false,
+        logicMode: false,                 // false=条件匹配, true=逻辑公式
+        cons: [
+            {
+                virvarId: null, cot: 0, min: 0, max: null, label: '',
+                val: null, valType: 'image', textStyle: { fontSize: 16, color: '#333333' },
+                writes: [ { virvarId: null, value: '', outputType: 'numeric' } ], // 该状态下发动作
+                writeConfirm: false
+            },
+        ],
+        defaultWrites: [ { virvarId: null, value: '', outputType: 'numeric' } ], // 无匹配默认状态下发
+        defaultWriteConfirm: false,
+        props: [],
+        category: 'data',
+    },
     'stateTextValues': {// 状态值文字
         hasSaveClear: true,
         hasVirvar: true,

@@ -164,6 +164,15 @@ router.beforeEach((to, _from, next) => {
     return
   }
 
+  // 暂时屏蔽风力发电机监控平台路由（包括大屏及各分监控页面），全部重定向到二期首页
+  if (to.path === '/turbine-monitor' || to.path.startsWith('/turbine')) {
+    next({
+      path: '/es/dashboard',
+      replace: true,
+    })
+    return
+  }
+
   // 设置页面标题
   const isTurbine = to.path.startsWith('/turbine')
   if (isTurbine) {

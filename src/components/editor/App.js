@@ -1512,6 +1512,7 @@ App.prototype.openClickListener = function () {
     // 将定制光标暴露至应用实例以供弹窗及控制面板共享，符合 Google 编程规范
     self.normalCursor = normalCursor;
     self.handCursor = handCursor;
+    window.__handCursor = handCursor;
 };
 App.prototype.getPointMetadata = function (pointKey) {
     // 1. 基础校验
@@ -1885,6 +1886,12 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
     // --- 按钮控制组件 (Button Control) Logic ---
     if (shapeName === 'mxgraph.rc.mxRc_buttonControl' && type === 'click' && !hasSingleClickEvent) {
         this.handleButtonControlClick(oneCell, cellStyle);
+        return;
+    }
+
+    // --- 多变量下发组件 (Multi-Var Write Control) Logic ---
+    if (shapeName === 'mxgraph.rc.mxRc_multiVarWriteControl' && type === 'click' && !hasSingleClickEvent) {
+        this.handleMultiVarWriteClick(oneCell, cellStyle);
         return;
     }
 
@@ -5216,7 +5223,7 @@ App.prototype._doMappingCellDprop = function (graph, oneCell) {
                         this.setDpropValueKeyData(graph, oneCell, cellStyle, rcDpropValue, displayVal);
                     } else if (rcDpropValue.consType === 5) {
                         // 多变量组件：每个条件行有独立的 virvarId
-                        if (rcDpropValue.dpropKey === 'multiVarStateImageValues') {
+                        if (rcDpropValue.dpropKey === 'multiVarStateImageValues' || rcDpropValue.dpropKey === 'multiVarWriteValues') {
                             // ===== 【多变量状态调试】入口日志 =====
                             var _debugVarValues = {};
                             var _debugVarBindings = [];
@@ -7055,6 +7062,33 @@ App.prototype._clearPulseTimers = function (cellId) {
 };
 
 /**
+ * 检查当前控制下发通道是否已连接（支持 mqtt/rc-mqtt/websocket/monitorPointData/http 五种数据源）。
+ */
+App.prototype._isControlTransportConnected = function () {
+    const dataSourceType = this.GLOBAL_CONFIG['DATA_SOURCE_TYPE'];
+    let isConnected = false;
+    if (dataSourceType === 'mqtt') {
+        isConnected = !!(this.mqttClient && this.mqttClient.connected);
+    } else if (dataSourceType === 'rc-mqtt') {
+        isConnected = !!(this.rcMqttClient && this.rcMqttClient.connected);
+    } else if (dataSourceType === 'websocket') {
+        isConnected = !!(this.websocketClient && this.websocketClient.connected);
+    } else if (dataSourceType === 'monitorPointData') {
+        // 监控点 WebSockets，如果有任何连接处于开启状态，则视为已连接
+        if (this.monitorPointClients && this.monitorPointClients.size > 0) {
+            this.monitorPointClients.forEach(function (c) {
+                if (c && c.connected) {
+                    isConnected = true;
+                }
+            });
+        }
+    } else if (dataSourceType === 'http') {
+        isConnected = !!this.httpClient;
+    }
+    return isConnected;
+};
+
+/**
  * 按钮控制组件 - 单次下发命令
  * 点击后发送一次配置的命令值到目标点位
  */
@@ -7097,28 +7131,8 @@ App.prototype.handleButtonControlClick = function (cell, cellStyle) {
         return;
     }
 
-    // 检查通信通道是否可用（资深全栈架构师设计：支持全部五种数据源连接类型）
-    const dataSourceType = this.GLOBAL_CONFIG['DATA_SOURCE_TYPE'];
-    let isConnected = false;
-    if (dataSourceType === 'mqtt') {
-        isConnected = !!(this.mqttClient && this.mqttClient.connected);
-    } else if (dataSourceType === 'rc-mqtt') {
-        isConnected = !!(this.rcMqttClient && this.rcMqttClient.connected);
-    } else if (dataSourceType === 'websocket') {
-        isConnected = !!(this.websocketClient && this.websocketClient.connected);
-    } else if (dataSourceType === 'monitorPointData') {
-        // 监控点 WebSockets，如果有任何连接处于开启状态，则视为已连接
-        if (this.monitorPointClients && this.monitorPointClients.size > 0) {
-            this.monitorPointClients.forEach(function (c) {
-                if (c && c.connected) {
-                    isConnected = true;
-                }
-            });
-        }
-    } else if (dataSourceType === 'http') {
-        isConnected = !!this.httpClient;
-    }
-    if (!isConnected) {
+    // 检查通信通道是否可用
+    if (!this._isControlTransportConnected()) {
         this.showTemporaryMessage('通信通道未连接，无法下发指令', 'error');
         return;
     }
@@ -7160,6 +7174,137 @@ App.prototype.handleButtonControlClick = function (cell, cellStyle) {
     if (!this._controlFreezeMap) this._controlFreezeMap = {};
     this._controlFreezeMap[pointKey] = Date.now() + 3000;
     this.showTemporaryMessage('指令已下发: ' + sendVal, 'success');
+};
+
+/**
+ * 多变量下发组件 - 按当前匹配状态下发
+ * 重新运行显示评估器得到当前激活状态，下发该状态的 writes[]；无匹配时下发 defaultWrites[]。
+ */
+App.prototype.handleMultiVarWriteClick = function (cell, cellStyle) {
+    const cfgStr = mxUtils.getValue(cellStyle, 'multiVarWriteValues', '');
+    if (!cfgStr) {
+        this.showTemporaryMessage('组件未配置下发数据', 'error');
+        return;
+    }
+    let cfg = null;
+    try {
+        cfg = JSON.parse(decodeURIComponent(cfgStr));
+    } catch (e) {
+        console.error('[多变量下发] 解析配置失败', e);
+        this.showTemporaryMessage('下发配置解析失败', 'error');
+        return;
+    }
+    if (!cfg) return;
+
+    // 1. 重新运行评估器，得到当前激活状态（保证下发与显示一致）
+    let activeCon = null;
+    try {
+        activeCon = cfg.logicMode
+            ? this.evaluateMultiVarLogicConditions(cfg, this.virvarValueMap)
+            : this.evaluateMultiVarConditions(cfg.cons, this.virvarValueMap);
+    } catch (e) {
+        console.error('[多变量下发] 评估当前状态失败', e);
+    }
+    const isDefault = (activeCon === null || activeCon === undefined);
+
+    // 2. 取下发目标：匹配状态用 writes[]，否则用 defaultWrites[]
+    const writes = isDefault ? (cfg.defaultWrites || []) : (activeCon.writes || []);
+    const needConfirm = isDefault ? !!cfg.defaultWriteConfirm : !!activeCon.writeConfirm;
+    const validWrites = (writes || []).filter(function (w) {
+        return w && w.virvarId && w.value !== '' && w.value !== null && w.value !== undefined;
+    });
+
+    if (validWrites.length === 0) {
+        this.showTemporaryMessage(isDefault ? '默认状态未配置下发动作' : '当前状态未配置下发动作', 'info');
+        return;
+    }
+
+    // 3. 可选确认弹窗
+    if (needConfirm) {
+        const summary = validWrites.map(function (w) {
+            return (w.virvarId || '?') + ' ← ' + w.value;
+        }).join('；');
+        if (!confirm('确定要下发以下指令吗？\n\n' + summary)) return;
+    }
+
+    // 4. 通道连接检查
+    if (!this._isControlTransportConnected()) {
+        this.showTemporaryMessage('通信通道未连接，无法下发指令', 'error');
+        return;
+    }
+
+    // 5. 逐条解析并下发
+    let sentCount = 0;
+    var _hasId = function (v) { return v !== undefined && v !== null && v !== '' && v !== 0; };
+    for (let i = 0; i < validWrites.length; i++) {
+        const w = validWrites[i];
+        // 优先用选点位时缓存的 pointId/sxDeviceId
+        let pointKey = w.dwkey || w.virvarId;
+        let pointId = w.pointId;
+        let sxDeviceId = w.sxDeviceId;
+        // 缓存缺失或不完整时：先按 virvarId 查，再按 pointKey 在全量列表里找一条带真实 pointId 的记录
+        if (!_hasId(pointId) || !_hasId(sxDeviceId)) {
+            let resolved = this.getPointInfoByVirvarId(w.virvarId);
+            if (!resolved || !_hasId(resolved.pointId)) {
+                // virvarJson 里可能存在 id=dwkey、pointId=0 的不完整记录，需按 pointKey 另找完整记录
+                const _keyStr = String(pointKey);
+                const _match = function (v) {
+                    if (!v || !_hasId(v.pointId)) return false;
+                    const pk = (Array.isArray(v.points) && v.points.length > 0) ? v.points[0] : v.dwkey;
+                    return String(pk) === _keyStr;
+                };
+                let arr = [];
+                try {
+                    const raw = this.GLOBAL_CONFIG && this.GLOBAL_CONFIG.device && this.GLOBAL_CONFIG.device.virvarJson;
+                    arr = typeof raw === 'string' ? JSON.parse(raw) : (Array.isArray(raw) ? raw : []);
+                } catch (e) { }
+                let found = arr.find(_match);
+                if (!found && this.getAllAvailableVirvarList) {
+                    try { found = this.getAllAvailableVirvarList().find(_match); } catch (e) { }
+                }
+                if (found) {
+                    resolved = {
+                        pointKey: (Array.isArray(found.points) && found.points.length > 0 ? found.points[0] : found.dwkey) || pointKey,
+                        pointId: found.pointId,
+                        sxDeviceId: found.sxDeviceId
+                    };
+                }
+            }
+            if (resolved) {
+                pointKey = resolved.pointKey || pointKey;
+                pointId = resolved.pointId;
+                sxDeviceId = resolved.sxDeviceId;
+            }
+        }
+        if (!_hasId(pointId)) {
+            console.warn('[多变量下发] 跳过：点位缺少有效 pointId virvarId=' + w.virvarId, JSON.stringify(w));
+            continue;
+        }
+
+        // outputType 值转换（与按钮控制一致）
+        let sendVal = String(w.value);
+        if (w.outputType === 'boolean') {
+            sendVal = (w.value == 1 || w.value === 'true' || w.value === '1') ? 'true' : 'false';
+        }
+
+        const command = JSON.stringify({
+            deviceId: this.GLOBAL_CONFIG.deviceId,
+            type: 'changePointValue',
+            data: { key: pointKey, value: sendVal, pointId: pointId, sxDeviceId: sxDeviceId }
+        });
+
+        this.sendReverseControlMsg(command);
+        if (!this._controlFreezeMap) this._controlFreezeMap = {};
+        this._controlFreezeMap[pointKey] = Date.now() + 3000; // 抑制 3s 内 MQTT 回声
+        sentCount++;
+    }
+
+    // 6. 结果提示
+    if (sentCount > 0) {
+        this.showTemporaryMessage('已下发 ' + sentCount + ' 条指令', 'success');
+    } else {
+        this.showTemporaryMessage('未找到有效下发点位', 'error');
+    }
 };
 
 /**

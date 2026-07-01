@@ -312,6 +312,11 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
         s = `shape=mxgraph.rc.singleImage;igDprop=commonStrokeColor;rcSprop=imageScaleMode,imageSliceH,imageSliceV,commonOpacity;rcDprop=multiVarStateImageValues;imgUrl=${multiVarDefaultImg};stateImage=;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;opacity=100;fillColor=none;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
         fns.push(this.createVertexTemplateEntry(s, 60, 60, '', '多变量组件', true, '', '', mxUtils.staticImg(multiVarDefaultImg), ''));
 
+        // 多变量下发组件 - 按多变量条件显示状态，点击向当前状态下发多个变量
+        let multiVarWriteImg = `/rcscada/menu/ic_menu_multi_var_write.svg`;
+        s = `shape=mxgraph.rc.mxRc_multiVarWriteControl;igDprop=commonStrokeColor;rcSprop=imageScaleMode,imageSliceH,imageSliceV,commonOpacity;rcDprop=multiVarWriteValues;imgUrl=${multiVarWriteImg};stateImage=;html=1;shadow=0;dashed=0;strokeWidth=1;strokeColor=none;opacity=100;fillColor=none;readonly=1;ctrlPanel=1;${mxConstants.STYLE_VERTICAL_LABEL_POSITION}=bottom;${mxConstants.STYLE_VERTICAL_ALIGN}=top;`;
+        fns.push(this.createVertexTemplateEntry(s, 60, 60, '', '多变量下发', true, '', '', mxUtils.staticImg(multiVarWriteImg), ''));
+
         defaultImg = `/rcscada/menu/ic_menu_state_text.svg`;
         s = 'text;rcDprop=stateTextValues;rcSprop=fillOpacity;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;';
         fns.push(this.createVertexTemplateEntry(s, 200, 100, '文字', '状态文字', true, '', '', mxUtils.staticImg(defaultImg), ''));

@@ -242,13 +242,14 @@
               </el-badge>
             </div>
           </el-tooltip>
-          <el-tooltip content="系统设置" placement="bottom" :show-after="500">
+          <!-- 暂时屏蔽右上角系统设置齿轮图标 -->
+          <!-- <el-tooltip content="系统设置" placement="bottom" :show-after="500">
             <div class="opt-item-div cp" @click="handleSystemSettingsClick">
               <el-icon class="toolbar-icon setting-icon" :size="18">
                 <Setting />
               </el-icon>
             </div>
-          </el-tooltip>
+          </el-tooltip> -->
           <el-tooltip content="通知" placement="bottom" :show-after="500">
             <div class="opt-item-div cp">
               <el-icon class="toolbar-icon bell-icon" :size="18">
@@ -1220,7 +1221,7 @@ onBeforeUnmount(() => {
   text-align: center;
   padding: 0;
   margin: 0;
-  margin-left: 10px;
+  margin-left: clamp(150px, 6.25vw, 120px); /* 往右移，使“综合信息”等按钮全部处于导航栏框体内 */
   min-width: 0; /* 缩放适配：允许 flex 子元素收缩 */
 }
 
@@ -1261,7 +1262,8 @@ onBeforeUnmount(() => {
 
 .new-menu-item {
   display: block;
-  width: clamp(80px, 6.2vw, 119px);
+  width: auto; /* 允许根据内容自动撑开宽度，防止文字被截断 */
+  min-width: clamp(80px, 6.2vw, 119px);
   height: 42px;
   color: rgba(255, 255, 255, 0.95);
   font-size: clamp(13px, 0.83vw, 16px);
@@ -1272,7 +1274,7 @@ onBeforeUnmount(() => {
   background-size: 100% 100%;
   transition: color 0.3s, filter 0.3s, transform 0.3s, box-shadow 0.3s;
   position: relative;
-  padding: 0;
+  padding: 0 clamp(10px, 0.8vw, 18px); /* 给左右两侧留出安全间距 */
   margin: 0;
   white-space: nowrap;
   overflow: hidden;

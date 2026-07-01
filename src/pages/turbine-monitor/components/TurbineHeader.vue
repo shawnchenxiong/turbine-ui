@@ -175,13 +175,14 @@
               </el-badge>
             </div>
           </el-tooltip>
-          <el-tooltip content="系统设置" placement="bottom" :show-after="500">
+          <!-- 暂时屏蔽右上角系统设置齿轮图标 -->
+          <!-- <el-tooltip content="系统设置" placement="bottom" :show-after="500">
             <div class="opt-item-div cp" @click="handleSystemSettingsClick">
               <el-icon class="toolbar-icon setting-icon" :size="18">
                 <Setting />
               </el-icon>
             </div>
-          </el-tooltip>
+          </el-tooltip> -->
           <el-tooltip content="通知" placement="bottom" :show-after="500">
             <div class="opt-item-div cp">
               <el-icon class="toolbar-icon bell-icon" :size="18">
