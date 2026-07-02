@@ -84,8 +84,6 @@ const fetchReportContent = async (id: string) => {
           `headers: { 'Content-Type': 'application/json', 'X-Access-Token': '${token}', 'tenant-id': '${tenantId}' }`)
         
         htmlContent.value = content
-      } else {
-        ElMessage.error('报表内容为空')
       }
     } else {
       ElMessage.error(res.data.message || '获取报表内容失败')
