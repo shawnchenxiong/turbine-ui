@@ -86,21 +86,19 @@ onUnmounted(() => {
 
 /**
  * 动态计算大屏自适应缩放样式。
- * 当处于组态路由激活状态时，根据当前浏览器视口与设计分辨率（1920*1080，折叠时为1920*965）的比例，
- * 对整个页面应用 CSS transform 等比缩放，彻底消除滚动条与留白边。
+ * 统一所有页面（组态与非组态）的大屏自适应规则，根据当前浏览器视口与设计分辨率（1920*1080，折叠时为1920*965）的比例，
+ * 对整个页面应用 CSS transform 等比缩放，确保整个系统主界面布局保持 100% 统一，并彻底消除滚动条与留白边。
  */
 const layoutStyle = computed(() => {
-  if (!scadaStore.isScadaRouteActive) {
-    return {}
-  }
   const designWidth = 1920
-  const designHeight = scadaStore.isHeaderCollapsed ? 965 : 1080
-  const scaleX = viewportWidth.value / designWidth
-  const scaleY = viewportHeight.value / designHeight
+  const scale = viewportWidth.value / designWidth
+  // 采用基于 1920 坐标系的等比例 uniform scale 缩放，
+  // 彻底防止窗口模式（带浏览器标签与地址栏）下纵向被强行压扁变形
+  const layoutHeight = viewportHeight.value / scale
   return {
     width: `${designWidth}px`,
-    height: `${designHeight}px`,
-    transform: `scale(${scaleX}, ${scaleY})`,
+    height: `${layoutHeight}px`,
+    transform: `scale(${scale})`,
     transformOrigin: '0 0',
     position: 'fixed',
     left: '0',
@@ -125,8 +123,8 @@ const getRouteKey = (r: RouteLocationNormalized): string => {
 
 <style scoped>
 .main-layout {
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
   display: flex;
   flex-direction: column;
   background: url('/images/layout/background.png') no-repeat center center;

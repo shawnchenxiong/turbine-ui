@@ -200,7 +200,7 @@ onBeforeUnmount(() => {
 <style scoped lang="scss">
 .device-monitor-layout {
   width: 100%;
-  max-width: 100vw;
+  max-width: 100%;
   height: 100%;
   min-height: 0;
   display: flex;
@@ -223,8 +223,8 @@ onBeforeUnmount(() => {
 }
 
 .left-panel {
-  /* 缩放适配：从固定 240px 改为弹性宽度 */
-  width: clamp(180px, 12.5vw, 260px);
+  /* 增加 2/3 宽度：从原 ~200px 扩大至 330px 左右，使监控点树与文本舒适展示 */
+  width: clamp(280px, 18vw, 360px);
   height: 100%;
   flex-shrink: 0;
   position: relative;

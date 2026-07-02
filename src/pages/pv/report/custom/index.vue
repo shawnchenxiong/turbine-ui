@@ -80,9 +80,38 @@ const fetchReportContent = async (id: string) => {
         // 给 iframe 中的 fetch 注入 X-Access-Token 和 tenant-id，解决 401 失败问题
         const token = localStorage.getItem('token') || localStorage.getItem('Access-Token') || ''
         const tenantId = localStorage.getItem('tenant_id') || '0'
-        content = content.replace(/headers:\s*\{\s*['"]?Content-Type['"]?\s*:\s*['"]application\/json['"]\s*\}/g, 
-          `headers: { 'Content-Type': 'application/json', 'X-Access-Token': '${token}', 'tenant-id': '${tenantId}' }`)
-        
+        // 注入 1920*1080 专用的 UI 自适应重置 CSS，覆盖原本 2560*1600 设计下硬编码的宽度限制，消除右侧留白
+        const adaptationStyle = `<style>
+          html, body {
+            width: 100% !important;
+            min-width: 100% !important;
+            max-width: 100% !important;
+            height: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            overflow-x: auto !important;
+            background-color: #fff !important;
+            box-sizing: border-box !important;
+          }
+          .report-container, .page-container, table, div, section {
+            max-width: 100% !important;
+            box-sizing: border-box !important;
+          }
+          /* 将原 2560*1600 下硬编码的 1350px/1400px/1500px/1600px/2000px/2560px 宽度统一重置为 100% 填满视口 */
+          *[style*="width: 2560px"], *[style*="width:2560px"],
+          *[style*="width: 2000px"], *[style*="width:2000px"],
+          *[style*="width: 1800px"], *[style*="width:1800px"],
+          *[style*="width: 1600px"], *[style*="width:1600px"],
+          *[style*="width: 1500px"], *[style*="width:1500px"],
+          *[style*="width: 1400px"], *[style*="width:1400px"],
+          *[style*="width: 1350px"], *[style*="width:1350px"],
+          *[style*="width: 1300px"], *[style*="width:1300px"] {
+            width: 100% !important;
+            max-width: 100% !important;
+          }
+        </style>`
+        content = adaptationStyle + content
+
         htmlContent.value = content
       } else {
         ElMessage.error('报表内容为空')

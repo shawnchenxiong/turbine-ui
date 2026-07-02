@@ -122,7 +122,9 @@ import InOutTrendChart from './components/InOutTrendChart.vue'
 .right-panel {
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
   gap: 6px;
+  height: 100%;
 }
 
 @media (max-width: 768px) {

@@ -323,13 +323,13 @@
   /* 默认未激活：源站纯蓝色 rgb(96,174,254)；激活由下方 is-active 控制为白色 */
   .el-dropdown-menu__item {
     color: rgb(96, 174, 254) !important;
-    font-size: 18px !important; // 放大字体
+    font-size: 16px !important; // 适当调大字号为 16px，清晰易读
     font-weight: 400 !important;
     padding: 0 !important; // 统一由内层 .el-dropdown-item-inner 控制左右 7.6562px
-    line-height: 42px !important; // 增加行高以适应较大字体
+    line-height: 36px !important; // 调整行高为 36px，使一屏精准展示 12 条左右信息
     transition: all 0.2s;
-    border-top: 1px solid rgba(255, 255, 255, 0.8) !important;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.8) !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.4) !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.4) !important;
     border-left: none !important;
     border-right: none !important;
     margin-top: -1px; // 重叠相邻边框
@@ -347,7 +347,7 @@
   .el-dropdown-item-inner {
     padding: 0 7.6562px; // 原站点精确值（左右对齐统一从这里控制）
     width: 100%;
-    line-height: 42px; // 与父级保持一致
+    line-height: 36px; // 与父级保持一致
     text-align: center; // 保证内容居中
   }
 
@@ -463,8 +463,8 @@
   display: block;
   /* 针对某些设备像素比出现的1px拼缝，做轻微位移与偏移扩展 */
   position: relative;
-  /* 限制最大高度并添加滚动条，防止菜单过长顶没主导航栏 */
-  max-height: 50vh;
+  /* 限制最大高度为 440px (36px * 12 = 432px)，一屏舒适呈现 12 条项目 */
+  max-height: 440px;
   overflow-y: auto;
 }
 

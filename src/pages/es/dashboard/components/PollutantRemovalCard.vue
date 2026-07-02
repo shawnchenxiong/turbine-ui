@@ -63,7 +63,7 @@ onMounted(loadData)
   border: 1px solid #163460;
   border-radius: 4px;
   padding: 8px 10px;
-  margin-bottom: 6px;
+  margin-bottom: 0;
 }
 
 .section-title {

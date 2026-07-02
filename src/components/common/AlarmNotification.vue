@@ -1,9 +1,11 @@
 <template>
-  <!-- 可拖拽的浮动铃铛 -->
+  <!-- 可拖拽的浮动告警通知气泡 -->
   <div
+    v-if="systemStore.isAlarmBellVisible"
     class="floating-alarm-bell"
     :style="{ left: position.x + 'px', top: position.y + 'px' }"
     @mousedown="handleMouseDown"
+    @contextmenu.prevent="handleContextMenu"
   >
     <!-- 铃铛按钮 -->
     <el-badge :value="totalBadgeCount" :max="99" :hidden="totalBadgeCount === 0" class="bell-badge">
@@ -13,12 +15,13 @@
         @click.stop="togglePopover"
         class="bell-button"
         size="large"
+        title="点击展开/收起，右键可最小化隐藏到右上角"
       />
     </el-badge>
 
     <!-- 告警/消息弹窗 -->
     <Transition name="alarm-fade">
-      <div v-if="showPopover" class="alarm-popover" @mousedown.stop>
+      <div v-if="systemStore.showAlarmPopover" class="alarm-popover" @mousedown.stop @contextmenu.prevent="handleContextMenu">
         <div class="popover-header">
           <div class="header-tabs">
             <span
@@ -42,8 +45,11 @@
             <el-button text @click="handleGoToPage" class="goto-list-btn" size="small">
               {{ activeTab === 'alarm' ? '告警列表' : '消息中心' }}
             </el-button>
-            <el-button v-if="activeTab === 'alarm'" text @click="handleClearAll" class="clear-btn" size="small">
+            <el-button v-if="activeTab === 'alarm'" text @click="handleClearAll" class="clear-btn" size="small" title="清空视图">
               <el-icon><Delete /></el-icon>
+            </el-button>
+            <el-button text @click="systemStore.hideAlarmNotification()" class="close-btn" size="small" title="最小化隐藏到右上角铃铛">
+              <el-icon><Close /></el-icon>
             </el-button>
           </div>
         </div>
@@ -142,19 +148,51 @@
       </div>
     </Transition>
 
+    <!-- 右键选项菜单弹窗 -->
+    <Transition name="alarm-fade">
+      <div
+        v-if="showContextMenu"
+        class="alarm-context-menu"
+        @mousedown.stop
+        @click.stop
+      >
+        <div class="context-menu-title">
+          <span>通知选项</span>
+          <el-icon class="close-icon cp" @click="showContextMenu = false"><Close /></el-icon>
+        </div>
+        <div class="context-menu-item close-item" @click="handleConfirmClose">
+          <el-icon><Close /></el-icon>
+          <span>关闭并隐藏气泡</span>
+        </div>
+        <div class="context-menu-item" @click="handleGoToPage">
+          <el-icon><View /></el-icon>
+          <span>查看告警中心</span>
+        </div>
+        <div class="context-menu-item cancel-item" @click="showContextMenu = false">
+          <span>取消</span>
+        </div>
+      </div>
+    </Transition>
+
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Bell, Delete, Loading } from '@element-plus/icons-vue'
+import { Bell, Delete, Loading, Close, View } from '@element-plus/icons-vue'
 import request from '@/utils/request'
 import { getMessageList, getMessageStatistics, markMessageAsRead } from '@/api/common/messageCenterApi'
 import type { Message } from '@/api/types/message-center'
+import { useSystemStore } from '@/stores/system'
+import { useScadaIframeStore } from '@/stores/scadaIframe'
 
 const router = useRouter()
 const route = useRoute()
+const systemStore = useSystemStore()
+const scadaStore = useScadaIframeStore()
+
+const showContextMenu = ref(false)
 
 // 告警数据类型
 interface DeviceLogItem {
@@ -218,20 +256,6 @@ const checkIsMobile = () => {
 }
 
 let resizeTimer: number | null = null
-const handleResize = () => {
-  if (resizeTimer) clearTimeout(resizeTimer)
-  resizeTimer = window.setTimeout(() => {
-    checkIsMobile()
-    const buttonSize = 50
-    const maxX = window.innerWidth - buttonSize - 4
-    const maxY = window.innerHeight - buttonSize - 4
-
-    position.value = {
-      x: Math.min(Math.max(0, position.value.x), maxX),
-      y: Math.min(Math.max(0, position.value.y), maxY)
-    }
-  }, 100)
-}
 
 // 处理滚动事件
 const handleScroll = (scrollInfo: { scrollTop: number; scrollLeft: number }) => {
@@ -261,12 +285,12 @@ const getAlarmLevelNumber = (level: number | string): number => {
 
 const togglePopover = () => {
   if (!isDragging.value) {
-    showPopover.value = !showPopover.value
-    if (showPopover.value && alarmList.value.length === 0) {
+    systemStore.toggleAlarmPopover()
+    if (systemStore.showAlarmPopover && alarmList.value.length === 0) {
       resetPagination()
       loadAlarmData()
     }
-    if (showPopover.value && messageList.value.length === 0) {
+    if (systemStore.showAlarmPopover && messageList.value.length === 0) {
       loadNotificationData()
     }
   }
@@ -287,7 +311,7 @@ const currentPrefix = computed(() => {
 
 // 告警点击
 const handleAlarmClick = (alarm: DeviceLogItem) => {
-  showPopover.value = false
+  systemStore.showAlarmPopover = false
   if (alarm.isConfirm === 0) {
     router.push(`${currentPrefix.value}/diagnosis/alarm-realtime`)
   } else {
@@ -297,7 +321,7 @@ const handleAlarmClick = (alarm: DeviceLogItem) => {
 
 // 消息点击 -> 标记已读 + 跳转消息中心
 const handleMsgClick = async (msg: Message) => {
-  showPopover.value = false
+  systemStore.showAlarmPopover = false
   try {
     await markMessageAsRead(msg.id)
   } catch (e) {
@@ -309,7 +333,7 @@ const handleMsgClick = async (msg: Message) => {
 
 // 前往告警列表或消息中心
 const handleGoToPage = () => {
-  showPopover.value = false
+  systemStore.showAlarmPopover = false
   if (activeTab.value === 'alarm') {
     router.push(`${currentPrefix.value}/diagnosis/alarm-history`)
   } else {
@@ -319,7 +343,7 @@ const handleGoToPage = () => {
 
 const handleClearAll = () => {
   alarmList.value = []
-  showPopover.value = false
+  systemStore.showAlarmPopover = false
 }
 
 const loadMore = async () => {
@@ -464,7 +488,7 @@ const loadNotificationData = async () => {
 
 const startAutoRefresh = () => {
   refreshTimer = window.setInterval(() => {
-    if (!showPopover.value) {
+    if (!systemStore.showAlarmPopover) {
       resetPagination()
       loadAlarmData()
       loadNotificationData()
@@ -479,13 +503,69 @@ const stopAutoRefresh = () => {
   }
 }
 
-// 拖拽处理
-const handleMouseDown = (e: MouseEvent) => {
-  isDragging.value = false
-  dragStart.value = {
-    x: e.clientX - position.value.x,
-    y: e.clientY - position.value.y
+// 获取当前大屏设计高度 (1080 或 965)
+const getDesignHeight = () => {
+  return scadaStore.isHeaderCollapsed ? 965 : 1080
+}
+
+const dragStartMouse = ref({ x: 0, y: 0 })
+const dragStartPos = ref({ x: 0, y: 0 })
+
+const handleResize = () => {
+  if (resizeTimer) clearTimeout(resizeTimer)
+  resizeTimer = window.setTimeout(() => {
+    checkIsMobile()
+    const buttonSize = 50
+    const designHeight = getDesignHeight()
+    const maxX = 1920 - buttonSize - 10
+    const maxY = designHeight - buttonSize - 10
+
+    position.value = {
+      x: Math.min(Math.max(10, position.value.x), maxX),
+      y: Math.min(Math.max(10, position.value.y), maxY)
+    }
+  }, 100)
+}
+
+// 默认定位在页面右下角
+const initPosition = () => {
+  const buttonSize = 50
+  const margin = 30
+  const designHeight = getDesignHeight()
+  position.value = {
+    x: 1920 - buttonSize - margin,
+    y: designHeight - buttonSize - margin
   }
+}
+
+// 右键点击弹出/收起右键快捷选项菜单
+const handleContextMenu = (e: MouseEvent) => {
+  e.preventDefault()
+  e.stopPropagation()
+  showContextMenu.value = !showContextMenu.value
+}
+
+// 确认关闭/最小化隐藏气泡
+const handleConfirmClose = () => {
+  showContextMenu.value = false
+  systemStore.hideAlarmNotification()
+}
+
+// 点击空白区域自动收起右键菜单
+const handleOutsideClick = (e: MouseEvent) => {
+  if (e && e.button !== 0) return
+  showContextMenu.value = false
+}
+
+// 拖拽处理（解算大屏 transform scale 坐标系）
+const handleMouseDown = (e: MouseEvent) => {
+  if (e.button === 2) {
+    // 右键交由 @contextmenu.prevent="handleContextMenu" 统一处理，避免重复触发 toggle
+    return
+  }
+  isDragging.value = false
+  dragStartMouse.value = { x: e.clientX, y: e.clientY }
+  dragStartPos.value = { x: position.value.x, y: position.value.y }
 
   document.addEventListener('mousemove', handleMouseMove)
   document.addEventListener('mouseup', handleMouseUp)
@@ -493,18 +573,25 @@ const handleMouseDown = (e: MouseEvent) => {
 
 const handleMouseMove = (e: MouseEvent) => {
   isDragging.value = true
-  showPopover.value = false
+  systemStore.showAlarmPopover = false
+  showContextMenu.value = false
 
-  const newX = e.clientX - dragStart.value.x
-  const newY = e.clientY - dragStart.value.y
+  const scale = window.innerWidth / 1920
+  const currentLayoutHeight = window.innerHeight / scale
+
+  const deltaX = (e.clientX - dragStartMouse.value.x) / scale
+  const deltaY = (e.clientY - dragStartMouse.value.y) / scale
+
+  const newX = dragStartPos.value.x + deltaX
+  const newY = dragStartPos.value.y + deltaY
 
   const buttonSize = 50
-  const maxX = window.innerWidth - buttonSize - 4
-  const maxY = window.innerHeight - buttonSize - 4
+  const maxX = 1920 - buttonSize - 10
+  const maxY = currentLayoutHeight - buttonSize - 10
 
   position.value = {
-    x: Math.max(0, Math.min(newX, maxX)),
-    y: Math.max(0, Math.min(newY, maxY))
+    x: Math.max(10, Math.min(newX, maxX)),
+    y: Math.max(10, Math.min(newY, maxY))
   }
 }
 
@@ -517,21 +604,17 @@ const handleMouseUp = () => {
   }, 100)
 }
 
-const initPosition = () => {
-  const buttonSize = 50
-  const margin = 25
-  position.value = {
-    x: window.innerWidth - buttonSize - margin,
-    y: window.innerHeight - buttonSize - margin
-  }
-}
-
 // 切换到消息 tab 时加载数据
 watch(activeTab, (val) => {
   if (val === 'message' && messageList.value.length === 0) {
     loadNotificationData()
   }
 })
+
+// 实时同步未读数到全局 systemStore
+watch(totalBadgeCount, (val) => {
+  systemStore.unreadAlarmCount = val
+}, { immediate: true })
 
 onMounted(() => {
   checkIsMobile()
@@ -542,6 +625,7 @@ onMounted(() => {
   startAutoRefresh()
 
   window.addEventListener('resize', handleResize)
+  window.addEventListener('click', handleOutsideClick)
 })
 
 onUnmounted(() => {
@@ -549,6 +633,7 @@ onUnmounted(() => {
   document.removeEventListener('mousemove', handleMouseMove)
   document.removeEventListener('mouseup', handleMouseUp)
   window.removeEventListener('resize', handleResize)
+  window.removeEventListener('click', handleOutsideClick)
 
   if (resizeTimer) {
     clearTimeout(resizeTimer)
@@ -867,6 +952,74 @@ onUnmounted(() => {
       }
     }
 
+  }
+
+  .alarm-context-menu {
+    position: absolute;
+    bottom: calc(100% + 10px);
+    right: 0;
+    width: 160px;
+    background: rgba(10, 24, 45, 0.95);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(0, 212, 255, 0.4);
+    border-radius: 8px;
+    padding: 8px 0;
+    box-shadow: 0 8px 25px rgba(0, 0, 0, 0.6);
+    z-index: 10000;
+
+    .context-menu-title {
+      padding: 4px 12px 8px;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.5);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 4px;
+
+      .close-icon:hover {
+        color: #ff4444;
+      }
+    }
+
+    .context-menu-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.9);
+      cursor: pointer;
+      transition: all 0.2s;
+
+      &:hover {
+        background: rgba(0, 212, 255, 0.15);
+        color: #00d4ff;
+      }
+
+      &.close-item {
+        color: #ff4444;
+
+        &:hover {
+          background: rgba(255, 68, 68, 0.15);
+          color: #ff6666;
+        }
+      }
+
+      &.cancel-item {
+        justify-content: center;
+        color: rgba(255, 255, 255, 0.5);
+        font-size: 12px;
+        border-top: 1px solid rgba(255, 255, 255, 0.05);
+        margin-top: 4px;
+        padding-top: 6px;
+
+        &:hover {
+          color: #fff;
+          background: transparent;
+        }
+      }
+    }
   }
 }
 

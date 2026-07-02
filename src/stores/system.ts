@@ -157,10 +157,40 @@ export const useSystemStore = defineStore('system', () => {
     return !currentSystemType.value && !isInitialized.value
   })
 
+  // 告警通知气泡与面板状态
+  const isAlarmBellVisible = ref(true)
+  const showAlarmPopover = ref(false)
+  const unreadAlarmCount = ref(0)
+
+  /** 开启/取消隐藏告警通知，并自动弹窗 */
+  const openAlarmNotification = () => {
+    isAlarmBellVisible.value = true
+    showAlarmPopover.value = true
+  }
+
+  /** 关闭/隐藏告警通知气泡与弹窗 */
+  const hideAlarmNotification = () => {
+    isAlarmBellVisible.value = false
+    showAlarmPopover.value = false
+  }
+
+  /** 仅切换/反转弹窗显示 */
+  const toggleAlarmPopover = () => {
+    if (!isAlarmBellVisible.value) {
+      isAlarmBellVisible.value = true
+      showAlarmPopover.value = true
+    } else {
+      showAlarmPopover.value = !showAlarmPopover.value
+    }
+  }
+
   return {
     // State
     currentSystemType,
     isInitialized,
+    isAlarmBellVisible,
+    showAlarmPopover,
+    unreadAlarmCount,
 
     // Getters
     currentSystem,
@@ -176,5 +206,8 @@ export const useSystemStore = defineStore('system', () => {
     clearSystem,
     getSystemConfig,
     getAllSystemsConfig,
+    openAlarmNotification,
+    hideAlarmNotification,
+    toggleAlarmPopover
   }
 })

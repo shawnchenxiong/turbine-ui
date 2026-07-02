@@ -124,4 +124,31 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
+/* ====================
+   1920*1080 视口全屏自适应与重置
+==================== */
+.router-content,
+.device-monitor-layout,
+.right-panel,
+.right-panel-content,
+.page-container,
+.content-container,
+.table-container,
+.card-container {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* 避免硬编码固定宽度的老页面留白 */
+*[style*="width: 2560px"], *[style*="width:2560px"],
+*[style*="width: 2000px"], *[style*="width:2000px"],
+*[style*="width: 1800px"], *[style*="width:1800px"],
+*[style*="width: 1600px"], *[style*="width:1600px"],
+*[style*="width: 1500px"], *[style*="width:1500px"],
+*[style*="width: 1400px"], *[style*="width:1400px"],
+*[style*="width: 1350px"], *[style*="width:1350px"] {
+  max-width: 100% !important;
+}
+
 

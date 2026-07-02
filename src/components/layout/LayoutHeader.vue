@@ -8,6 +8,7 @@
           <!-- PC端Logo系统切换下拉菜单 -->
           <div v-if="!isMobile" class="logo-dropdown-wrapper">
             <el-dropdown 
+              :teleported="false"
               @command="handleSystemSwitch"
               trigger="hover"
               class="logo-system-dropdown"
@@ -136,6 +137,7 @@
                 @mouseenter="handleTopMenuEnter(menu.id)"
               >
                 <el-dropdown 
+                  :teleported="false"
                   :ref="el => setMenuDropdownRef(menu.id, el)"
                   trigger="hover"
                   @command="handleCommand"
@@ -156,7 +158,12 @@
                     <el-dropdown-menu class="new-dropdown-menu">
                       <div class="drop-menu-top"></div>
                       <div class="drop-menu-center">
-                        <template v-for="child in menu.children" :key="child.id">
+                        <!-- 子菜单数据读取中提示 -->
+                        <div v-if="menu.children.length === 0" class="menu-loading-tip">
+                          <el-icon class="is-loading"><Loading /></el-icon>
+                          <span>读取中...</span>
+                        </div>
+                        <template v-else v-for="child in menu.children" :key="child.id">
                           <!-- 没有三级菜单的项目 -->
                           <el-dropdown-item 
                             v-if="!child.children"
@@ -225,6 +232,15 @@
 
         <!-- 右侧工具栏 -->
         <div class="top-opt-content">
+          <!-- 全屏/窗口化切换按钮（位于综合信息左侧） -->
+          <el-tooltip :content="isFullScreen ? '退出全屏' : '全屏显示'" placement="bottom" :show-after="500">
+            <div class="opt-item-div cp" @click="toggleFullScreen">
+              <el-icon class="toolbar-icon fullscreen-icon" :size="18">
+                <FullScreen />
+              </el-icon>
+            </div>
+          </el-tooltip>
+          <!-- 综合信息 -->
           <el-tooltip content="综合信息" placement="bottom" :show-after="500">
             <div class="opt-item-div cp" @click="goHome">
               <el-icon class="toolbar-icon home-icon" :size="18">
@@ -250,11 +266,13 @@
               </el-icon>
             </div>
           </el-tooltip> -->
-          <el-tooltip content="通知" placement="bottom" :show-after="500">
-            <div class="opt-item-div cp">
-              <el-icon class="toolbar-icon bell-icon" :size="18">
-                <Bell />
-              </el-icon>
+          <el-tooltip content="告警与消息通知" placement="bottom" :show-after="500">
+            <div class="opt-item-div cp" @click="systemStore.openAlarmNotification()">
+              <el-badge :value="systemStore.unreadAlarmCount" :max="99" :hidden="systemStore.unreadAlarmCount === 0">
+                <el-icon class="toolbar-icon bell-icon" :size="18">
+                  <Bell />
+                </el-icon>
+              </el-badge>
             </div>
           </el-tooltip>
 
@@ -262,7 +280,7 @@
           
           <!-- 用户下拉菜单 -->
           <div class="opt-item-div logout">
-            <el-dropdown @command="handleCommand" class="logout-drop">
+            <el-dropdown :teleported="false" @command="handleCommand" class="logout-drop">
               <div class="avatar-wrapper el-dropdown-selfdefine">
                 <el-avatar 
                   size="small" 
@@ -421,7 +439,7 @@ import { useUserStore } from '@/stores/user'
 import { useSystemStore } from '@/stores/system'
 import { useTenantStore } from '@/stores/tenant'
 import { ElMessageBox, ElMessage } from 'element-plus'
-import { Message, ArrowRight, HomeFilled, Setting, Bell, ArrowDown, Menu as MenuIcon, Close, SwitchButton } from '@element-plus/icons-vue'
+import { Message, ArrowRight, HomeFilled, Setting, Bell, ArrowDown, Menu as MenuIcon, Close, SwitchButton, FullScreen, Loading } from '@element-plus/icons-vue'
 import MessageCenter from '@/components/common/MessageCenter.vue'
 import ScadaSortDialog from '@/components/common/ScadaSortDialog.vue'
 import TagsView from '@/components/layout/TagsView.vue'
@@ -515,9 +533,14 @@ const setMenuDropdownRef = (id: string, el: any) => {
   }
 }
 
+// 动态菜单加载状态
+const isScadaLoading = ref(true)
+const isReportLoading = ref(true)
+
 // 获取服务器组态列表（一期 SCADA 菜单）
 const scadaMenus = ref<any[]>([])
 const fetchScadaList = async () => {
+  isScadaLoading.value = true
   try {
     const res = await getScadaList()
     if (res.data && (res.data.code === 0 || res.data.code === 200 || res.data.success)) {
@@ -529,12 +552,15 @@ const fetchScadaList = async () => {
     }
   } catch (error) {
     console.error('获取组态列表失败:', error)
+  } finally {
+    isScadaLoading.value = false
   }
 }
 
 // 获取动态报表列表
 const reportMenus = ref<any[]>([])
 const fetchReportList = async () => {
+  isReportLoading.value = true
   try {
     const res = await getReportOptions()
     if (res.data && (res.data.code === 0 || res.data.code === 200 || res.data.success)) {
@@ -542,6 +568,8 @@ const fetchReportList = async () => {
     }
   } catch (error) {
     console.error('获取报表列表失败:', error)
+  } finally {
+    isReportLoading.value = false
   }
 }
 
@@ -594,43 +622,45 @@ const menuList = computed(() => {
     }
   }
 
-  // === 一期和二期系统：统一追加 SCADA 组态菜单与排序选项 ===
-  if (systemStore.isPVSystem) {
-    for (const menu of finalMenu) {
-      if (menu.id === 'pv-monitor') {
-        if (!menu.children) menu.children = []
-        scadaMenus.value.forEach((scada: any) => {
-          menu.children.push({
-            id: `scada-${scada.id}`,
-            name: scada.name,
-            path: `/pv/monitor/scada/${scada.id}?templeteId=${scada.templeteId || ''}&title=${encodeURIComponent(scada.name)}`
+  // === 一期和二期系统：统一追加 SCADA 组态菜单与排序选项（仅在数据非加载中状态下注入） ===
+  if (!isScadaLoading.value) {
+    if (systemStore.isPVSystem) {
+      for (const menu of finalMenu) {
+        if (menu.id === 'pv-monitor') {
+          if (!menu.children) menu.children = []
+          scadaMenus.value.forEach((scada: any) => {
+            menu.children.push({
+              id: `scada-${scada.id}`,
+              name: scada.name,
+              path: `/pv/monitor/scada/${scada.id}?templeteId=${scada.templeteId || ''}&title=${encodeURIComponent(scada.name)}`
+            })
           })
-        })
-        menu.children.push({
-          id: 'scada-sort-trigger',
-          name: '菜单排序',
-          path: '#scada-sort'
-        })
-        break
+          menu.children.push({
+            id: 'scada-sort-trigger',
+            name: '菜单排序',
+            path: '#scada-sort'
+          })
+          break
+        }
       }
-    }
-  } else if (systemStore.isESSystem) {
-    for (const menu of finalMenu) {
-      if (menu.id === 'es-monitor') {
-        if (!menu.children) menu.children = []
-        scadaMenus.value.forEach((scada: any) => {
-          menu.children.push({
-            id: `scada-${scada.id}`,
-            name: scada.name,
-            path: `/es/monitor/scada/${scada.id}?templeteId=${scada.templeteId || ''}&title=${encodeURIComponent(scada.name)}`
+    } else if (systemStore.isESSystem) {
+      for (const menu of finalMenu) {
+        if (menu.id === 'es-monitor') {
+          if (!menu.children) menu.children = []
+          scadaMenus.value.forEach((scada: any) => {
+            menu.children.push({
+              id: `scada-${scada.id}`,
+              name: scada.name,
+              path: `/es/monitor/scada/${scada.id}?templeteId=${scada.templeteId || ''}&title=${encodeURIComponent(scada.name)}`
+            })
           })
-        })
-        menu.children.push({
-          id: 'scada-sort-trigger',
-          name: '菜单排序',
-          path: '#scada-sort'
-        })
-        break
+          menu.children.push({
+            id: 'scada-sort-trigger',
+            name: '菜单排序',
+            path: '#scada-sort'
+          })
+          break
+        }
       }
     }
   }
@@ -1029,17 +1059,23 @@ const handleShowNestedMenu = (menuId: string) => {
     thirdMenuTimer = null
   }
   
-  // 计算三级菜单位置
+  // 计算三级菜单位置（解算大屏 transform scale 坐标系）
   const wrapper = wrapperRefs.get(menuId)
   if (wrapper) {
+    const scale = window.innerWidth / 1920
     const rect = wrapper.getBoundingClientRect()
-    // 获取父级菜单的rect来更精确地定位
     const parentMenu = wrapper.closest('.new-dropdown-menu')
     const parentRect = parentMenu?.getBoundingClientRect()
     
+    const mainLayout = document.querySelector('.main-layout')
+    const mainRect = mainLayout?.getBoundingClientRect() || { left: 0, top: 0 }
+    
+    const leftPx = parentRect ? (parentRect.right - mainRect.left) / scale : (rect.right - mainRect.left) / scale
+    const topPx = (rect.top - mainRect.top) / scale
+    
     thirdMenuPosition.value = {
-      left: parentRect ? `${parentRect.right}px` : `${rect.right}px`,
-      top: `${rect.top}px`
+      left: `${leftPx}px`,
+      top: `${topPx}px`
     }
   }
   
@@ -1061,6 +1097,29 @@ const handleCancelHideNestedMenu = () => {
   }
 }
 
+// 全屏切换控制
+const isFullScreen = ref(false)
+
+const handleFullscreenChange = () => {
+  isFullScreen.value = !!document.fullscreenElement
+}
+
+const toggleFullScreen = () => {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen().then(() => {
+      isFullScreen.value = true
+    }).catch((err) => {
+      console.error(`全屏失败: ${err.message}`)
+    })
+  } else {
+    if (document.exitFullscreen) {
+      document.exitFullscreen().then(() => {
+        isFullScreen.value = false
+      })
+    }
+  }
+}
+
 // 组件挂载时初始化
 onMounted(() => {
   // 从存储恢复系统设置
@@ -1072,9 +1131,10 @@ onMounted(() => {
   updateMenuState()
   loadUnreadMessageCount()
   
-  // 初始化响应式检测
+  // 初始化响应式检测与全屏监听
   checkIsMobile()
   window.addEventListener('resize', checkIsMobile)
+  document.addEventListener('fullscreenchange', handleFullscreenChange)
   
   // 定期刷新未读消息数量（每5分钟）
   refreshMessageCountTimer = setInterval(loadUnreadMessageCount, 5 * 60 * 1000)
@@ -1083,6 +1143,7 @@ onMounted(() => {
 // 组件卸载时清理
 onBeforeUnmount(() => {
   window.removeEventListener('resize', checkIsMobile)
+  document.removeEventListener('fullscreenchange', handleFullscreenChange)
   if (refreshMessageCountTimer) {
     clearInterval(refreshMessageCountTimer)
   }
@@ -1094,7 +1155,7 @@ onBeforeUnmount(() => {
   width: 100%;
   background-color: transparent;
   position: relative;
-  z-index: 1;
+  z-index: 9999 !important;
 }
 
 /* 顶部导航栏 */
@@ -1105,6 +1166,8 @@ onBeforeUnmount(() => {
   background-repeat: repeat;
   background-position: 0 0;
   position: relative;
+  z-index: 9999;
+  overflow: visible !important;
 }
 
 .header-content {
@@ -1114,41 +1177,38 @@ onBeforeUnmount(() => {
   align-items: normal;
   justify-content: normal;
   flex-direction: row;
+  overflow: visible !important;
 }
 
 /* Logo 区域 */
 .sys-info {
   color: hsla(0, 0%, 100%, 0.85);
-  /* 缩放适配：保持原始比例宽度，仅将最小值从 487px 降低到 280px */
-  width: clamp(280px, 35.67708vw, 35.67708vw);
+  width: auto;
+  flex: 0 0 auto;
   display: flex;
-  font-size: clamp(16px, 1.66667vw, 22px); /* 缩放适配：字号下限降低 */
-  font-family: Microsoft YaHei;
+  font-size: 18px;
+  font-family: Microsoft YaHei, sans-serif;
   font-weight: 600;
-  line-height: clamp(50px, 7.40741vh, 7.40741vh); /* 缩放适配：行高下限降低 */
+  line-height: 62px;
 }
 
 
 .logo-icon {
-  width: clamp(28px, 2.05vw, 2.05vw); // 稍大于字体，确保视觉对齐
-  height: clamp(28px, 2.05vw, 2.05vw);
+  width: 32px;
+  height: 32px;
   object-fit: contain;
   filter: drop-shadow(0 0 4px rgba(0, 212, 255, 0.5));
 }
 
 .system-title {
-  /* 缩放适配：字号使用 clamp，在窄视口下自动缩小 */
-  font-size: clamp(16px, 1.28vw, 24.5px);
+  font-size: 18px;
   font-weight: 600;
   color: rgba(255, 255, 255, 0.85);
   letter-spacing: 0.5px;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   margin: 0;
-  line-height: 62px; /* 保持原始行高，与 header-top 高度一致 */
+  line-height: 62px;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
 }
 
 /* Logo系统切换下拉菜单样式 */
@@ -1214,15 +1274,17 @@ onBeforeUnmount(() => {
 
 
 
-/* 一级菜单 */
+/* 一级菜单：固定 1920 坐标系边距，跟随 transform: scale 等比缩放，绝对不移位出框 */
 .menu-content {
-  display: block;
-  flex: 1 1 0%;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
   text-align: center;
   padding: 0;
   margin: 0;
-  margin-left: clamp(150px, 6.25vw, 120px); /* 往右移，使“综合信息”等按钮全部处于导航栏框体内 */
-  min-width: 0; /* 缩放适配：允许 flex 子元素收缩 */
+  margin-left: 330px; /* 移动 10px：从 320px 调整为 330px，完美居中对齐顶栏梯形框 */
+  min-width: 0;
+  overflow: visible !important;
 }
 
 .menu-wrapper {
@@ -1232,6 +1294,7 @@ onBeforeUnmount(() => {
   text-align: center;
   padding: 0;
   margin: 0;
+  overflow: visible !important;
 }
 
 .new-menu-list {
@@ -1241,6 +1304,7 @@ onBeforeUnmount(() => {
   text-align: center;
   padding: 9.25px 0 0 0;
   margin: 0;
+  overflow: visible !important;
 }
 
 .new-menu {
@@ -1248,6 +1312,7 @@ onBeforeUnmount(() => {
   position: relative;
   vertical-align: baseline;
   margin: 0;
+  overflow: visible !important;
 }
 
 .cp {
@@ -1258,15 +1323,18 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   position: relative;
+  overflow: visible !important;
 }
 
 .new-menu-item {
-  display: block;
-  width: auto; /* 允许根据内容自动撑开宽度，防止文字被截断 */
-  min-width: clamp(80px, 6.2vw, 119px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto; /* 允许根据内容自动撑开宽度 */
+  min-width: 105px;
   height: 42px;
   color: rgba(255, 255, 255, 0.95);
-  font-size: clamp(13px, 0.83vw, 16px);
+  font-size: 14px;
   line-height: 42px;
   text-align: center;
   cursor: pointer;
@@ -1274,11 +1342,9 @@ onBeforeUnmount(() => {
   background-size: 100% 100%;
   transition: color 0.3s, filter 0.3s, transform 0.3s, box-shadow 0.3s;
   position: relative;
-  padding: 0 clamp(10px, 0.8vw, 18px); /* 给左右两侧留出安全间距 */
-  margin: 0;
+  padding: 0 16px; /* 给左右两侧留出固定 16px 安全间距，文字绝不受挤压截断 */
+  margin: 0 2px;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* 悬停高亮：轻柔的光晕效果，区别于选中态 */
@@ -1327,11 +1393,12 @@ onBeforeUnmount(() => {
 .top-opt-content {
   display: flex;
   align-items: center;
-  gap: clamp(6px, 0.625vw, 12px); /* 缩放适配：工具栏间距随视口缩放 */
-  flex: 0 0 auto; /* 不收缩，保持工具栏完整显示 */
+  gap: 12px;
+  flex: 0 0 auto;
   justify-content: flex-end;
   padding: 0;
-  margin-right: clamp(10px, 1.04vw, 20px); /* 缩放适配 */
+  margin-left: auto; /* 自动靠右推，置于顶部导航栏最右侧 */
+  margin-right: 45px; /* 右侧保持舒适边距，不再向左挤压 */
 }
 
 .opt-item-div {
@@ -1368,10 +1435,12 @@ onBeforeUnmount(() => {
 }
 
 /* 特定图标样式 */
-.home-icon {
+.home-icon,
+.fullscreen-icon {
   &:hover {
     color: #00d4ff;
     filter: drop-shadow(0 0 6px rgba(0, 212, 255, 0.6));
+    transform: scale(1.1);
   }
 }
 
@@ -1664,24 +1733,38 @@ onBeforeUnmount(() => {
   position: relative;
 }
 
+/* 子菜单加载中提示样式 */
+.menu-loading-tip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  color: #00d4ff;
+  font-size: 14px;
+  text-align: center;
+  background: transparent;
+  white-space: nowrap;
+}
+
 /* 三级菜单触发器样式 */
 .submenu-trigger {
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 42px; /* 固定高度，增大为42px以配合更大字体 */
-  line-height: 42px; /* 与el-dropdown-item-inner保持一致 */
-  padding: 0 7.6562px; /* 与el-dropdown-item-inner的padding完全一致 */
+  height: 36px; /* 高度调至 36px，适应 12 条展现需求 */
+  line-height: 36px;
+  padding: 0 7.6562px;
   cursor: pointer;
   color: rgb(96, 174, 254) !important;
-  font-size: 18px; /* 增大字体为18px */
+  font-size: 16px; /* 字体调至 16px */
   transition: all 0.3s;
   position: relative;
   box-sizing: border-box;
-  margin-top: -1px; /* 重叠上面边框 */
-  border-top: 1px solid rgba(255, 255, 255, 0.8) !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.8) !important;
+  margin-top: -1px;
+  border-top: 1px solid rgba(255, 255, 255, 0.4) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.4) !important;
   border-left: none !important;
   border-right: none !important;
   
@@ -1696,7 +1779,7 @@ onBeforeUnmount(() => {
   .arrow-right-icon {
     position: absolute;
     right: 12px;
-    font-size: 14px; /* 稍微增大图标 */
+    font-size: 13px;
     color: rgba(255, 255, 255, 0.6);
     transition: all 0.3s;
     flex-shrink: 0;
@@ -1724,11 +1807,11 @@ onBeforeUnmount(() => {
 
 /* 手动控制的三级菜单 */
 .manual-third-menu {
-  position: fixed !important; /* 使用fixed定位，不受父容器限制 */
+  position: fixed !important;
   left: auto;
   top: auto;
   min-width: 160px;
-  z-index: 3000 !important; /* 更高的z-index */
+  z-index: 3000 !important;
   
   .new-dropdown-menu {
     background: rgba(0, 20, 40, 0.95);
@@ -1745,16 +1828,16 @@ onBeforeUnmount(() => {
   padding: 0 10px;
   cursor: pointer;
   color: rgba(255, 255, 255, 0.85);
-  font-size: 18px; /* 放大字体为18px */
-  line-height: 42px; /* 增加行高 */
+  font-size: 16px; /* 字体调整为 16px */
+  line-height: 36px; /* 行高调整为 36px */
   transition: all 0.3s;
   white-space: nowrap;
-  text-align: center; /* 居中 */
-  border-top: 1px solid rgba(255, 255, 255, 0.8);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.8);
+  text-align: center;
+  border-top: 1px solid rgba(255, 255, 255, 0.4);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.4);
   border-left: none;
   border-right: none;
-  margin-top: -1px; /* 避免双重线条 */
+  margin-top: -1px;
   
   &:hover {
     background: rgba(0, 212, 255, 0.15);
