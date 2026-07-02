@@ -101,6 +101,13 @@
                 批量确认
               </el-button>
               <el-button 
+                type="danger"
+                @click="handleConfirmAll"
+                :size="isMobile ? 'default' : 'default'"
+              >
+                全部确认
+              </el-button>
+              <el-button 
                 @click="handleBatchEliminate"
                 :disabled="!canBatchEliminate || selectedRows.length === 0"
                 :size="isMobile ? 'default' : 'default'"
@@ -250,7 +257,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { Download, ArrowUp, ArrowDown, MoreFilled } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, ElLoading } from 'element-plus'
 import dayjs from 'dayjs'
 import DeviceMonitorLayout from '@/components/layout/DeviceMonitorLayout.vue'
 import StationTree from '@/components/layout/StationTree.vue'
@@ -659,6 +666,103 @@ async function handleBatchConfirm() {
     loading.value = false
     if (error !== 'cancel') {
       ElMessage.error(error.message || '批量确认失败')
+    }
+  }
+}
+
+/**
+ * 全部确认事件（一键确认所有符合条件的未确认告警）
+ */
+async function handleConfirmAll() {
+  try {
+    loading.value = true
+    const params: any = {
+      pageNum: 1,
+      pageSize: 9999, // 大页码拉取所有符合条件的告警数据
+      factoryId: factoryId.value,
+      alarmLevel: queryForm.value.alarmLevel || undefined,
+      deviceType: queryForm.value.deviceType || undefined,
+      confirmStatus: 0, // 仅获取未确认告警
+      deviceName: queryForm.value.deviceName || undefined,
+      alarmName: queryForm.value.alarmName || undefined,
+      isReal: 1
+    }
+    
+    if (dateRange.value && dateRange.value[0] && dateRange.value[1]) {
+      params.startTime = dateRange.value[0]
+      params.endTime = dateRange.value[1]
+    }
+
+    const response = await getHistoryAlarmList(params)
+    loading.value = false
+
+    const allUnconfirmed = (response.data?.list || []).filter((row: OperationLogItem) => 
+      row.isConfirm !== 1 && row.isConfirm !== 2 && row.id
+    )
+
+    if (allUnconfirmed.length === 0) {
+      ElMessage.warning('当前暂无未确认的告警记录')
+      return
+    }
+
+    const { value: comment } = await ElMessageBox.prompt(
+      `确定要全部确认符合条件的 ${allUnconfirmed.length} 条告警吗？（通讯断联等产生的海量告警将一键被确认）`,
+      '全部确认告警',
+      {
+        confirmButtonText: '确定全部确认',
+        cancelButtonText: '取消',
+        confirmButtonClass: 'el-button--danger',
+        inputType: 'textarea',
+        inputPlaceholder: '请输入确认意见（所有告警将使用相同意见）...'
+      }
+    )
+
+    // 高并发分批异步确认（并发数 CHUNK_SIZE = 10，防止并发风暴）
+    const CHUNK_SIZE = 10
+    let successCount = 0
+    const loadingInstance = ElLoading.service({
+      lock: true,
+      text: `正在批量确认告警中 (0/${allUnconfirmed.length})...`,
+      background: 'rgba(0, 0, 0, 0.7)'
+    })
+
+    try {
+      for (let i = 0; i < allUnconfirmed.length; i += CHUNK_SIZE) {
+        const chunk = allUnconfirmed.slice(i, i + CHUNK_SIZE)
+        const promises = chunk.map(async (row: OperationLogItem) => {
+          if (!row.id) return false
+          try {
+            const res = await confirmAlarm({
+              id: row.id,
+              confirmOpinions: comment || '已确认'
+            })
+            return !!(res && res.success && res.code === 200)
+          } catch {
+            return false
+          }
+        })
+
+        const results = await Promise.all(promises)
+        successCount += results.filter(Boolean).length
+
+        const currentProcessed = Math.min(i + CHUNK_SIZE, allUnconfirmed.length)
+        loadingInstance.setText(`正在批量确认告警中 (${currentProcessed}/${allUnconfirmed.length})...`)
+      }
+    } finally {
+      loadingInstance.close()
+    }
+
+    if (successCount > 0) {
+      ElMessage.success(`成功全部确认 ${successCount} 条告警`)
+      selectedRows.value = []
+      handleQuery()
+    } else {
+      ElMessage.error('全部确认操作失败')
+    }
+  } catch (error: any) {
+    loading.value = false
+    if (error !== 'cancel') {
+      ElMessage.error(error.message || '全部确认操作失败')
     }
   }
 }

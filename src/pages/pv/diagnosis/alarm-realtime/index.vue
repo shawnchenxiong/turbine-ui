@@ -34,6 +34,7 @@
               <el-button type="primary" size="small" @click="handleSearch">搜索</el-button>
               <el-button size="small" @click="handleReset">重置</el-button>
               <el-button type="warning" size="small" @click="handleBatchConfirm">批量确认</el-button>
+              <el-button type="danger" size="small" @click="handleConfirmAll">全部确认</el-button>
             </el-form-item>
           </el-form>
         </div>
@@ -157,7 +158,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, ElLoading } from 'element-plus'
 import DeviceMonitorLayout from '@/components/layout/DeviceMonitorLayout.vue'
 import request from '@/utils/request'
 
@@ -365,21 +366,70 @@ const showDetail = (row: DeviceLogItem) => {
   detailVisible.value = true
 }
 
-/** 批量确认事件 */
+/**
+ * 高并发分批异步确认告警算法（并发数控制为 10，防止并发风暴）
+ * @param targetRows 待确认的告警列表
+ * @param confirmOpinions 确认意见
+ * @returns 成功确认的数据条数
+ */
+const executeBatchConfirm = async (targetRows: DeviceLogItem[], confirmOpinions: string): Promise<number> => {
+  if (!targetRows || targetRows.length === 0) return 0
+
+  const CHUNK_SIZE = 10
+  let successCount = 0
+  const loadingInstance = ElLoading.service({
+    lock: true,
+    text: `正在批量确认告警中 (0/${targetRows.length})...`,
+    background: 'rgba(0, 0, 0, 0.7)'
+  })
+
+  try {
+    for (let i = 0; i < targetRows.length; i += CHUNK_SIZE) {
+      const chunk = targetRows.slice(i, i + CHUNK_SIZE)
+      const promises = chunk.map(async (row) => {
+        if (!row.id) return false
+        try {
+          // 调用 PUT /api/operation-logs/confirm 接口，携带确认意见
+          const res: any = await request.put('/api/operation-logs/confirm', {
+            id: row.id,
+            confirmOpinions: confirmOpinions || ''
+          })
+          return !!(res && (res.code === 200 || res.success === true))
+        } catch (error) {
+          console.error(`[告警确认] 单条确认失败 ID: ${row.id}`, error)
+          return false
+        }
+      })
+
+      const results = await Promise.all(promises)
+      const batchSuccess = results.filter(Boolean).length
+      successCount += batchSuccess
+
+      const currentProcessed = Math.min(i + CHUNK_SIZE, targetRows.length)
+      loadingInstance.setText(`正在批量确认告警中 (${currentProcessed}/${targetRows.length})...`)
+    }
+  } finally {
+    loadingInstance.close()
+  }
+
+  return successCount
+}
+
+/** 批量确认事件（确认勾选选中的告警） */
 const handleBatchConfirm = async () => {
   if (selectedRows.value.length === 0) {
-    ElMessage.warning('请先选择要确认的事件')
+    ElMessage.warning('请先在列表中勾选要确认的事件；如需确认全部未确认告警，请点击【全部确认】')
     return
   }
-  const unconfirmedRows = selectedRows.value.filter(r => r.isConfirm === 0)
+  const unconfirmedRows = selectedRows.value.filter(r => String(r.isConfirm) !== '1')
   if (unconfirmedRows.length === 0) {
-    ElMessage.warning('选中的事件均已确认')
+    ElMessage.warning('勾选的事件均已确认')
     return
   }
 
   try {
     const { value } = await ElMessageBox.prompt(
-      `确认批量确认 ${unconfirmedRows.length} 条事件吗？请输入确认意见：`,
+      `确认批量确认勾选的 ${unconfirmedRows.length} 条告警事件吗？请输入确认意见：`,
       '批量确认告警',
       {
         confirmButtonText: '确定',
@@ -388,27 +438,79 @@ const handleBatchConfirm = async () => {
       }
     )
 
-    let successCount = 0
-    for (const row of unconfirmedRows) {
-      if (row.id) {
-        try {
-          // 调用正确的 PUT /api/operation-logs/confirm 接口，携带确认意见
-          const res: any = await request.put('/api/operation-logs/confirm', {
-            id: row.id,
-            confirmOpinions: value || ''
-          })
-          if (res && (res.code === 200 || res.success === true)) {
-            successCount++
-          }
-        } catch {
-          // 单条失败继续处理下一条
-        }
-      }
-    }
-    ElMessage.success(`成功确认 ${successCount} 条事件`)
+    const successCount = await executeBatchConfirm(unconfirmedRows, value || '')
+    ElMessage.success(`成功确认 ${successCount} 条告警事件`)
     loadAlarmList()
   } catch {
     // 用户取消操作
+  }
+}
+
+/** 全部确认事件（一键确认所有符合条件的未确认告警） */
+const handleConfirmAll = async () => {
+  try {
+    let unconfirmedList: DeviceLogItem[] = []
+
+    // 1. 如果当前为前端全量分页，直接从本地全量缓存中获取所有未确认告警
+    if (isClientSidePagination.value) {
+      unconfirmedList = allAlarmsCache.value.filter(r => String(r.isConfirm) !== '1')
+    } else {
+      // 2. 如果为后端分页模式，拉取符合当前筛选条件的所有未确认告警
+      loading.value = true
+      try {
+        const params: Record<string, any> = {
+          page: 1,
+          pageNo: 1,
+          pageNum: 1,
+          pageSize: 9999, // 大页码拉取全量未确认告警
+          isConfirm: 0
+        }
+        if (filter.value.source) params.source = filter.value.source
+        if (filter.value.content) params.content = filter.value.content
+        if (filter.value.level) params.level = filter.value.level
+
+        const raw: any = await request.get('/api/operation-logs/alarmList', { params })
+        let list: DeviceLogItem[] = []
+        if (raw) {
+          if (raw.code === 200) {
+            if (raw.data && Array.isArray(raw.data.records)) {
+              list = raw.data.records
+            } else if (Array.isArray(raw.data)) {
+              list = raw.data
+            } else if (raw.result && Array.isArray(raw.result.records)) {
+              list = raw.result.records
+            }
+          } else if (Array.isArray(raw)) {
+            list = raw
+          }
+        }
+        unconfirmedList = list.filter(r => String(r.isConfirm) !== '1')
+      } finally {
+        loading.value = false
+      }
+    }
+
+    if (unconfirmedList.length === 0) {
+      ElMessage.warning('当前暂无未确认的告警记录')
+      return
+    }
+
+    const { value } = await ElMessageBox.prompt(
+      `确认要全部确认符合条件的 ${unconfirmedList.length} 条告警事件吗？（通讯断联等产生的海量告警将一键被确认）`,
+      '全部确认告警',
+      {
+        confirmButtonText: '确定全部确认',
+        cancelButtonText: '取消',
+        confirmButtonClass: 'el-button--danger',
+        inputPlaceholder: '请输入确认意见（选填）',
+      }
+    )
+
+    const successCount = await executeBatchConfirm(unconfirmedList, value || '')
+    ElMessage.success(`已成功全部确认 ${successCount} 条告警事件`)
+    loadAlarmList()
+  } catch (error) {
+    // 用户取消或报错处理
   }
 }
 

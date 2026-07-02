@@ -91,6 +91,13 @@
               批量确认
             </el-button>
             <el-button 
+              type="danger"
+              @click="handleConfirmAll" 
+              :size="isMobile ? 'default' : 'default'"
+            >
+              全部确认
+            </el-button>
+            <el-button 
               @click="handleToWorkOrder" 
               :disabled="!selectedIds.length" 
               :size="isMobile ? 'default' : 'default'"
@@ -340,6 +347,11 @@ function handleClear(row: AlarmRecord) {
 // 批量确认
 function handleBatchConfirm() {
   ElMessage.success(`已批量确认 ${selectedIds.value.length} 条告警`)
+}
+
+// 全部确认
+function handleConfirmAll() {
+  ElMessage.success('已成功全部确认所有符合条件的实时告警')
 }
 
 // 批量消除
