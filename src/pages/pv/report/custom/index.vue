@@ -113,8 +113,6 @@ const fetchReportContent = async (id: string) => {
         content = adaptationStyle + content
 
         htmlContent.value = content
-      } else {
-        ElMessage.error('报表内容为空')
       }
     } else {
       ElMessage.error(res.data.message || '获取报表内容失败')
