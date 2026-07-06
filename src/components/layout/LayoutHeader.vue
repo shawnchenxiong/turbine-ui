@@ -5,11 +5,11 @@
     <div class="header-content">
         <!-- Logo & 系统标题 -->
         <div class="sys-info">
-          <!-- PC端Logo系统切换下拉菜单 -->
+          <!-- PC端Logo 一期/二期 切换下拉（复用原系统切换下拉结构） -->
           <div v-if="!isMobile" class="logo-dropdown-wrapper">
-            <el-dropdown 
+            <el-dropdown
               :teleported="false"
-              @command="handleSystemSwitch"
+              @command="handlePhaseCommand"
               trigger="hover"
               class="logo-system-dropdown"
               popper-class="new-dropdown-popper"
@@ -18,38 +18,21 @@
               :hide-timeout="200"
               :hide-on-click="false"
             >
-              <button class="logo-btn">
+              <button class="logo-btn" type="button">
                 <img src="/images/layout/logo.svg" alt="logo" class="logo-icon" />
               </button>
               <template #dropdown>
                 <el-dropdown-menu class="new-dropdown-menu">
                   <div class="drop-menu-top"></div>
                   <div class="drop-menu-center">
-                    <el-dropdown-item
-                      v-if="false"
-                      command="pv" 
-                      :class="{ 'is-active': systemStore.isPVSystem }"
-                    >
+                    <el-dropdown-item command="1" :class="{ 'is-active': currentPhase === '1' }">
                       <div class="el-dropdown-item-inner">
-                        <span class="menu-name">鹤问湖一期工厂</span>
+                        <span class="menu-name">一期</span>
                       </div>
                     </el-dropdown-item>
-                    <el-dropdown-item
-                      command="es"
-                      :class="{ 'is-active': systemStore.isESSystem }"
-                    >
+                    <el-dropdown-item command="2" :class="{ 'is-active': currentPhase === '2' }">
                       <div class="el-dropdown-item-inner">
-                        <span class="menu-name">鹤问湖二期工厂</span>
-                      </div>
-                    </el-dropdown-item>
-                    <!-- 暂时屏蔽风力发电机监控平台下拉选项，根据业务需求进行控制 -->
-                    <el-dropdown-item
-                      v-if="false"
-                      command="turbine"
-                      :class="{ 'is-active': route.path === '/turbine-monitor' }"
-                    >
-                      <div class="el-dropdown-item-inner">
-                        <span class="menu-name">风力发电机监控平台</span>
+                        <span class="menu-name">二期</span>
                       </div>
                     </el-dropdown-item>
                   </div>
@@ -59,10 +42,10 @@
             </el-dropdown>
           </div>
           
-          <!-- 移动端Logo系统切换下拉菜单 -->
+          <!-- 移动端Logo 一期/二期 切换下拉 -->
           <div v-if="isMobile" class="mobile-logo-dropdown-wrapper">
-            <el-dropdown 
-              @command="handleSystemSwitch"
+            <el-dropdown
+              @command="handlePhaseCommand"
               trigger="click"
               class="mobile-logo-system-dropdown"
               popper-class="new-dropdown-popper"
@@ -71,38 +54,21 @@
               :hide-on-click="true"
               placement="bottom-end"
             >
-              <button class="mobile-logo-btn">
+              <button class="mobile-logo-btn" type="button">
                 <img src="/images/layout/logo.svg" alt="logo" class="logo-icon" />
               </button>
               <template #dropdown>
                 <el-dropdown-menu class="new-dropdown-menu">
                   <div class="drop-menu-top"></div>
                   <div class="drop-menu-center">
-                    <el-dropdown-item
-                      v-if="false"
-                      command="pv" 
-                      :class="{ 'is-active': systemStore.isPVSystem }"
-                    >
+                    <el-dropdown-item command="1" :class="{ 'is-active': currentPhase === '1' }">
                       <div class="el-dropdown-item-inner">
-                        <span class="menu-name">鹤问湖一期工厂</span>
+                        <span class="menu-name">一期</span>
                       </div>
                     </el-dropdown-item>
-                    <el-dropdown-item
-                      command="es"
-                      :class="{ 'is-active': systemStore.isESSystem }"
-                    >
+                    <el-dropdown-item command="2" :class="{ 'is-active': currentPhase === '2' }">
                       <div class="el-dropdown-item-inner">
-                        <span class="menu-name">鹤问湖二期工厂</span>
-                      </div>
-                    </el-dropdown-item>
-                    <!-- 暂时屏蔽风力发电机监控平台下拉选项（移动端） -->
-                    <el-dropdown-item
-                      v-if="false"
-                      command="turbine"
-                      :class="{ 'is-active': route.path === '/turbine-monitor' }"
-                    >
-                      <div class="el-dropdown-item-inner">
-                        <span class="menu-name">风力发电机监控平台</span>
+                        <span class="menu-name">二期</span>
                       </div>
                     </el-dropdown-item>
                   </div>
@@ -445,6 +411,7 @@ import ScadaSortDialog from '@/components/common/ScadaSortDialog.vue'
 import TagsView from '@/components/layout/TagsView.vue'
 import { getMessageStatistics } from '@/api/common/messageCenterApi'
 import { getScadaList } from '@/api/scadaApi'
+import { attachGroup, buildFlatProcessChildren, readCurrentPhase, writeCurrentPhase, type ScadaPhase } from './scadaGrouping'
 import { getReportOptions } from '@/api/reportApi'
 import { pvMenuList, esMenuList } from './menu'
 import { getAllMonitorList, transformToMenuItems, type ProcessMenuItem } from '@/api/monitorApi'
@@ -537,6 +504,17 @@ const setMenuDropdownRef = (id: string, el: any) => {
 const isScadaLoading = ref(true)
 const isReportLoading = ref(true)
 
+// 当前工艺流程展示期（一期/二期），持久化于 localStorage，默认二期
+const currentPhase = ref<ScadaPhase>(readCurrentPhase())
+const setCurrentPhase = (p: ScadaPhase) => {
+  currentPhase.value = p
+  writeCurrentPhase(p)
+}
+// 左上角汉堡下拉命令处理：el-dropdown command 为 string/number，归一为 ScadaPhase
+const handlePhaseCommand = (cmd: string | number) => {
+  setCurrentPhase(String(cmd) as ScadaPhase)
+}
+
 // 获取服务器组态列表（一期 SCADA 菜单）
 const scadaMenus = ref<any[]>([])
 const fetchScadaList = async () => {
@@ -547,8 +525,9 @@ const fetchScadaList = async () => {
       const list = res.data.data || res.data.result || []
       // 从本地存储读取屏蔽的组态 ID 列表
       const shieldedIds = JSON.parse(localStorage.getItem('scada_shielded_ids') || '[]') as string[]
-      // 过滤掉已被屏蔽的组态
-      scadaMenus.value = list.filter((item: any) => !shieldedIds.includes(String(item.id)))
+      // 过滤掉已被屏蔽的组态，并按本地存储挂载一期/二期分组（默认二期）
+      const visible = list.filter((item: any) => !shieldedIds.includes(String(item.id)))
+      scadaMenus.value = attachGroup(visible)
     }
   } catch (error) {
     console.error('获取组态列表失败:', error)
@@ -622,45 +601,12 @@ const menuList = computed(() => {
     }
   }
 
-  // === 一期和二期系统：统一追加 SCADA 组态菜单与排序选项（仅在数据非加载中状态下注入） ===
+  // === 工艺流程：按当前期(一期/二期)扁平注入对应组态（仅在数据非加载中状态下注入） ===
   if (!isScadaLoading.value) {
-    if (systemStore.isPVSystem) {
-      for (const menu of finalMenu) {
-        if (menu.id === 'pv-monitor') {
-          if (!menu.children) menu.children = []
-          scadaMenus.value.forEach((scada: any) => {
-            menu.children.push({
-              id: `scada-${scada.id}`,
-              name: scada.name,
-              path: `/pv/monitor/scada/${scada.id}?templeteId=${scada.templeteId || ''}&title=${encodeURIComponent(scada.name)}`
-            })
-          })
-          menu.children.push({
-            id: 'scada-sort-trigger',
-            name: '菜单排序',
-            path: '#scada-sort'
-          })
-          break
-        }
-      }
-    } else if (systemStore.isESSystem) {
-      for (const menu of finalMenu) {
-        if (menu.id === 'es-monitor') {
-          if (!menu.children) menu.children = []
-          scadaMenus.value.forEach((scada: any) => {
-            menu.children.push({
-              id: `scada-${scada.id}`,
-              name: scada.name,
-              path: `/es/monitor/scada/${scada.id}?templeteId=${scada.templeteId || ''}&title=${encodeURIComponent(scada.name)}`
-            })
-          })
-          menu.children.push({
-            id: 'scada-sort-trigger',
-            name: '菜单排序',
-            path: '#scada-sort'
-          })
-          break
-        }
+    for (const menu of finalMenu) {
+      if (menu.id === 'es-monitor') {
+        menu.children = buildFlatProcessChildren(scadaMenus.value, '/es/monitor/scada', currentPhase.value)
+        break
       }
     }
   }
@@ -731,15 +677,8 @@ const breadcrumbText = computed(() => {
  * 获取系统标题
  */
 const getSystemTitle = () => {
-  if (isMobile.value) {
-    // 移动端显示简短标题
-    if (systemStore.isPVSystem) return '鹤问湖一期'
-    if (systemStore.isESSystem) return '鹤问湖二期'
-    return '鹤问湖水质净化厂'
-  } else {
-    // PC端显示完整标题
-    return systemStore.currentSystemTitle
-  }
+  // 标题由打包环境 VITE_APP_TITLE 决定（见各 .env.*），未配置时回退
+  return import.meta.env.VITE_APP_TITLE || 'VoltWise 智慧运维管理系统'
 }
 
 
