@@ -98,7 +98,7 @@ export const esRouter = {
       path: 'analysis/energy-consumption',
       name: 'EsAnalysisEnergyConsumption',
       component: () => import('@/pages/pv/analysis/energy-consumption/index.vue'),
-      meta: { title: '能耗分析（演示）', requiresAuth: true, breadcrumb: ['能耗分析（演示）'] },
+      meta: { title: '能耗分析', requiresAuth: true, breadcrumb: ['能耗分析'] },
     },
     // ==================== 告警分析模块 ====================
     {
