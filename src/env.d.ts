@@ -20,6 +20,7 @@ interface ImportMetaEnv {
   readonly VITE_APP_TITLE: string
   readonly VITE_APP_NAME_CN: string
   readonly VITE_APP_NAME_EN: string
+  readonly VITE_APP_PROJECT_OVERVIEW: string
   readonly VITE_TIANDITU_TK: string
   readonly VITE_CESIUM_TOKEN: string
 }
