@@ -8,13 +8,13 @@ import ElementPlus, { ElMessage } from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 
 // 全局配置 ElMessage.error，添加关闭按钮
-const originalError = ElMessage.error;
-ElMessage.error = function(options: any) {
+const originalError = ElMessage.error
+ElMessage.error = function (options: any) {
   if (typeof options === 'string') {
-    return originalError({ message: options, showClose: true, duration: 5000 });
+    return originalError({ message: options, showClose: true, duration: 5000 })
   }
-  return originalError({ ...options, showClose: true, duration: 5000 });
-};
+  return originalError({ ...options, showClose: true, duration: 5000 })
+}
 
 // UnoCSS 样式
 import 'virtual:uno.css'
@@ -35,12 +35,12 @@ import '../public/static/rcscada/xgplayer.css'
 window.addEventListener('error', (event) => {
   // 静默处理，不在界面显示错误
   console.warn('[Error]', event.message, event.filename, event.lineno)
-});
+})
 
 window.addEventListener('unhandledrejection', (event) => {
   // 静默处理，不在界面显示错误
   console.warn('[UnhandledRejection]', event.reason)
-});
+})
 
 const app = createApp(App)
 
@@ -51,4 +51,3 @@ app.use(ElementPlus, {
 })
 
 app.mount('#app')
-

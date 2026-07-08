@@ -94,6 +94,36 @@ function getSign(url: string, params: any): string {
 // 是否正在处理 token 失效跳转，防止多个请求同时失败导致多次弹窗
 let isTokenExpired = false
 
+// 防重复弹窗机制：同一条错误消息 10 秒内不重复弹出
+const recentErrorMessages = new Map<string, number>()
+const ERROR_DEDUP_INTERVAL = 10000 // 10 秒去重间隔
+
+/**
+ * 带去重功能的错误提示，避免轮询接口超时导致界面被大量相同错误消息轰炸
+ */
+const showDedupedError = (message: string) => {
+  const now = Date.now()
+  const lastShown = recentErrorMessages.get(message)
+  if (lastShown && now - lastShown < ERROR_DEDUP_INTERVAL) {
+    return // 10 秒内已弹过相同消息，跳过
+  }
+  recentErrorMessages.set(message, now)
+  // 清理过期条目，防止内存泄漏
+  if (recentErrorMessages.size > 50) {
+    for (const [key, time] of recentErrorMessages) {
+      if (now - time > ERROR_DEDUP_INTERVAL) {
+        recentErrorMessages.delete(key)
+      }
+    }
+  }
+  ElMessage({
+    message,
+    type: 'error',
+    showClose: true,
+    duration: 5000
+  })
+}
+
 const handleTokenExpired = () => {
   if (isTokenExpired) return
   isTokenExpired = true
@@ -242,13 +272,8 @@ service.interceptors.response.use(
         })
       }
     } else {
-      // 网络错误等其他错误
-      ElMessage({
-        message: error.message || '请求失败',
-        type: 'error',
-        showClose: true,
-        duration: 5000
-      })
+      // 网络错误 / 超时等其他错误：使用去重弹窗，防止轮询接口不可达时的消息轰炸
+      showDedupedError(error.message || '请求失败')
     }
 
     return Promise.reject(error)

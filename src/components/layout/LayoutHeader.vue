@@ -411,7 +411,7 @@ import ScadaSortDialog from '@/components/common/ScadaSortDialog.vue'
 import TagsView from '@/components/layout/TagsView.vue'
 import { getMessageStatistics } from '@/api/common/messageCenterApi'
 import { getScadaList } from '@/api/scadaApi'
-import { attachGroup, buildFlatProcessChildren, readCurrentPhase, writeCurrentPhase, type ScadaPhase } from './scadaGrouping'
+import { attachGroup, buildFlatProcessChildren, buildFlatEnergyChildren, readCurrentPhase, writeCurrentPhase, readScadaCategoryMap, type ScadaPhase } from './scadaGrouping'
 import { getReportOptions } from '@/api/reportApi'
 import { pvMenuList, esMenuList } from './menu'
 import { getAllMonitorList, transformToMenuItems, type ProcessMenuItem } from '@/api/monitorApi'
@@ -583,7 +583,13 @@ const menuList = computed(() => {
   }
   
   // 深拷贝，避免修改原始数据
-  const finalMenu = JSON.parse(JSON.stringify(baseList))
+  let finalMenu = JSON.parse(JSON.stringify(baseList))
+
+  // 根据环境变量配置决定是否显示节能降耗（原能耗分析）页面
+  const showEnergyAnalysis = import.meta.env.VITE_SHOW_ENERGY_ANALYSIS !== 'false'
+  if (!showEnergyAnalysis) {
+    finalMenu = finalMenu.filter((menu: any) => menu.id !== 'pv-energy-analysis' && menu.id !== 'es-energy-analysis')
+  }
   
   // === 二期系统：注入后端返回的设备数据动态菜单到「趋势分析→设备数据」===
   if (systemStore.isESSystem && esMonitorMenus.value.length > 0) {
@@ -606,10 +612,23 @@ const menuList = computed(() => {
     for (const menu of finalMenu) {
       if (menu.id === 'es-monitor') {
         menu.children = buildFlatProcessChildren(scadaMenus.value, '/es/monitor/scada', currentPhase.value)
-        break
+      } else if (menu.id === 'pv-monitor') {
+        menu.children = buildFlatProcessChildren(scadaMenus.value, '/pv/monitor/scada', currentPhase.value)
       }
     }
   }
+
+  // === 节能降耗 (原能耗分析)：按当前期(一期/二期)以及分类注入对应组态 ===
+  if (!isScadaLoading.value) {
+    for (const menu of finalMenu) {
+      if (menu.id === 'es-energy-analysis') {
+        menu.children = buildFlatEnergyChildren(scadaMenus.value, '/es/monitor/scada', currentPhase.value, '/es/analysis/energy-consumption')
+      } else if (menu.id === 'pv-energy-analysis') {
+        menu.children = buildFlatEnergyChildren(scadaMenus.value, '/pv/monitor/scada', currentPhase.value, '/pv/analysis/energy-consumption')
+      }
+    }
+  }
+
 
   // === 动态注入报表菜单 ===
   if (reportMenus.value.length > 0) {
@@ -719,6 +738,26 @@ const updateMenuState = () => {
     activeThirdMenu.value = ''
     return
   }
+
+  // 检查是否是组态预览页面并覆盖激活菜单
+  const scadaMatch = currentPath.match(/\/(?:pv|es)\/monitor\/scada\/([^/?#]+)/)
+  if (scadaMatch) {
+    const scadaId = scadaMatch[1]
+    const categoryMap = readScadaCategoryMap()
+    const scadaCategory = categoryMap[scadaId] || 'process'
+    if (scadaCategory === 'energy') {
+      activeMenu.value = systemStore.isPVSystem ? 'pv-energy-analysis' : 'es-energy-analysis'
+      activeSecondMenu.value = `scada-${scadaId}`
+      activeThirdMenu.value = ''
+      return
+    } else {
+      activeMenu.value = systemStore.isPVSystem ? 'pv-monitor' : 'es-monitor'
+      activeSecondMenu.value = `scada-${scadaId}`
+      activeThirdMenu.value = ''
+      return
+    }
+  }
+
   
   // 更新一级菜单激活状态
   for (const topMenu of menuList.value) {

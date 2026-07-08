@@ -28,7 +28,7 @@ Start.home = function (root, option) {
         rotate: 0, // The rotation offset
         animation: 'spinner-line-fade-quick', // The CSS animation name for the lines
         direction: 1, // 1: clockwise, -1: counterclockwise
-        color: '#000', // CSS color or array of colors
+        color: '#00d4ff', // 升级为科幻亮青色，解决在深色背景下不清晰的问题
         fadeColor: 'transparent', // CSS color or array of colors
         top: '50%', // Top position relative to parent
         left: '50%', // Left position relative to parent

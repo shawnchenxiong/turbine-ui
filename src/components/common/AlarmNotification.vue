@@ -234,6 +234,11 @@ const pageSize = ref(10)
 const hasMore = ref(false)
 const loading = ref(false)
 
+// 告警轮询退避机制：连续失败时逐步增大轮询间隔，成功后恢复
+let consecutiveFailCount = 0
+const BASE_REFRESH_INTERVAL = 30000 // 基础轮询间隔 30 秒
+const MAX_REFRESH_INTERVAL = 300000 // 最大退避间隔 5 分钟
+
 // 分页自适应策略相关
 // 是否为前端分页（当后端未进行正确的分页，一次性返回大量数据时开启）
 const isClientSidePagination = ref(false)
@@ -382,7 +387,8 @@ const loadAlarmData = async () => {
         pageNum: currentPage.value,
         pageSize: pageSize.value,
         _t: new Date().getTime()
-      }
+      },
+      timeout: 30000 // 告警接口独立超时 30 秒，内网穿透场景可能较慢
     })
 
     const unconfirmRaw: any = await request.get('/api/operation-logs/alarmList', {
@@ -393,7 +399,8 @@ const loadAlarmData = async () => {
         pageSize: 1,
         isConfirm: 0,
         _t: new Date().getTime()
-      }
+      },
+      timeout: 30000 // 告警接口独立超时 30 秒
     })
 
     let list: DeviceLogItem[] = []
@@ -465,8 +472,19 @@ const loadAlarmData = async () => {
 
     unconfirmedCount.value = unconfirmedTot
     hasMore.value = alarmList.value.length < totalCount.value
+
+    // 请求成功，重置连续失败计数并恢复正常轮询间隔
+    if (consecutiveFailCount > 0) {
+      consecutiveFailCount = 0
+      restartAutoRefresh()
+    }
   } catch (error) {
     console.error('获取告警数据失败', error)
+    // 连续失败时增大轮询间隔，避免不断请求不可达的后端
+    consecutiveFailCount++
+    if (consecutiveFailCount >= 2) {
+      restartAutoRefresh()
+    }
   }
 }
 
@@ -486,6 +504,13 @@ const loadNotificationData = async () => {
   }
 }
 
+const getRefreshInterval = () => {
+  if (consecutiveFailCount <= 1) return BASE_REFRESH_INTERVAL
+  // 指数退避：30s -> 60s -> 120s -> 240s -> 300s(上限)
+  const interval = BASE_REFRESH_INTERVAL * Math.pow(2, consecutiveFailCount - 1)
+  return Math.min(interval, MAX_REFRESH_INTERVAL)
+}
+
 const startAutoRefresh = () => {
   refreshTimer = window.setInterval(() => {
     if (!systemStore.showAlarmPopover) {
@@ -493,7 +518,13 @@ const startAutoRefresh = () => {
       loadAlarmData()
       loadNotificationData()
     }
-  }, 30000)
+  }, getRefreshInterval())
+}
+
+/** 重启定时器（用于退避间隔变更后刷新计时器） */
+const restartAutoRefresh = () => {
+  stopAutoRefresh()
+  startAutoRefresh()
 }
 
 const stopAutoRefresh = () => {

@@ -20,16 +20,16 @@ export const pvMenuList = [
     ],
   },
   {
+    id: 'pv-energy-analysis',
+    name: '节能降耗',
+    path: '/pv/analysis/energy-consumption',
+  },
+  {
     id: 'pv-analysis',
     name: '趋势分析',
     children: [
       { id: 'pv-data-trend-query', name: '数据趋势查询', path: '/pv/analysis/data-trend-query' },
     ],
-  },
-  {
-    id: 'pv-energy-analysis',
-    name: '能耗分析',
-    path: '/pv/analysis/energy-consumption',
   },
   {
     id: 'pv-diagnosis',
@@ -68,6 +68,11 @@ export const esMenuList = [
     children: [], // 前半段演示前端已移除，仅保留实时由后端加载的工艺段
   },
   {
+    id: 'es-energy-analysis',
+    name: '节能降耗',
+    path: '/es/analysis/energy-consumption',
+  },
+  {
     id: 'es-analysis',
     name: '趋势分析',
     children: [
@@ -79,11 +84,6 @@ export const esMenuList = [
         children: [] as any[]
       },
     ],
-  },
-  {
-    id: 'es-energy-analysis',
-    name: '能耗分析',
-    path: '/es/analysis/energy-consumption',
   },
   {
     id: 'es-diagnosis',
@@ -101,6 +101,7 @@ export const esMenuList = [
     name: '报表查询',
     children: [], // 动态加载
   },
+
 
 ]
 

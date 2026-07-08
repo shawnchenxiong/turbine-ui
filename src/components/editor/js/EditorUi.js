@@ -5837,13 +5837,17 @@ EditorUi.prototype.createSpinner = function (x, y, size) {
     var autoPosition = x == null || y == null;
     size = size != null ? size : 24;
 
+    // 检查是否在组态运行态大屏展示页（背景为深蓝 #0a1628），强制为亮青色以获得高清晰的反差对比
+    var isScadaPreview = window.location.search.indexOf('deviceId') >= 0 || window.location.hash.indexOf('deviceId') >= 0;
+    var spinnerColor = (Editor.isDarkMode() || isScadaPreview) ? '#00d4ff' : '#000';
+
     var spinner = new Spinner({
         lines: 12, // The number of lines to draw
         length: size, // The length of each line
         width: Math.round(size / 3), // The line thickness
         radius: Math.round(size / 2), // The radius of the inner circle
         rotate: 0, // The rotation offset
-        color: Editor.isDarkMode() ? '#c0c0c0' : '#000', // #rgb or #rrggbb
+        color: spinnerColor, // #rgb or #rrggbb
         speed: 1.5, // Rounds per second
         trail: 60, // Afterglow percentage
         hwaccel: false, // Whether to use hardware acceleration

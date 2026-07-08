@@ -2,7 +2,7 @@
   <el-dialog
     v-model="visible"
     title="工艺流程组态管理"
-    width="750px"
+    width="880px"
     :close-on-click-modal="false"
     class="scada-sort-dialog"
     destroy-on-close
@@ -11,7 +11,7 @@
       <!-- 头部操作提示 -->
       <div class="sort-header-tip">
         <el-icon class="tip-icon"><InfoFilled /></el-icon>
-        <span class="tip-text">通过左侧图标拖拽调整顺序，或输入序号直接排序。可将每个组态分配到“一期/二期”（默认二期）。启用“屏蔽”的组态将不会在导航菜单中显示。</span>
+        <span class="tip-text">通过左侧图标拖拽调整顺序，或输入序号直接排序。可将每个组态分配到“一期/二期”（默认二期）以及归属菜单分类（默认工艺流程）。启用“屏蔽”的组态将不会在导航菜单中显示。</span>
       </div>
 
       <!-- 搜索过滤栏 -->
@@ -105,6 +105,13 @@
                 </el-radio-group>
               </div>
 
+              <div class="category-select-box">
+                <el-radio-group :model-value="item.category" @update:model-value="(v) => (item.category = v as ScadaMenuCategory)" size="small">
+                  <el-radio-button value="process">工艺流程</el-radio-button>
+                  <el-radio-button value="energy">节能降耗</el-radio-button>
+                </el-radio-group>
+              </div>
+
               <div class="shield-switch-box">
                 <el-switch
                   v-model="item.isShielded"
@@ -144,7 +151,7 @@ import { ref, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { InfoFilled, Search, Rank, Lock, CaretTop, CaretBottom, Upload, Download } from '@element-plus/icons-vue'
 import { getScadaList, updateScadaSort } from '@/api/scadaApi'
-import { readScadaGroupMap, writeScadaGroupMap, type ScadaPhase } from '@/components/layout/scadaGrouping'
+import { readScadaGroupMap, writeScadaGroupMap, readScadaCategoryMap, writeScadaCategoryMap, type ScadaPhase, type ScadaMenuCategory } from '@/components/layout/scadaGrouping'
 
 // 声明组件的自定义事件，以通知 LayoutHeader 菜单栏重新获取最新排序
 const emit = defineEmits(['ok'])
@@ -162,6 +169,7 @@ interface ScadaItem {
   isForScreen?: number
   isShielded?: boolean
   group?: ScadaPhase
+  category?: ScadaMenuCategory
   [key: string]: any
 }
 
@@ -195,11 +203,13 @@ const fetchScadaData = async () => {
       const shieldedIds = JSON.parse(localStorage.getItem('scada_shielded_ids') || '[]') as string[]
       
       const groupMap = readScadaGroupMap()
+      const categoryMap = readScadaCategoryMap()
 
       const parsedList = list.map((item: any) => ({
         ...item,
         isShielded: shieldedIds.includes(String(item.id)),
         group: groupMap[String(item.id)] || ('2' as ScadaPhase),
+        category: categoryMap[String(item.id)] || ('process' as ScadaMenuCategory),
       }))
       
       deviceList.value = parsedList
@@ -352,12 +362,15 @@ const handleConfirm = async () => {
     .map(item => String(item.id))
   localStorage.setItem('scada_shielded_ids', JSON.stringify(shieldedIds))
 
-  // 1.1 本地存储一期/二期分组指派（默认二期）
+  // 1.1 本地存储一期/二期分组指派与菜单分类指派
   const groupMap: Record<string, ScadaPhase> = {}
+  const categoryMap: Record<string, ScadaMenuCategory> = {}
   deviceList.value.forEach((item) => {
     groupMap[String(item.id)] = item.group || ('2' as ScadaPhase)
+    categoryMap[String(item.id)] = item.category || ('process' as ScadaMenuCategory)
   })
   writeScadaGroupMap(groupMap)
+  writeScadaCategoryMap(categoryMap)
 
   // 2. 批量提交排序结果给后端
   const sortMap: Record<string, number> = {}
@@ -680,7 +693,8 @@ defineExpose({
     align-items: center;
   }
 
-  .phase-select-box {
+  .phase-select-box,
+  .category-select-box {
     display: flex;
     align-items: center;
 

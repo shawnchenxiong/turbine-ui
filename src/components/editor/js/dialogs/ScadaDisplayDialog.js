@@ -19,6 +19,9 @@
 import { mxWindow, mxUtils, mxEvent } from '../../core/mxgraph';
 import api from '../utils/api';
 
+// 项目自定义发光手型光标 Base64 (与 App.js 中一致，用于拖拽标题栏)
+var handCursor = 'url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgdmlld0JveD0iLTMgLTMgMjIgMjIiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0iZ3JhZCIgeDE9IjAlIiB5MT0iMCUiIHgyPSIxMDAlIiB5Mj0iMTAwJSI+PHN0b3Agb2Zmc2V0PSIwJSIgc3RvcC1jb2xvcj0iIzAwZmZmZiIvPjxzdG9wIG9mZnNldD0iMTAwJSIgc3RvcC1jb2xvcj0iIzAwNTVmZiIvPjwvbGluZWFyR3JhZGllbnQ+PGZpbHRlciBpZD0iZ2xvdyIgeD0iLTMwJSIgeT0iLTMwJSIgd2lkdGg9IjE2MCUiIGhlaWdodD0iMTYwJSI+PGZlR2F1c3NpYW5CbHVyIGluPSJTb3VyY2VHcmFwaGljIiBzdGREZXZpYXRpb249IjAuNCIgcmVzdWx0PSJibHVyIi8+PGZlRHJvcFNoYWRvdyBpbj0iU291cmNlR3JhcGhpYyIgZHg9IjAuMiIgZHk9IjAuNSIgc3RkRGV2aWF0aW9uPSIwLjYiIGZsb29kLWNvbG9yPSIjMDAwIiBmbG9vZC1vcGFjaXR5PSIwLjYiIHJlc3VsdD0ic2hhZG93Ii8+PGZlTWVyZ2U+PGZlTWVyZ2VOb2RlIGluPSJzaGFkb3ciLz48ZmVNZXJnZU5vZGUgaW49ImJsdXIiLz48ZmVNZXJnZU5vZGUgaW49IlNvdXJjZUdyYXBoaWMiLz48L2ZlTWVyZ2U+PC9maWx0ZXI+PC9kZWZzPjxwYXRoIGQ9Ik04LjUgNC40NjZWMS43NWExLjc1IDEuNzUgMCAxIDAtMy41IDB2NS4zNGwtMS4yLjI0YTEuNSAxLjUgMCAwIDAtMS4xOTYgMS42MzZsLjM0NSAzLjEwNmEyLjUgMi41IDAgMCAwIC40MDUgMS4xMWwxLjQzMyAyLjE1QTEuNSAxLjUgMCAwIDAgNi4wMzUgMTZoNi4zODVhMS41IDEuNSAwIDAgMCAxLjMwMi0uNzU2bDEuMzk1LTIuNDQxYTMuNSAzLjUgMCAwIDAgLjQ0NC0xLjM4OWwuMjcxLTIuNzE1YTIgMiAwIDAgMC0xLjk5LTIuMTk5aC0uNTgxYTUgNSAwIDAgMC0uMTk1LS4yNDhjLS4xOTEtLjIyOS0uNTEtLjU2OC0uODgtLjcxNi0uMzY0LS4xNDYtLjg0Ni0uMTMyLTEuMTU4LS4xMDhsLS4xMzIuMDEyYTEuMjYgMS4yNiAwIDAgMC0uNTYtLjY0MiAyLjYgMi42IDAgMCAwLS43MzgtLjI4OGMtLjMxLS4wNjItLjczOS0uMDU4LTEuMDUtLjA0NnoiIGZpbGw9InVybCgjZ3JhZCkiIHN0cm9rZT0iI2ZmZmZmZiIgc3Ryb2tlLXdpZHRoPSIxLjAiIGZpbHRlcj0idXJsKCNnbG93KSIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPjwvc3ZnPg==") 14 5, move';
+
 export default ScadaDisplayDialog;
 
 /**
@@ -56,9 +59,31 @@ ScadaDisplayDialog.prototype.show = function () {
         return;
     }
 
-    // 3. 构建安全的同源 targetUrl，并增加 &fit=contain 参数使渲染时自动无滚动条自适应拉伸
-    var baseUrl = window.location.origin + window.location.pathname;
-    var targetUrl = baseUrl + '?deviceId=' + this.scadaId + '&fit=contain';
+    // 3. 构建安全的同源 targetUrl
+    // 关键修复：本项目为 Vue hash 模式路由（createWebHashHistory），组态预览路由为 /scada/preview。
+    // 必须使用 #/scada/preview?... 的 hash 形式，否则 iframe 内 Vue Router 会因 hash 为空
+    // 命中根路由 / 并被重定向到 /es/dashboard（综合信息页），导致弹窗显示成综合信息页面
+    // 而非目标组态。同时 deviceId 必须落在 hash 的 query 段，preview 页面才能通过 route.query 取到。
+    // 这里与 scadaIframe.generateIframeSrc / App.js 跳转降级分支保持一致，补齐运行态必需参数。
+    // 关键性修复：由于本项目为嵌套 iframe（主菜单 iframe 内打开弹窗 iframe），如果二级 iframe 的 URL
+    // 基础路径与一级 iframe 完全一致（同为 '/'），Chrome 浏览器可能会出于防递归保护机制（Recursive Frame Protection）
+    // 拒绝加载二级 iframe，从而导致弹窗内完全不加载任何 JS 资源并显示为空白页。
+    // 我们在此处显式将基础路径指定为 '/index.html'。Vite 开发服务器与生产静态服务器均会映射到相同的 index.html 资源，
+    // 但因基础路径变更为 '/index.html'，可完美绕过浏览器的递归加载拦截器。
+    var baseUrl = window.location.origin + '/index.html';
+    var targetUrl = baseUrl + '#/scada/preview?deviceId=' + this.scadaId + '&fit=contain';
+    try {
+        var tt = localStorage.getItem('token') || '';
+        var tenantId = localStorage.getItem('tenant_id') || '';
+        if (tt) targetUrl += '&tt=' + encodeURIComponent(tt);
+        if (tenantId) targetUrl += '&tenantId=' + encodeURIComponent(tenantId);
+        var apiUrl = import.meta.env.VITE_APP_API_URL || '';
+        var wsUrl = import.meta.env.VITE_APP_WS_API_URL || '';
+        if (apiUrl) targetUrl += '&api_url=' + encodeURIComponent(apiUrl);
+        if (wsUrl) targetUrl += '&ws_url=' + encodeURIComponent(wsUrl);
+    } catch (e) {
+        console.warn('[跳转组态弹窗] 拼接运行态参数异常:', e);
+    }
 
     // 4. 计算自适应位置和宽高
     var viewW = document.documentElement.clientWidth || window.innerWidth;
@@ -77,15 +102,43 @@ ScadaDisplayDialog.prototype.show = function () {
     var posX = (viewW - wndW) / 2;
     var posY = (viewH - wndH) / 2;
 
-    // 5. 创建内容容器与 Iframe 元素
+    // 5. 创建内容容器与 Iframe 元素，使用与主应用一致的深色底色，确保暗色组态要素清晰可见
     var container = document.createElement('div');
-    container.style.cssText = 'width:100%;height:100%;background:#ffffff;position:relative;overflow:hidden;margin:0;padding:0;box-sizing:border-box;';
+    container.style.cssText = 'width:100%;height:100%;background:#0a1628;position:relative;overflow:hidden;margin:0;padding:0;box-sizing:border-box;';
+
+    // 创建“加载中...”遮罩层，提升白屏期的用户体验
+    var loadingEl = document.createElement('div');
+    loadingEl.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;background:#0a1628;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#f8fafc;font-size:14px;z-index:10;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;';
+    loadingEl.innerHTML = [
+        '<div style="margin-bottom:15px;width:36px;height:36px;border:3px solid rgba(248,250,252,0.08);border-top:3px solid #00d4ff;border-radius:50%;animation:rcScadaSpin 0.8s linear infinite;"></div>',
+        '<div style="opacity:0.8;letter-spacing:1px;">组态页面载入中，请稍候...</div>',
+        '<style>',
+        '@keyframes rcScadaSpin {',
+        '  0% { transform: rotate(0deg); }',
+        '  100% { transform: rotate(360deg); }',
+        '}',
+        '</style>'
+    ].join('');
+    container.appendChild(loadingEl);
 
     var iframe = document.createElement('iframe');
-    iframe.src = targetUrl;
-    iframe.style.cssText = 'width:100%;height:100%;border:none;outline:none;background:#ffffff;display:block;margin:0;padding:0;';
+    // 关键修复：不在此处立即设置 src，防止 iframe 在隐藏容器中初始化导致浏览器挂起脚本加载
+    iframe.style.cssText = 'width:100%;height:100%;border:none;outline:none;background:#0a1628;display:block;margin:0;padding:0;';
     container.appendChild(iframe);
     this.iframeEl = iframe;
+
+    // 创建一个透明的拖拽保护遮罩层，覆盖在 iframe 之上，防止拖拽时鼠标移入 iframe 导致卡顿及光标失效
+    var dragShield = document.createElement('div');
+    dragShield.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;z-index:9;display:none;background:transparent;cursor:' + handCursor + ';';
+    container.appendChild(dragShield);
+
+    // 监听 iframe 加载事件
+    iframe.addEventListener('load', function () {
+        // 加载完成，移除“加载中...”遮罩层
+        if (loadingEl && loadingEl.parentNode) {
+            loadingEl.parentNode.removeChild(loadingEl);
+        }
+    });
 
     // 6. 创建遮罩层，提升视觉专注度
     var overlay = document.createElement('div');
@@ -127,11 +180,11 @@ ScadaDisplayDialog.prototype.show = function () {
     // 8. 深度定制 mxWindow 外观以符合 premium 视觉设计
     if (wnd.div != null) {
         wnd.div.style.zIndex = '9991'; // 确保位于遮罩层上方
-        wnd.div.style.boxShadow = '0 16px 48px rgba(0, 0, 0, 0.4)';
-        wnd.div.style.border = '1px solid #d5d5d5';
+        wnd.div.style.boxShadow = '0 16px 48px rgba(0, 0, 0, 0.6)';
+        wnd.div.style.border = '1px solid #1e293b';
         wnd.div.style.borderRadius = '8px';
         wnd.div.style.overflow = 'hidden';
-        wnd.div.style.background = '#ffffff';
+        wnd.div.style.background = '#0a1628';
 
         // 统一在最外层加入过渡效果，使得拉伸或显示更为平滑
         wnd.div.style.transition = 'box-shadow 0.3s ease';
@@ -139,12 +192,26 @@ ScadaDisplayDialog.prototype.show = function () {
         // 定制表格标题栏和图标
         this._applyTitleTdStyle(wnd);
 
-        // 定制窗口 Pane 内容区
+        // 定制窗口 Pane 内容区（td.mxWindowPane）
         var pane = wnd.div.querySelector('.mxWindowPane');
         if (pane) {
             pane.style.padding = '0';
             pane.style.margin = '0';
-            pane.style.background = '#ffffff';
+            pane.style.background = '#0a1628';
+        }
+
+        // 关键修复：mxWindow 在 content 为 DIV 时不会给 contentWrapper（div.mxWindowPane）设置 height:100%
+        // （见 mxWindow.js init 的 IS_QUIRKS || content.nodeName != 'DIV' 判断），
+        // 导致 container(height:100%) / iframe(height:100%) 的高度链断裂，
+        // iframe 坍缩为默认 150px，弹窗内容不可见（白屏）。
+        // 此处显式补上 height:100%，恢复 td → contentWrapper → container → iframe 的高度传递；
+        // 后续 wnd 拉伸时 table/td 尺寸变化也能经 100% 链同步给 iframe。
+        var contentWrapper = wnd.div.querySelector('div.mxWindowPane');
+        if (contentWrapper) {
+            contentWrapper.style.height = '100%';
+        }
+        if (wnd.td) {
+            wnd.td.style.height = '100%';
         }
     }
 
@@ -243,7 +310,8 @@ ScadaDisplayDialog.prototype.show = function () {
                 self.iframeEl = null;
             }
 
-            // 调用原生的 mxWindow.destroy 方法彻底释放资源
+             // 调用原生的 mxWindow.destroy 方法彻底释放资源
+            document.body.style.cursor = '';
             originalDestroy.apply(wnd, arguments);
         });
     };
@@ -253,8 +321,29 @@ ScadaDisplayDialog.prototype.show = function () {
         wnd.destroy();
     });
 
+    // 12.5. 监听拖拽状态，动态启用拖拽保护层并强制全局手型光标
+    wnd.addListener(mxEvent.MOVE_START, function () {
+        if (dragShield) {
+            dragShield.style.display = 'block';
+        }
+        document.body.style.setProperty('cursor', handCursor, 'important');
+    });
+
+    wnd.addListener(mxEvent.MOVE_END, function () {
+        if (dragShield) {
+            dragShield.style.display = 'none';
+        }
+        document.body.style.cursor = '';
+    });
+
     // 13. 呈现窗口
     wnd.setVisible(true);
+
+    // 关键修复：必须在窗口完全呈现且可见之后，再对 iframe 的 src 赋值加载
+    // 彻底解决主流浏览器（Chrome/Edge 等）因 iframe 在 display:none / 隐藏容器中加载导致脚本挂起、执行中断的问题
+    iframe.src = targetUrl;
+
+    // 加载激活成功
 };
 
 /**
@@ -358,9 +447,9 @@ ScadaDisplayDialog.prototype._applyTitleTdStyle = function (wnd) {
         var titleTd = wnd.title;
         titleTd.className = 'rc-scada-title-td';
         titleTd.style.cssText = [
-            'background:#ffffff;',
-            'border-bottom:1px solid #e5e5e5;',
-            'color:#2c3e50;',
+            'background:#0a1628;',
+            'border-bottom:1px solid #1e293b;',
+            'color:#f8fafc;',
             'font-size:14px;',
             'font-weight:bold;',
             'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;',
@@ -368,9 +457,20 @@ ScadaDisplayDialog.prototype._applyTitleTdStyle = function (wnd) {
             'line-height:42px;',
             'padding-left:18px;',
             'text-align:left;',
-            'cursor:move;',
             'user-select:none;'
         ].join('');
+
+        // 显式以最高优先级注入项目定制发光手型光标，覆盖 mxWindow 原生的 cursor:move 样式
+        titleTd.style.setProperty('cursor', handCursor, 'important');
+
+        // 调整控制按钮容器的定位和布局，使其垂直居中在 42px 高度的标题栏中，并使用 Flex 布局实现完美对齐
+        if (wnd.buttons != null) {
+            wnd.buttons.style.top = '14px';
+            wnd.buttons.style.right = '14px';
+            wnd.buttons.style.display = 'flex';
+            wnd.buttons.style.alignItems = 'center';
+            wnd.buttons.style.height = '14px';
+        }
 
         // 统一处理控制按钮图片的 Base64 SVG 替换
         this._replaceActionIcons(titleTd.parentNode);
@@ -387,10 +487,10 @@ ScadaDisplayDialog.prototype._applyTitleTdStyle = function (wnd) {
 ScadaDisplayDialog.prototype._replaceActionIcons = function (titleRow) {
     if (!titleRow) return;
 
-    // 定制矢量图标
-    var svgClose = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%232c3e50' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><line x1='18' y1='6' x2='6' y2='18'></line><line x1='6' y1='6' x2='18' y2='18'></line></svg>";
-    var svgMax = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%232c3e50' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='18' height='18' rx='2' ry='2'></rect></svg>";
-    var svgNorm = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%232c3e50' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><rect x='8' y='8' width='13' height='13' rx='2' ry='2'></rect><path d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'></path></svg>";
+    // 定制矢量图标，使用白色描边，以契合暗色背景的标题栏
+    var svgClose = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23f8fafc' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><line x1='18' y1='6' x2='6' y2='18'></line><line x1='6' y1='6' x2='18' y2='18'></line></svg>";
+    var svgMax = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23f8fafc' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='3' width='18' height='18' rx='2' ry='2'></rect></svg>";
+    var svgNorm = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23f8fafc' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><rect x='8' y='8' width='13' height='13' rx='2' ry='2'></rect><path d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'></path></svg>";
 
     var actionImgs = titleRow.querySelectorAll('img');
     if (actionImgs && actionImgs.length > 0) {
