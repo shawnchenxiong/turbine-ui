@@ -17,7 +17,7 @@ import type { MonitorDataPoint } from '@/api/monitorPointWs'
 /** 历史数据查询参数 */
 export interface HistoryDataParams {
   /** 年份，如 "2026" */
-  date: string
+  date?: string
   /** 监控点ID（叶子节点 value） */
   pointId: string
   /** 时间区间开始时间，非必传 */
@@ -30,7 +30,6 @@ export interface HistoryDataParams {
  * 获取监控点历史数据
  *
  * 接口：GET /api/operation-logs/getData
- * 返回：{ monitorId: "14030", data: { "2026-01-01 00:00:00": 6.0, ... } }
  */
 export async function getHistoricalData(params: HistoryDataParams): Promise<MonitorDataPoint[]> {
   const res = await request.get<any>('/api/operation-logs/getData', { params })
@@ -63,6 +62,50 @@ export async function getHistoricalData(params: HistoryDataParams): Promise<Moni
   }
 
   // 2. 如果是原来的对象结构，如 data: { "2026-01-01": 6.0 }
+  if (typeof result.data === 'object') {
+    return Object.entries(result.data as Record<string, number>)
+      .map(([time, value]) => ({ time, value: Number(value) }))
+      .sort((a, b) => a.time.localeCompare(b.time))
+  }
+
+  return []
+}
+
+/**
+ * 获取监控点历史真实值数据 (不聚合)
+ *
+ * 接口：GET /api/operation-logs/getRealData
+ */
+export async function getRealHistoricalData(params: HistoryDataParams): Promise<MonitorDataPoint[]> {
+  const res = await request.get<any>('/api/operation-logs/getRealSampleData', { params })
+
+  // 兼容响应拦截器返回的不同结构
+  const result = res?.result ?? res
+
+  if (!result?.data) {
+    console.warn('[waterTrend] 真实数据格式异常:', res)
+    return []
+  }
+
+  // 1. 如果是数组结构
+  if (Array.isArray(result.data)) {
+    return result.data.map((item: any) => {
+      const time = item.time || '';
+      let value = 0;
+      for (const key in item) {
+        if (key !== 'time' && key !== 'id') {
+          const val = Number(item[key]);
+          if (!isNaN(val)) {
+            value = val;
+            break;
+          }
+        }
+      }
+      return { time, value };
+    }).sort((a: any, b: any) => a.time.localeCompare(b.time))
+  }
+
+  // 2. 如果是原来的对象结构
   if (typeof result.data === 'object') {
     return Object.entries(result.data as Record<string, number>)
       .map(([time, value]) => ({ time, value: Number(value) }))

@@ -95,6 +95,7 @@
             <el-radio-group v-model="dataMode" size="default" @change="handleModeChange">
               <el-radio-button label="realtime">实时数据</el-radio-button>
               <el-radio-button label="history">历史数据</el-radio-button>
+              <el-radio-button label="real">采集真实值</el-radio-button>
             </el-radio-group>
 
             <!-- 图表视图模式 -->
@@ -109,7 +110,7 @@
         </div>
 
         <!-- 历史数据查询条件（独立一行） -->
-        <div class="history-control-bar" v-if="dataMode === 'history'">
+        <div class="history-control-bar" v-if="dataMode === 'history' || dataMode === 'real'">
           <div class="history-controls-row">
             <!-- 粒度选择 -->
             <el-select v-model="historyDateType" size="default" class="granularity-select" @change="handleGranularityChange">
@@ -179,8 +180,8 @@
               查询
             </el-button>
 
-            <!-- 求平均下拉菜单 -->
-            <el-dropdown trigger="click" @command="handleAverageCommand" :disabled="selectedPoints.length === 0 || rawDataMap.size === 0">
+            <!-- 求平均下拉菜单 (仅在历史数据模式下显示) -->
+            <el-dropdown v-if="dataMode === 'history'" trigger="click" @command="handleAverageCommand" :disabled="selectedPoints.length === 0 || rawDataMap.size === 0">
               <el-button :type="averageGranularity ? 'warning' : 'default'">
                 {{ averageGranularity ? `平均(${averageGranularityLabel})` : '求平均' }}
                 <el-icon class="el-icon--right"><ArrowDown /></el-icon>
@@ -315,7 +316,7 @@ import {
   type MonitorDataPoint,
   type WsConnectionState,
 } from '@/api/monitorPointWs'
-import { getHistoricalData } from '@/api/analysis/waterTrend'
+import { getHistoricalData, getRealHistoricalData } from '@/api/analysis/waterTrend'
 
 // ==================== 多系列颜色方案 ====================
 /** 10 种高对比度色彩，用于区分不同监控点曲线 */
@@ -348,7 +349,7 @@ const hexToRgba = (hex: string, alpha = 1) => {
 }
 
 // ==================== 数据模式 ====================
-const dataMode = ref<'realtime' | 'history'>('realtime')
+const dataMode = ref<'realtime' | 'history' | 'real'>('realtime')
 const chartViewMode = ref<'line' | 'heatmap'>('line')
 const heatmapSmoothingWindow = ref(5)
 const thresholdBreak1 = ref(25)
@@ -543,8 +544,8 @@ const handleTreeCheck = (_data: any, treeState: any) => {
     multiDataMap.value.delete(pt.value)
   }
 
-  // 历史模式下自动查询
-  if (dataMode.value === 'history' && added.length > 0) {
+  // 历史模式或真实值模式下自动查询
+  if ((dataMode.value === 'history' || dataMode.value === 'real') && added.length > 0) {
     queryHistoryForPoints(added.map(n => n.value))
   }
 
@@ -990,6 +991,9 @@ const handleModeChange = (mode: string | number | boolean | undefined) => {
     for (const pt of selectedPoints.value) {
       connectPointWebSocket(pt.value)
     }
+  } else if (mode === 'real') {
+    // 切到真实值模式，清除可能存在的求平均状态
+    averageGranularity.value = ''
   }
 }
 
@@ -1071,9 +1075,17 @@ const queryHistoryForPoints = async (pointIds: string[]) => {
       }
     }
 
+    // 采集真实值模式使用特殊的接口（不聚合的纯原始数据查询）
     const promises = pointIds.map(async (pointId) => {
       const params: any = { pointId, startTime, endTime }
-      const rawPoints = await getHistoricalData(params)
+      
+      let rawPoints: MonitorDataPoint[] = []
+      if (dataMode.value === 'real') {
+        rawPoints = await getRealHistoricalData(params)
+      } else {
+        rawPoints = await getHistoricalData(params)
+      }
+      
       rawDataMap.value.set(pointId, rawPoints)
       const points = averageGranularity.value
         ? aggregateByGranularity(rawPoints, averageGranularity.value as any)
