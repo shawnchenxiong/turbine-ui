@@ -68,6 +68,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     build: {
+      outDir: 'index2',
       target: 'es2015',
       cssTarget: 'chrome79',
       chunkSizeWarningLimit: 2000,
