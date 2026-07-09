@@ -915,7 +915,9 @@ EditorUi.prototype.refreshCellPip = function (cell) {
             }
 
             // 4. 初始化动画参数与帧循环
-            var lightPos = 0;
+            // 跨重绘保留粒子位置（与箭头模式 _arrowAnimPos 同构）：
+            // 修复预览态下 refreshCellPip 频繁重建导致粒子"从头重播"的问题，保证流动连贯（启停/快慢切换也从当前位置继续）。
+            var lightPos = cycleRange > 0 ? ((state.shape.node._lightAnimPos || 0) % cycleRange) : 0;
             var lightLastTs = null;
 
             if (lightPxPerSec >= 0) {
@@ -930,6 +932,8 @@ EditorUi.prototype.refreshCellPip = function (cell) {
                     if (lightPos > cycleRange) {
                         lightPos -= cycleRange;
                     }
+                    // 持久化当前粒子位置，供下次重绘恢复，保证流动连贯
+                    state.shape.node._lightAnimPos = lightPos;
 
                     var spacing = cycleRange / shuttleCount;
 
