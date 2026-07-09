@@ -1641,7 +1641,7 @@ Menus.prototype.addPopupMenuArrangeItems = function (menu, cell, evt) {
         var selStyle = graph.getCellStyle(cell);
         var isCtrlPanel = mxUtils.getValue(selStyle, 'ctrlPanel', '0') == '1';
         var erchenchiType = mxUtils.getValue(selStyle, 'erchenchiType', '');
-        var isDataComponent = erchenchiType === 'dataDisplay' || erchenchiType === 'dataDetailDisplay';
+        var isDataComponent = erchenchiType === 'dataDisplay' || erchenchiType === 'dataDetailDisplay' || erchenchiType === 'regexDataDetailDisplay';
         
         // 控制面板（ctrlPanel=1）一般不允许保存为自定义组件，但数据显示和数据详情除外
         if (!isCtrlPanel || isDataComponent) {

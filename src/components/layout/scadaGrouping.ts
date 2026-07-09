@@ -1,21 +1,15 @@
 /**
- * 工艺流程组态的「一期/二期」分组与当前期切换（纯函数，无 Vue 依赖）。
- *
- * 三份本地存储：
- *  - scada_group_map      每个组态指派的期 { [id]: '1'|'2' }，默认二期
- *  - scada_menu_category_map 每个组态指派的分类 { [id]: 'process'|'energy' }，默认工艺流程
- *  - scada_current_phase  当前展示的期 '1'|'2'，默认二期
- * 与既有屏蔽名单 scada_shielded_ids 同模式（每浏览器本地）。
+ * 工艺流程组态的「一期/二期」与「分类」数据映射处理（无 Vue 依赖的纯函数）。
+ * 
+ * 元数据定义：
+ *  - group/phase: '1' 为一期，'2' 为二期
+ *  - category: 'process' 为工艺流程，'energy' 为节能降耗
+ *  - isShielded: 是否被屏蔽显示
  */
 
-/** 阶段：'1' = 一期，'2' = 二期 */
 export type ScadaPhase = '1' | '2'
-
-/** 分类：'process' = 工艺流程，'energy' = 节能降耗 (原能耗分析) */
 export type ScadaMenuCategory = 'process' | 'energy'
 
-export const GROUP_STORAGE_KEY = 'scada_group_map'
-export const CATEGORY_STORAGE_KEY = 'scada_menu_category_map'
 export const CURRENT_PHASE_KEY = 'scada_current_phase'
 
 export interface ScadaGroupableItem {
@@ -38,49 +32,8 @@ export interface ProcessMenuSortTrigger {
 export type ProcessMenuChild = ProcessMenuLeaf | ProcessMenuSortTrigger
 
 /**
- * 从 localStorage 读取分组指派表。解析失败或为空时返回空对象。
- */
-export function readScadaGroupMap(): Record<string, ScadaPhase> {
-  try {
-    const raw = localStorage.getItem(GROUP_STORAGE_KEY)
-    if (!raw) return {}
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? parsed : {}
-  } catch {
-    return {}
-  }
-}
-
-/**
- * 把分组指派表写入 localStorage。
- */
-export function writeScadaGroupMap(map: Record<string, ScadaPhase>): void {
-  localStorage.setItem(GROUP_STORAGE_KEY, JSON.stringify(map))
-}
-
-/**
- * 从 localStorage 读取分类指派表。解析失败或为空时返回空对象。
- */
-export function readScadaCategoryMap(): Record<string, ScadaMenuCategory> {
-  try {
-    const raw = localStorage.getItem(CATEGORY_STORAGE_KEY)
-    if (!raw) return {}
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? parsed : {}
-  } catch {
-    return {}
-  }
-}
-
-/**
- * 把分类指派表写入 localStorage。
- */
-export function writeScadaCategoryMap(map: Record<string, ScadaMenuCategory>): void {
-  localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(map))
-}
-
-/**
- * 读取当前展示期，默认二期。
+ * 从 localStorage 读取当前展示期（一期/二期），默认二期。
+ * 注：这是纯前端 UI 的一/二期筛选状态，非后台组态元数据，保留为本地持久化。
  */
 export function readCurrentPhase(): ScadaPhase {
   const v = localStorage.getItem(CURRENT_PHASE_KEY)
@@ -88,34 +41,49 @@ export function readCurrentPhase(): ScadaPhase {
 }
 
 /**
- * 持久化当前展示期。
+ * 持久化当前展示期状态。
  */
 export function writeCurrentPhase(phase: ScadaPhase): void {
   localStorage.setItem(CURRENT_PHASE_KEY, phase)
 }
 
 /**
- * 给每个组态挂上 `group` 字段（默认 '2' = 二期）与 `category` 字段（默认 'process' = 工艺流程）。不修改原对象。
+ * 将后端接口获取的数据转换并挂载规范的属性字段 (group, category, isShielded)，并根据 sort 权重排序。
  */
 export function attachGroup<T extends ScadaGroupableItem>(
   list: T[],
-  groupMap: Record<string, ScadaPhase> = readScadaGroupMap(),
-  categoryMap: Record<string, ScadaMenuCategory> = readScadaCategoryMap(),
-): Array<T & { group: ScadaPhase; category: ScadaMenuCategory }> {
-  return list.map((item) => ({
-    ...item,
-    group: groupMap[String(item.id)] || '2',
-    category: categoryMap[String(item.id)] || 'process',
-  }))
+): Array<T & { group: ScadaPhase; category: ScadaMenuCategory; isShielded: boolean }> {
+  const sorted = [...list].sort((a, b) => {
+    const sortA = a.sort !== undefined ? Number(a.sort) : 9999
+    const sortB = b.sort !== undefined ? Number(b.sort) : 9999
+    return sortA - sortB
+  })
+
+  return sorted.map((item) => {
+    // period: 1 = 一期, 2 = 二期
+    const periodVal = item.period !== undefined ? item.period : item.period
+    const group: ScadaPhase = String(periodVal) === '1' ? '1' : '2'
+
+    // menuState / menu_state: 1 = 工艺流程, 2 = 节能降耗
+    const menuStateVal = item.menuState !== undefined ? item.menuState : item.menu_state
+    const category: ScadaMenuCategory = String(menuStateVal) === '2' ? 'energy' : 'process'
+
+    // display: 1 = 显示, 2 = 不显示
+    const displayVal = item.display !== undefined ? item.display : item.display
+    const isShielded = displayVal !== undefined && Number(displayVal) !== 1
+
+    return {
+      ...item,
+      group,
+      category,
+      isShielded,
+    }
+  })
 }
 
 /**
  * 构造「工艺流程」菜单的扁平 children：
  * 仅包含指派为 `phase` 且分类为 `process` 的组态（顺序即展示顺序），末尾追加「菜单排序」触发项。
- *
- * @param scadaList  已挂 group 和 category 字段的组态列表
- * @param basePath   例如 '/es/monitor/scada'
- * @param phase      当前展示期
  */
 export function buildFlatProcessChildren(
   scadaList: Array<ScadaGroupableItem & { name: string; group?: ScadaPhase; category?: ScadaMenuCategory; templeteId?: string }>,
@@ -136,11 +104,6 @@ export function buildFlatProcessChildren(
 /**
  * 构造「节能降耗」菜单的扁平 children：
  * 包含默认的能耗分析面板，以及指派为 `phase` 且分类为 `energy` 的组态，末尾配置「菜单排序」。
- *
- * @param scadaList    已挂 group 和 category 字段的组态列表
- * @param basePath     例如 '/es/monitor/scada'
- * @param phase        当前展示期
- * @param defaultPath  默认的能耗分析面板页面路径，例如 '/es/analysis/energy-consumption'
  */
 export function buildFlatEnergyChildren(
   scadaList: Array<ScadaGroupableItem & { name: string; group?: ScadaPhase; category?: ScadaMenuCategory; templeteId?: string }>,

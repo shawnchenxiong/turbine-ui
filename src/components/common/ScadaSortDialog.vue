@@ -151,7 +151,7 @@ import { ref, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { InfoFilled, Search, Rank, Lock, CaretTop, CaretBottom, Upload, Download } from '@element-plus/icons-vue'
 import { getScadaList, updateScadaSort } from '@/api/scadaApi'
-import { readScadaGroupMap, writeScadaGroupMap, readScadaCategoryMap, writeScadaCategoryMap, type ScadaPhase, type ScadaMenuCategory } from '@/components/layout/scadaGrouping'
+import { type ScadaPhase, type ScadaMenuCategory } from '@/components/layout/scadaGrouping'
 
 // 声明组件的自定义事件，以通知 LayoutHeader 菜单栏重新获取最新排序
 const emit = defineEmits(['ok'])
@@ -189,9 +189,6 @@ const open = () => {
   fetchScadaData()
 }
 
-/**
- * 拉取全量组态列表，并匹配本地缓存的屏蔽列表
- */
 const fetchScadaData = async () => {
   loading.value = true
   try {
@@ -199,18 +196,32 @@ const fetchScadaData = async () => {
     if (res.data && (res.data.code === 0 || res.data.code === 200 || res.data.success)) {
       const list = res.data.data || res.data.result || []
       
-      // 读取前端本地持久化的屏蔽组态 ID 数组
-      const shieldedIds = JSON.parse(localStorage.getItem('scada_shielded_ids') || '[]') as string[]
-      
-      const groupMap = readScadaGroupMap()
-      const categoryMap = readScadaCategoryMap()
+      const parsedList = list.map((item: any) => {
+        // period: 1 = 一期, 2 = 二期
+        const group: ScadaPhase = String(item.period) === '1' ? '1' : '2'
 
-      const parsedList = list.map((item: any) => ({
-        ...item,
-        isShielded: shieldedIds.includes(String(item.id)),
-        group: groupMap[String(item.id)] || ('2' as ScadaPhase),
-        category: categoryMap[String(item.id)] || ('process' as ScadaMenuCategory),
-      }))
+        // menuState / menu_state: 1 = 工艺流程, 2 = 节能降耗
+        const menuStateVal = item.menuState !== undefined ? item.menuState : item.menu_state
+        const category: ScadaMenuCategory = String(menuStateVal) === '2' ? 'energy' : 'process'
+
+        // display: 1 = 显示, 2 = 不显示
+        const displayVal = item.display !== undefined ? item.display : item.display
+        const isShielded = displayVal !== undefined && Number(displayVal) !== 1
+
+        return {
+          ...item,
+          isShielded,
+          group,
+          category,
+        }
+      })
+
+      // 根据 sort 权重升序排序
+      parsedList.sort((a: any, b: any) => {
+        const sortA = a.sort !== undefined ? Number(a.sort) : 9999
+        const sortB = b.sort !== undefined ? Number(b.sort) : 9999
+        return sortA - sortB
+      })
       
       deviceList.value = parsedList
       originalList.value = JSON.parse(JSON.stringify(parsedList))
@@ -356,39 +367,28 @@ const handleReset = () => {
 const handleConfirm = async () => {
   confirmLoading.value = true
   
-  // 1. 本地存储已选中的屏蔽名单组态 ID 队列
-  const shieldedIds = deviceList.value
-    .filter(item => item.isShielded)
-    .map(item => String(item.id))
-  localStorage.setItem('scada_shielded_ids', JSON.stringify(shieldedIds))
-
-  // 1.1 本地存储一期/二期分组指派与菜单分类指派
-  const groupMap: Record<string, ScadaPhase> = {}
-  const categoryMap: Record<string, ScadaMenuCategory> = {}
-  deviceList.value.forEach((item) => {
-    groupMap[String(item.id)] = item.group || ('2' as ScadaPhase)
-    categoryMap[String(item.id)] = item.category || ('process' as ScadaMenuCategory)
-  })
-  writeScadaGroupMap(groupMap)
-  writeScadaCategoryMap(categoryMap)
-
-  // 2. 批量提交排序结果给后端
-  const sortMap: Record<string, number> = {}
+  // 构造后端需要的分组、分类与排序批量更新参数
+  const payload: Record<string, { sort: number; menuState: number; display: number; period: number }> = {}
   deviceList.value.forEach((item, index) => {
-    sortMap[item.id] = index + 1
+    payload[String(item.id)] = {
+      sort: index + 1,
+      menuState: item.category === 'energy' ? 2 : 1, // menuState 1为工艺流程，2为节能降耗
+      display: item.isShielded ? 2 : 1, // display 1为显示，2为不显示
+      period: item.group === '1' ? 1 : 2, // period 1为一期，2为二期
+    }
   })
   
   try {
-    const res = await updateScadaSort(sortMap)
+    const res = await updateScadaSort(payload)
     if (res.data?.success || res.data?.code === 200 || res.data?.code === 0) {
       ElMessage.success(res.data?.msg || res.data?.message || '工艺流程组态配置保存成功')
       emit('ok')
       handleCancel()
     } else {
-      ElMessage.error(res.data?.msg || res.data?.message || '保存排序失败')
+      ElMessage.error(res.data?.msg || res.data?.message || '保存配置失败')
     }
   } catch (err) {
-    console.error('保存排序失败:', err)
+    console.error('保存组态配置失败:', err)
     ElMessage.error('保存请求发生网络异常，请重试')
   } finally {
     confirmLoading.value = false

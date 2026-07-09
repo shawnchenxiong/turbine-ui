@@ -735,6 +735,29 @@ import localforage from "../utils/localforage";
             'trendChartStyle=dark;';
         fns.push(sb.createVertexTemplateEntry(sDemoTrendChart, 400, 250, '', '演示趋势图', null, null, '演示趋势图 DemoTrendChart MQTT Topic 实时数据'));
 
+        // 3. 卡片切换趋势图 (支持卡片分组切换，平滑半透明面积折线曲线)
+        var sCardTrendChart = 'shape=mxgraph.rc.mxRc_cardTrendChart;html=1;whiteSpace=wrap;connectable=0;' +
+            'trendTitle=进出水趋势;' +
+            'trendTimeMode=realtime;trendTimePreset=hour_24;' +
+            'trendBgColor=#051428;trendBorderColor=#163460;trendBorderRadius=4;' +
+            'trendTitleColor=#ffffff;trendTextColor=#bfdfff;' +
+            'trendShowLegend=1;trendShowTitle=1;trendShowTooltip=1;' +
+            'cardTabCount=3;' +
+            'cardTab1Label=实时流量;cardTab1Unit=m³/h;cardTab1Sns=;cardTab1SeriesConfig=;' +
+            'cardTab2Label=NH3-N;cardTab2Unit=mg/L;cardTab2Sns=;cardTab2SeriesConfig=;' +
+            'cardTab3Label=TN;cardTab3Unit=mg/L;cardTab3Sns=;cardTab3SeriesConfig=;' +
+            'cardTab4Label=COD;cardTab4Unit=mg/L;cardTab4Sns=;cardTab4SeriesConfig=;' +
+            'cardTab5Label=TP;cardTab5Unit=mg/L;cardTab5Sns=;cardTab5SeriesConfig=;' +
+            'cardTab6Label=SS;cardTab6Unit=mg/L;cardTab6Sns=;cardTab6SeriesConfig=;' +
+            'cardTab7Label=卡片7;cardTab7Unit=mg/L;cardTab7Sns=;cardTab7SeriesConfig=;' +
+            'cardTab8Label=卡片8;cardTab8Unit=mg/L;cardTab8Sns=;cardTab8SeriesConfig=;' +
+            'cardTab9Label=卡片9;cardTab9Unit=mg/L;cardTab9Sns=;cardTab9SeriesConfig=;' +
+            'cardTab10Label=卡片10;cardTab10Unit=mg/L;cardTab10Sns=;cardTab10SeriesConfig=;' +
+            'cardTab11Label=卡片11;cardTab11Unit=mg/L;cardTab11Sns=;cardTab11SeriesConfig=;' +
+            'cardTab12Label=卡片12;cardTab12Unit=mg/L;cardTab12Sns=;cardTab12SeriesConfig=;' +
+            'rcDprop=cardTrendChartValues;';
+        fns.push(sb.createVertexTemplateEntry(sCardTrendChart, 600, 320, '', '卡片切换趋势图', null, null, '卡片切换趋势图 CardTrendChart 历史数据 时序 卡片切换 进出水'));
+
         this.addPaletteFunctions('chartComponents', '图表组件', expand, fns);
     };
 

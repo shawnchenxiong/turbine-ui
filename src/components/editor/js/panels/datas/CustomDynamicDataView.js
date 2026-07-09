@@ -3,6 +3,7 @@ import BaseFormatPanel from "../BaseFormatPanel";
 import api from '../../utils/api';
 import FilenameDialog from '../../dialogs/FilenameDialog';
 import TrendChartConfigDialog from '../../dialogs/TrendChartConfigDialog';
+import RegexDataDetailPanelDialog from '../../dialogs/RegexDataDetailPanelDialog';
 
 import { StaticPointPropMap, StaticStylePropMap } from './StaticPropMap';
 
@@ -254,6 +255,42 @@ CustomDynamicDataView.prototype.genCellWithProp = function (prop) {
                 dataPanel.autoSave();
             }));
             propPropertyContainer.appendChild(confirmSwitch.root);
+        }
+
+        // 正则数据详情组件：添加“确定匹配正则数据表单与模板”按钮
+        if (prop.dpropKey === 'regexDataDetailPanelValues' || prop.key === 'style:regexDataDetailMainValue') {
+            const btnRow = this.createTag('div');
+            btnRow.style.cssText = 'padding: 8px 0; margin-top: 6px; display: flex; justify-content: center;';
+            const confirmBtn = document.createElement('button');
+            confirmBtn.className = 'rcui-btn';
+            confirmBtn.style.cssText = 'background: #1890ff; color: #fff; border: 1px solid #1890ff; padding: 6px 14px; border-radius: 3px; cursor: pointer; font-size: 12px; font-weight: bold; width: 100%; height: 32px; transition: background 0.2s;';
+            confirmBtn.textContent = '匹配正则数据表单与模板';
+            confirmBtn.onmouseover = function () { confirmBtn.style.background = '#40a9ff'; };
+            confirmBtn.onmouseout = function () { confirmBtn.style.background = '#1890ff'; };
+            confirmBtn.onclick = mxUtils.bind(this, function () {
+                let ss = this.editorUi.getSelectionState();
+                let cell = ss.cells && ss.cells[0];
+                if (cell) {
+                    const graph = this.editorUi.editor.graph;
+                    // 同步提取当前属性面板中正则SN输入框的值并存入 cell 样式
+                    const snInput = this.container ? this.container.querySelector('[data-prop-key="rddRegexSn"] input, [data-prop-key="rddRegexSn"] textarea') : null;
+                    if (snInput) {
+                        const val = snInput.value.trim();
+                        if (val) {
+                            graph.getModel().beginUpdate();
+                            try {
+                                graph.setCellStyles('rddRegexSn', val, [cell]);
+                                graph.setCellStyles('regexField', val, [cell]);
+                            } finally {
+                                graph.getModel().endUpdate();
+                            }
+                        }
+                    }
+                    new RegexDataDetailPanelDialog(this.editorUi, cell, graph).show();
+                }
+            });
+            btnRow.appendChild(confirmBtn);
+            propPropertyContainer.appendChild(btnRow);
         }
     }
 

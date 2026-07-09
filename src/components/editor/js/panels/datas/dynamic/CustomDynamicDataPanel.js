@@ -118,6 +118,18 @@ CustomDynamicDataPanel.prototype.init = function () {
         return;
     }
 
+    // 流动条多变量公式模式特殊面板（仅 logicMode=true 时走专用面板；单变量模式仍走下方通用面板）
+    if (prop.dpropKey === 'flowStateValues' && prop.logicMode === true) {
+        this.initFlowStateFormulaPanel();
+        return;
+    }
+
+    // 正则数据详情特殊面板（专有极简模版，剔除冗余通用变量绑定元素）
+    if (prop.dpropKey === 'regexDataDetailPanelValues') {
+        this.initRegexDataDetailPanel();
+        return;
+    }
+
     // 多变量文本特殊面板
     if (prop.dpropKey === 'textMonitorValues') {
         this.initTextMonitorPanel();
@@ -157,6 +169,30 @@ ${(prop.hasVirvar || prop.dpropKey === 'singleDataBindValues') ? `<div class="rc
     </div>
     </div>` : ''}
 `;
+    // 流动条：单变量模式下提供"启用多变量公式模式"入口
+    if (prop.dpropKey === 'flowStateValues') {
+        var flowModeRow = document.createElement('div');
+        flowModeRow.className = 'rcui-dynamic-data-panel-row';
+        flowModeRow.style.cssText = 'padding: 6px 10px; border-bottom: 1px dashed #e8e8e8;';
+        var flowModeBtn = document.createElement('div');
+        flowModeBtn.className = 'rcui-btn rcui-btn-sm';
+        flowModeBtn.style.cssText = 'cursor: pointer; color: #fa8c16; font-size: 12px; width: 100%; box-sizing: border-box; text-align: center;';
+        flowModeBtn.textContent = '启用多变量公式模式 ▸';
+        flowModeBtn.addEventListener('click', mxUtils.bind(this, function () {
+            prop.logicMode = true;
+            if (!Array.isArray(prop.variables) || prop.variables.length === 0) {
+                prop.variables = [{ name: 'X1', virvarId: null }];
+            }
+            prop.cons = [{ label: '停止', formula: '', val: 0 }];
+            if (prop.defaultSpeed === undefined || prop.defaultSpeed === null) prop.defaultSpeed = 0;
+            this.autoSave();
+            this.container.innerHTML = '';
+            this.init();
+        }));
+        flowModeRow.appendChild(flowModeBtn);
+        this.container.appendChild(flowModeRow);
+    }
+
     if (prop.hasVirvar || prop.dpropKey === 'singleDataBindValues') {
         let afterDiv = this.container.querySelector('div.rcui-dynamic-data-panel-row-after.datapoint');
         if (afterDiv) {
@@ -1714,6 +1750,301 @@ function buildWriteActionsBlock(writesArr, getConfirm, setConfirm, self) {
 
     return wrap;
 }
+
+/**
+ * 流动条多变量公式配置面板：
+ *   - 变量绑定区（X1,X2... 各自绑定点位）
+ *   - 状态卡列表（每卡：公式 + 速度档下拉）
+ *   - 默认档位（无公式命中 / 变量未上报时）
+ * 后匹配优先（last-match-wins），与多变量状态组件一致。
+ */
+CustomDynamicDataPanel.prototype.initRegexDataDetailPanel = function () {
+    this.container.innerHTML = `
+<div class="rcui-dynamic-data-panel-row" style="background:#091632;padding:8px 10px;border-radius:3px;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;">
+    <div style="font-size:13px;font-weight:bold;color:#409eff;">
+        正则数据详情配置
+    </div>
+</div>
+`;
+};
+
+CustomDynamicDataPanel.prototype.initFlowStateFormulaPanel = function () {
+    var self = this;
+    const prop = this.prop;
+    const container = this.container;
+
+    this.format.autoSaveDynamicData = mxUtils.bind(this, this.autoSave);
+
+    // 字段兜底初始化
+    if (prop.logicMode === undefined) prop.logicMode = true;
+    if (!Array.isArray(prop.variables) || prop.variables.length === 0) {
+        prop.variables = [{ name: 'X1', virvarId: null }];
+    }
+    if (!Array.isArray(prop.cons) || prop.cons.length === 0) {
+        prop.cons = [{ label: '停止', formula: '', val: 0 }];
+    }
+    if (prop.defaultSpeed === undefined || prop.defaultSpeed === null) prop.defaultSpeed = 0;
+
+    var speedOptions = [
+        { key: 0, title: '静止' },
+        { key: 1, title: '慢速' },
+        { key: 2, title: '正常' },
+        { key: 3, title: '快速' },
+    ];
+
+    var syncVirvarIds = function () {
+        prop.virvarIds = (prop.variables || [])
+            .map(function (v) { return v.virvarId; })
+            .filter(function (id) { return id && id !== '' && id !== 'null'; });
+    };
+    syncVirvarIds();
+
+    container.innerHTML = '';
+
+    // 标题 + 清空
+    var headerDiv = document.createElement('div');
+    headerDiv.className = 'rcui-dynamic-data-panel-row';
+    headerDiv.innerHTML = '<div class="rcui-dynamic-data-panel-row-title">流动动画（多变量公式）</div>' +
+        '<div class="rcui-dynamic-data-panel-row-after"><div class="rcui-btn-group">' +
+        '<div class="rcui-btn rcui-btn-primary rcui-btn-sm btnFlowClear" title="清除已设置内容">清空</div>' +
+        '</div></div>';
+    container.appendChild(headerDiv);
+
+    // 返回单变量模式
+    var backRow = document.createElement('div');
+    backRow.style.cssText = 'padding: 6px 10px; border-bottom: 1px dashed #e8e8e8;';
+    var backBtn = document.createElement('div');
+    backBtn.className = 'rcui-btn rcui-btn-sm';
+    backBtn.style.cssText = 'cursor: pointer; color: #722ed1; font-size: 12px;';
+    backBtn.textContent = '◂ 返回单变量模式';
+    backBtn.addEventListener('click', mxUtils.bind(this, function () {
+        prop.logicMode = false;
+        delete prop.variables;
+        // 恢复单变量 4 行固定档位
+        prop.cons = [
+            { label: '静止', cot: 0, min: null, max: null, val: 0 },
+            { label: '慢速', cot: 0, min: null, max: null, val: 1 },
+            { label: '正常', cot: 0, min: null, max: null, val: 2 },
+            { label: '快速', cot: 0, min: null, max: null, val: 3 },
+        ];
+        self.autoSave();
+        self.container.innerHTML = '';
+        self.init();
+    }));
+    backRow.appendChild(backBtn);
+    container.appendChild(backRow);
+
+    // 条件卡片容器
+    var cardContainer = document.createElement('div');
+    cardContainer.style.cssText = 'padding: 0 6px;';
+    container.appendChild(cardContainer);
+
+    var refreshConditionTable = mxUtils.bind(this, function () {
+        cardContainer.innerHTML = '';
+
+        // ── 变量绑定区 ──
+        var varSection = document.createElement('div');
+        varSection.style.cssText = 'padding: 0 4px; margin-bottom: 8px;';
+        var varLabel = document.createElement('div');
+        varLabel.style.cssText = 'font-size: 12px; color: #fa8c16; margin-bottom: 6px; font-weight: bold;';
+        varLabel.textContent = '变量绑定 (公式中用 X1, X2... 引用)';
+        varSection.appendChild(varLabel);
+        var varListDiv = document.createElement('div');
+        varSection.appendChild(varListDiv);
+
+        var renderVarRow = mxUtils.bind(this, function (variable, index) {
+            var row = document.createElement('div');
+            row.style.cssText = 'display: flex; align-items: center; margin-bottom: 6px; gap: 4px;';
+
+            var nameLabel = document.createElement('span');
+            nameLabel.style.cssText = 'font-size: 12px; font-weight: bold; color: #722ed1; min-width: 24px; text-align: center; flex-shrink: 0;';
+            nameLabel.textContent = variable.name;
+            row.appendChild(nameLabel);
+
+            var virvarCell = this.createOnlyChooseVirvarCell(
+                { placeholder: '选择变量', getPropRegexFunction: mxUtils.bind(this, function () { return variable.regexFunction || ''; }) },
+                mxUtils.bind(this, function () { return variable.virvarId || ''; }),
+                mxUtils.bind(this, function (virvarId, virvar, regexFunction) {
+                    delete variable.pointId; delete variable.address; delete variable.sxDeviceId;
+                    delete variable.deviceId; delete variable.dwkey;
+                    if (virvarId !== undefined && virvarId !== null) variable.virvarId = virvarId;
+                    if (virvar) {
+                        variable.pointId = virvar.pointId || null;
+                        variable.address = virvar.address || null;
+                        variable.sxDeviceId = virvar.sxDeviceId || virvar.deviceId || null;
+                        variable.deviceId = virvar.sxDeviceId || virvar.deviceId || null;
+                        variable.dwkey = virvar.dwkey || null;
+                    }
+                    if (regexFunction !== undefined) variable.regexFunction = regexFunction;
+                    syncVirvarIds();
+                    self.autoSave();
+                })
+            );
+            var virvarWrapper = document.createElement('div');
+            virvarWrapper.style.cssText = 'flex: 1; min-width: 0;';
+            virvarWrapper.appendChild(virvarCell.root);
+            row.appendChild(virvarWrapper);
+
+            if (prop.variables.length > 1) {
+                var delBtn = document.createElement('div');
+                delBtn.className = 'rcui-btn rcui-btn-sm';
+                delBtn.style.cssText = 'cursor: pointer; color: #ff4d4f; font-size: 12px; padding: 2px 6px; flex-shrink: 0; border: 1px solid #d9d9d9; border-radius: 4px;';
+                delBtn.textContent = '删除';
+                delBtn.addEventListener('click', mxUtils.bind(this, function () {
+                    prop.variables.splice(index, 1);
+                    renderVarList();
+                    syncVirvarIds();
+                    self.autoSave();
+                }));
+                row.appendChild(delBtn);
+            }
+            return row;
+        });
+
+        var renderVarList = mxUtils.bind(this, function () {
+            varListDiv.innerHTML = '';
+            if (!prop.variables || prop.variables.length === 0) {
+                varListDiv.innerHTML = '<div style="font-size:11px;color:#999;padding:4px 0;">暂无变量，点击下方添加</div>';
+                return;
+            }
+            for (var i = 0; i < prop.variables.length; i++) {
+                varListDiv.appendChild(renderVarRow(prop.variables[i], i));
+            }
+        });
+        renderVarList();
+        cardContainer.appendChild(varSection);
+
+        var addVarBtn = document.createElement('div');
+        addVarBtn.className = 'rcui-btn rcui-btn-sm rcui-btn-primary';
+        addVarBtn.style.cssText = 'width: 100%; box-sizing: border-box; justify-content: center; margin-bottom: 10px;';
+        addVarBtn.textContent = '+ 添加变量';
+        addVarBtn.addEventListener('click', mxUtils.bind(this, function () {
+            if (!Array.isArray(prop.variables)) prop.variables = [];
+            var nextIndex = prop.variables.length + 1;
+            prop.variables.push({ name: 'X' + nextIndex, virvarId: null });
+            renderVarList();
+            syncVirvarIds();
+            self.autoSave();
+        }));
+        cardContainer.appendChild(addVarBtn);
+
+        // 公式提示
+        var formulaHint = document.createElement('div');
+        formulaHint.style.cssText = 'font-size: 10px; color: #999; margin-bottom: 6px; line-height: 1.4; padding: 0 4px;';
+        formulaHint.innerHTML = '示例：X1==0 && X2==0 && X3==0 &nbsp;|&nbsp; X1==1 || X2==1 &nbsp;|&nbsp; 公式为真时使用该状态的速度档';
+        cardContainer.appendChild(formulaHint);
+
+        // ── 状态卡 ──
+        for (var k = 0; k < prop.cons.length; k++) {
+            (function (i) {
+                var card = document.createElement('div');
+                card.style.cssText = 'border: 1px solid #e8e8e8; border-radius: 4px; padding: 8px; margin-bottom: 8px; background: #fafafa;';
+
+                // 名称 + 删除
+                var row1 = document.createElement('div');
+                row1.style.cssText = 'display: flex; align-items: center; gap: 6px; margin-bottom: 6px;';
+                var labelTag = document.createElement('span');
+                labelTag.style.cssText = 'font-size: 12px; color: #666; white-space: nowrap; flex-shrink: 0;';
+                labelTag.textContent = '状态名称';
+                row1.appendChild(labelTag);
+                var labelCell = self.createOnlyInput({ type: 'text', textAlign: 'left', required: false },
+                    function () { return prop.cons[i].label || ('状态' + (i + 1)); },
+                    function (val) { prop.cons[i].label = val; self.autoSave(); });
+                labelCell.root.style.cssText = 'flex: 1; min-width: 0;';
+                row1.appendChild(labelCell.root);
+                var delBtn = document.createElement('div');
+                delBtn.className = 'rcui-btn rcui-btn-sm rcui-btn-primary';
+                delBtn.style.cssText = 'width: 24px; height: 24px; padding: 0; display: flex; align-items: center; justify-content: center; flex-shrink: 0; cursor: pointer;';
+                delBtn.innerHTML = '<i class="rcui-icon rcui-icon-delete"></i>';
+                delBtn.title = '删除';
+                delBtn.addEventListener('click', function () {
+                    self.editorUi.confirm('确定要删除该状态吗？', mxUtils.bind(self, function () {
+                        prop.cons.splice(i, 1);
+                        self.autoSave();
+                        refreshConditionTable();
+                    }));
+                });
+                row1.appendChild(delBtn);
+                card.appendChild(row1);
+
+                // 公式
+                var formulaLabel = document.createElement('div');
+                formulaLabel.style.cssText = 'font-size: 11px; color: #888; margin-bottom: 2px;';
+                formulaLabel.textContent = '条件公式 (结果为真时使用下方速度)';
+                card.appendChild(formulaLabel);
+                var formulaTextarea = document.createElement('textarea');
+                formulaTextarea.className = 'rcui-input';
+                formulaTextarea.value = prop.cons[i].formula || '';
+                formulaTextarea.placeholder = '例如：X1==0 && X2==0';
+                formulaTextarea.style.cssText = 'width: 100%; min-height: 40px; resize: vertical; box-sizing: border-box; font-size: 12px; font-family: monospace; padding: 4px 8px; border: 1px solid #d9d9d9; border-radius: 4px; margin-bottom: 6px;';
+                formulaTextarea.setAttribute('data-idx', i);
+                formulaTextarea.addEventListener('input', function (evt) {
+                    var idx = parseInt(evt.target.getAttribute('data-idx'));
+                    prop.cons[idx].formula = evt.target.value;
+                    self.autoSave();
+                });
+                card.appendChild(formulaTextarea);
+
+                // 速度档下拉
+                var speedWrap = document.createElement('div');
+                speedWrap.style.cssText = 'display: flex; align-items: center; gap: 6px;';
+                var speedCap = document.createElement('span');
+                speedCap.style.cssText = 'font-size: 12px; color: #666; flex-shrink: 0;';
+                speedCap.textContent = '速度档';
+                speedWrap.appendChild(speedCap);
+                var speedCell = self.createOnlySelect({ options: speedOptions },
+                    function () { return prop.cons[i].val; },
+                    function (val) { prop.cons[i].val = val.key; self.autoSave(); });
+                speedCell.root.style.cssText = 'flex: 1; min-width: 0;';
+                speedWrap.appendChild(speedCell.root);
+                card.appendChild(speedWrap);
+
+                cardContainer.appendChild(card);
+            })(k);
+        }
+
+        // 添加状态
+        var addStateBtn = document.createElement('div');
+        addStateBtn.className = 'rcui-btn rcui-btn-sm rcui-btn-primary';
+        addStateBtn.style.cssText = 'width: 100%; box-sizing: border-box; justify-content: center; margin-bottom: 10px;';
+        addStateBtn.textContent = '+ 添加状态';
+        addStateBtn.addEventListener('click', mxUtils.bind(this, function () {
+            prop.cons.push({ label: '', formula: '', val: 0 });
+            self.autoSave();
+            refreshConditionTable();
+        }));
+        cardContainer.appendChild(addStateBtn);
+
+        // 默认档位
+        var defaultSection = document.createElement('div');
+        defaultSection.style.cssText = 'padding: 6px 4px; border-top: 1px dashed #e8e8e8; margin-top: 6px;';
+        var defaultLabel = document.createElement('div');
+        defaultLabel.style.cssText = 'font-size: 12px; color: #666; margin-bottom: 4px; font-weight: bold;';
+        defaultLabel.textContent = '默认档位 (无公式命中 / 变量未上报时)';
+        defaultSection.appendChild(defaultLabel);
+        var defaultCell = self.createOnlySelect({ options: speedOptions },
+            function () { return prop.defaultSpeed; },
+            function (val) { prop.defaultSpeed = val.key; self.autoSave(); });
+        defaultCell.root.style.cssText = 'width: 100%;';
+        defaultSection.appendChild(defaultCell.root);
+        cardContainer.appendChild(defaultSection);
+    });
+    refreshConditionTable();
+
+    // 清空
+    var btnClear = container.querySelector('div.rcui-btn.btnFlowClear');
+    if (btnClear) {
+        btnClear.addEventListener('click', mxUtils.bind(this, function () {
+            self.editorUi.confirm('确定要清空多变量公式配置吗？', mxUtils.bind(self, function () {
+                prop.variables = [{ name: 'X1', virvarId: null }];
+                prop.cons = [{ label: '停止', formula: '', val: 0 }];
+                prop.defaultSpeed = 0;
+                self.autoSave();
+                refreshConditionTable();
+            }));
+        }));
+    }
+};
 
 CustomDynamicDataPanel.prototype.initMultiVarStatePanel = function () {
     const self = this;

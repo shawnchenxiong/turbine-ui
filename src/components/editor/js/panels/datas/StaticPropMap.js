@@ -262,6 +262,9 @@ export const StaticPointPropMap = {
         hasLabelCol: true,
         labelKeyword: '状态',
         valDisable: true,
+        logicMode: false,          // false=单变量条件（默认）, true=多变量逻辑公式
+        variables: [],             // 逻辑模式变量表 [{ name:'X1', virvarId:null }, ...]
+        defaultSpeed: 0,           // 无公式命中 / 全变量未上报时的默认档位（0=静止）
         cons: [
             { label: '静止', cot: 0, min: null, max: null, val: 0 },
             { label: '慢速', cot: 0, min: null, max: null, val: 1 },
@@ -711,6 +714,25 @@ export const StaticPointPropMap = {
         ],
         category: 'data',
     },
+    // 正则数据详情面板 (regexDataDetailDisplay) 的弹窗绑定配置
+    // 存储：正则SN、主实际值变量、单位、信息栏标签、自定参数点位列表及可下发配置
+    'regexDataDetailPanelValues': {
+        hasSaveClear: false,
+        hasVirvar: false,
+        dpropKey: 'regexDataDetailPanelValues',
+        virvarId: null,
+        name: '正则数据详情',
+        outputType: 0,
+        key: 'attr:value', // 映射至 cell 绑定的实际值，从而使主画布能显示该数值
+        consType: 4,
+        prefix: null,
+        suffix: null,
+        props: [
+            'rddHeader',
+            'rddRegexSn',
+        ],
+        category: 'data',
+    },
     // 可配置面板 (configurablePanelDisplay) 的弹窗绑定配置
     // 与数据详情面板风格一致，但参数行可自由配置（最多6行）
     'configurablePanelValues': {
@@ -843,6 +865,64 @@ export const StaticPointPropMap = {
             'trendTitleColor',
             'trendTextColor',
             'trendGridColor'
+        ],
+        category: 'data',
+    },
+    'cardTrendChartValues': { // 卡片切换趋势图配置
+        hasSaveClear: true,
+        hasVirvar: false,
+        dpropKey: 'cardTrendChartValues',
+        virvarId: null,
+        name: '卡片趋势图配置',
+        outputType: 0,
+        key: 'style:cardTrendConfig',
+        consType: 6,
+        prefix: null,
+        suffix: null,
+        props: [
+            'cardTrendChartHeader',
+            'cardTabCount',
+            // 卡片 1
+            'cardTab1Header', 'cardTab1Label', 'cardTab1Unit', 'cardTab1Sns',
+            // 卡片 2
+            'cardTab2Header', 'cardTab2Label', 'cardTab2Unit', 'cardTab2Sns',
+            // 卡片 3
+            'cardTab3Header', 'cardTab3Label', 'cardTab3Unit', 'cardTab3Sns',
+            // 卡片 4
+            'cardTab4Header', 'cardTab4Label', 'cardTab4Unit', 'cardTab4Sns',
+            // 卡片 5
+            'cardTab5Header', 'cardTab5Label', 'cardTab5Unit', 'cardTab5Sns',
+            // 卡片 6
+            'cardTab6Header', 'cardTab6Label', 'cardTab6Unit', 'cardTab6Sns',
+            // 卡片 7
+            'cardTab7Header', 'cardTab7Label', 'cardTab7Unit', 'cardTab7Sns',
+            // 卡片 8
+            'cardTab8Header', 'cardTab8Label', 'cardTab8Unit', 'cardTab8Sns',
+            // 卡片 9
+            'cardTab9Header', 'cardTab9Label', 'cardTab9Unit', 'cardTab9Sns',
+            // 卡片 10
+            'cardTab10Header', 'cardTab10Label', 'cardTab10Unit', 'cardTab10Sns',
+            // 卡片 11
+            'cardTab11Header', 'cardTab11Label', 'cardTab11Unit', 'cardTab11Sns',
+            // 卡片 12
+            'cardTab12Header', 'cardTab12Label', 'cardTab12Unit', 'cardTab12Sns',
+
+            'trendTitle',
+            'trendTimeMode',
+            'trendTimePreset',
+            'trendCustomDuration',
+            'trendStartTime',
+            'trendEndTime',
+            'trendShowLegend',
+            'trendStyleHeader',
+            'trendShowTitle',
+            'trendShowTooltip',
+            'trendBgColor',
+            'trendBorderColor',
+            'trendYMin',
+            'trendYMax',
+            'trendTitleColor',
+            'trendTextColor'
         ],
         category: 'data',
     },
@@ -1092,6 +1172,38 @@ export const StaticStylePropMap = {
         type: 'switch',
         key: 'ddpLLWritable',
         config: { trueLabel: '可下发', falseLabel: '只读' }
+    },
+    // ── 正则数据详情面板 (regexDataDetailPanelValues) 子属性 ──────────────────────
+    'rddHeader': {
+        name: '正则数据详情面板配置',
+        type: 'header',
+    },
+    'rddRegexSn': {
+        name: '正则SN',
+        type: 'input',
+        key: 'rddRegexSn',
+        defVal: '',
+        config: { type: 'text', placeholder: '如：1号加药泵' }
+    },
+    'rddUnit': {
+        name: '单位',
+        type: 'input',
+        key: 'rddUnit',
+        defVal: '',
+        config: { type: 'text', placeholder: '如：m、℃、m³/h' }
+    },
+    'rddInfoLabel': {
+        name: '信息栏标签',
+        type: 'input',
+        key: 'rddInfoLabel',
+        defVal: '',
+        config: { type: 'text', placeholder: '设备编号或正则SN' }
+    },
+    'rddEnableCommand': {
+        name: '是否下发命令',
+        type: 'switch',
+        key: 'rddEnableCommand',
+        config: { trueLabel: '开启', falseLabel: '关闭' }
     },
     // ── 可配置面板 (configurablePanelValues) 子属性 ──────────────────────
     'cpdHeader': {
@@ -2892,6 +3004,20 @@ export const StaticStylePropMap = {
         key: 'trendBorderColor',
         defVal: '#16213e',
         config: {},
+    },
+    'trendYMin': {
+        name: 'Y轴最小值',
+        type: 'input',
+        key: 'trendYMin',
+        defVal: '',
+        config: { type: 'text', placeholder: '自适应 (可输入数字，如：0)' },
+    },
+    'trendYMax': {
+        name: 'Y轴最大值',
+        type: 'input',
+        key: 'trendYMax',
+        defVal: '',
+        config: { type: 'text', placeholder: '自适应 (可输入数字，如：3500)' },
     },
     'trendTitleColor': {
         name: '标题颜色',

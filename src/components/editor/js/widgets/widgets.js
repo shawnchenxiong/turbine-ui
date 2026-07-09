@@ -1848,6 +1848,16 @@ ChooseVirvarCell.prototype.init = function () {
     // 更新绑定点位显示
     const updateBoundInfo = () => {
         if (!regexBoundInfo || !regexBoundText) return;
+        if (this.dpropKey === 'regexDataDetailPanelValues') {
+            if (regexModeRow3 && regexModeRow3.querySelector('div')) {
+                regexModeRow3.querySelector('div').innerText = '请输入正则SN并点击下方【确定】按钮匹配正则数据表单与模板';
+            }
+            regexBoundText.innerHTML = '<span style="color:#1890ff;">使用下方正则SN输入框及【确定】按钮匹配数据表单与模板</span>';
+            regexBoundText.style.background = '#e6f7ff';
+            regexBoundText.style.border = '1px solid #91d5ff';
+            regexBoundInfo.style.display = 'block';
+            return;
+        }
         let currentVal = this.getValueFn();
         const vList = this.editorUi.GLOBAL_CONFIG.device.virvarJson;
         let vArr = [];

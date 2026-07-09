@@ -3141,11 +3141,12 @@ ControlPanelDisplayDialog.prototype.createDialog = async function (panel, wnd, s
                 cellCount++;
                 self.app.mappingCellDprop(graph, cell);
 
-                // 向趋势图组件推送实时数据
+                // 向趋势图/卡片趋势图组件推送实时数据
                 try {
                     var cellState = graph.getView().getState(cell);
                     if (cellState && cellState.shape && cellState.shape.cst &&
-                        cellState.shape.cst.SHAPE_NAME === 'mxgraph.rc.mxRc_trendChart') {
+                        (cellState.shape.cst.SHAPE_NAME === 'mxgraph.rc.mxRc_trendChart' ||
+                         cellState.shape.cst.SHAPE_NAME === 'mxgraph.rc.mxRc_cardTrendChart')) {
                         cellState.shape.appendRealtimePoint(message);
                     }
                 } catch (trendErr) {

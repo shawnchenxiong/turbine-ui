@@ -559,6 +559,99 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
             return div;
         }));
 
+        // 卡片切换趋势图 - 支持卡片标签页切换与半透明渐变面积图
+        var sCardTrendChart = 'shape=mxgraph.rc.mxRc_cardTrendChart;html=1;whiteSpace=wrap;opacity=100;connectable=0;' +
+            'trendTitle=进出水趋势;' +
+            'trendTimeMode=realtime;trendTimePreset=hour_24;' +
+            'trendBgColor=#051428;trendBorderColor=#163460;trendBorderRadius=4;' +
+            'trendTitleColor=#ffffff;trendTextColor=#bfdfff;' +
+            'trendShowLegend=1;trendShowTitle=1;trendShowTooltip=1;' +
+            'cardTabCount=3;' +
+            'cardTab1Label=实时流量;cardTab1Unit=m³/h;cardTab1Sns=;cardTab1SeriesConfig=;' +
+            'cardTab2Label=NH3-N;cardTab2Unit=mg/L;cardTab2Sns=;cardTab2SeriesConfig=;' +
+            'cardTab3Label=TN;cardTab3Unit=mg/L;cardTab3Sns=;cardTab3SeriesConfig=;' +
+            'cardTab4Label=COD;cardTab4Unit=mg/L;cardTab4Sns=;cardTab4SeriesConfig=;' +
+            'cardTab5Label=TP;cardTab5Unit=mg/L;cardTab5Sns=;cardTab5SeriesConfig=;' +
+            'cardTab6Label=SS;cardTab6Unit=mg/L;cardTab6Sns=;cardTab6SeriesConfig=;' +
+            'cardTab7Label=卡片7;cardTab7Unit=mg/L;cardTab7Sns=;cardTab7SeriesConfig=;' +
+            'cardTab8Label=卡片8;cardTab8Unit=mg/L;cardTab8Sns=;cardTab8SeriesConfig=;' +
+            'cardTab9Label=卡片9;cardTab9Unit=mg/L;cardTab9Sns=;cardTab9SeriesConfig=;' +
+            'cardTab10Label=卡片10;cardTab10Unit=mg/L;cardTab10Sns=;cardTab10SeriesConfig=;' +
+            'cardTab11Label=卡片11;cardTab11Unit=mg/L;cardTab11Sns=;cardTab11SeriesConfig=;' +
+            'cardTab12Label=卡片12;cardTab12Unit=mg/L;cardTab12Sns=;cardTab12SeriesConfig=;' +
+            'rcDprop=cardTrendChartValues;';
+        var cardTrendChartCell = new mxCell('', new mxGeometry(0, 0, 600, 320), sCardTrendChart);
+        cardTrendChartCell.vertex = true;
+        var cardTrendChartBounds = new mxRectangle(0, 0, 600, 320);
+        fns.push(mxUtils.bind(this, function (content) {
+            var div = document.createElement('div');
+            div.style.cssText = 'cursor:pointer;display:inline-block;background:#051428;width:calc(calc(100% - 10px) / 4);aspect-ratio:1;overflow:hidden;margin:0px 0px 2px 2px;vertical-align:top;border-radius:4px;';
+            div.title = '卡片切换趋势图';
+
+            // 用内联 SVG 绘制迷你卡片趋势折线图
+            var svgNS = 'http://www.w3.org/2000/svg';
+            var svg = document.createElementNS(svgNS, 'svg');
+            svg.setAttribute('viewBox', '0 0 80 80');
+            svg.style.cssText = 'width:100%;height:100%;';
+
+            // 背景
+            var bg = document.createElementNS(svgNS, 'rect');
+            bg.setAttribute('width', '80'); bg.setAttribute('height', '80'); bg.setAttribute('fill', '#051428');
+            svg.appendChild(bg);
+
+            // 顶部的卡片 Tab 按钮
+            var tab1 = document.createElementNS(svgNS, 'rect');
+            tab1.setAttribute('x', '6'); tab1.setAttribute('y', '8'); tab1.setAttribute('width', '16'); tab1.setAttribute('height', '8'); tab1.setAttribute('rx', '1.5'); tab1.setAttribute('fill', 'rgba(0, 160, 233, 0.4)'); tab1.setAttribute('stroke', '#00a0e9'); tab1.setAttribute('stroke-width', '0.5');
+            svg.appendChild(tab1);
+
+            var tab2 = document.createElementNS(svgNS, 'rect');
+            tab2.setAttribute('x', '24'); tab2.setAttribute('y', '8'); tab2.setAttribute('width', '16'); tab2.setAttribute('height', '8'); tab2.setAttribute('rx', '1.5'); tab2.setAttribute('fill', 'rgba(22, 52, 96, 0.6)');
+            svg.appendChild(tab2);
+
+            var tab3 = document.createElementNS(svgNS, 'rect');
+            tab3.setAttribute('x', '42'); tab3.setAttribute('y', '8'); tab3.setAttribute('width', '16'); tab3.setAttribute('height', '8'); tab3.setAttribute('rx', '1.5'); tab3.setAttribute('fill', 'rgba(22, 52, 96, 0.6)');
+            svg.appendChild(tab3);
+
+            // 横向网格线
+            [28, 46, 64].forEach(function(y) {
+                var line = document.createElementNS(svgNS, 'line');
+                line.setAttribute('x1', '6'); line.setAttribute('y1', y); line.setAttribute('x2', '74'); line.setAttribute('y2', y);
+                line.setAttribute('stroke', 'rgba(22, 52, 96, 0.4)'); line.setAttribute('stroke-width', '0.8'); line.setAttribute('stroke-dasharray', '2,2');
+                svg.appendChild(line);
+            });
+
+            // 蓝色折线（代表进水）
+            var blueLine = document.createElementNS(svgNS, 'polyline');
+            blueLine.setAttribute('points', '6,52 20,44 34,48 48,32 62,38 74,34');
+            blueLine.setAttribute('fill', 'none'); blueLine.setAttribute('stroke', '#00a0e9'); blueLine.setAttribute('stroke-width', '2'); blueLine.setAttribute('stroke-linejoin', 'round');
+            svg.appendChild(blueLine);
+
+            // 青色折线（代表出水）
+            var cyanLine = document.createElementNS(svgNS, 'polyline');
+            cyanLine.setAttribute('points', '6,62 20,58 34,60 48,50 62,54 74,48');
+            cyanLine.setAttribute('fill', 'none'); cyanLine.setAttribute('stroke', '#53f8f5'); cyanLine.setAttribute('stroke-width', '2'); cyanLine.setAttribute('stroke-linejoin', 'round');
+            svg.appendChild(cyanLine);
+
+            div.appendChild(svg);
+
+            // 拖放处理，默认长宽设为与原污水处理项目一致的 600 x 320
+            var cells = [cardTrendChartCell];
+            var ds = sb.createDragSource(div,
+                sb.createDropHandler(cells, true, true, cardTrendChartBounds),
+                sb.createDragPreview(600, 320), cells, cardTrendChartBounds);
+            sb.addClickHandler(div, ds, cells);
+
+            // Tooltip
+            if (!mxClient.IS_IOS) {
+                mxEvent.addGestureListeners(div, null, mxUtils.bind(sb, function (evt) {
+                    if (mxEvent.isMouseEvent(evt)) {
+                        this.showTooltip(div, cells, 600, 320, '卡片切换趋势图', true);
+                    }
+                }));
+            }
+            return div;
+        }));
+
         // ======================================================
         // 【原「控制面板-组件」】以下条目已从独立子栏合并到「变量控制」
         // ======================================================
@@ -619,6 +712,10 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
         // 数据详情（点击展开）
         var sDetail = 'shape=rectangle;html=1;whiteSpace=wrap;rounded=1;strokeColor=#409EFF;fillColor=#1e4b9e;fontColor=#FFFF00;fontSize=14;fontStyle=1;align=center;verticalAlign=middle;opacity=100;ctrlPanel=1;connectable=0;erchenchiType=dataDetailDisplay;dataTitle=数据详情;dataTitleFontColor=#ffffff;dataValueFontColor=#FFFF00;rcDprop=erchenchiDataValues;cursor=pointer;regexField=;';
         fns.push(sb.createVertexTemplateEntry(sDetail, 160, 28, '0.00', '数据详情', null, null, '数据详情（点击展开）', mxUtils.staticImg('/rcscada/menu/ic_menu_data_detail.svg'), ''));
+
+        // 正则数据详情（点击展开搜索匹配点位）
+        var sRegexDetail = 'shape=rectangle;html=1;whiteSpace=wrap;rounded=1;strokeColor=#409EFF;fillColor=#1e4b9e;fontColor=#FFFF00;fontSize=14;fontStyle=1;align=center;verticalAlign=middle;opacity=100;ctrlPanel=1;connectable=0;erchenchiType=regexDataDetailDisplay;dataTitle=正则数据详情;dataTitleFontColor=#ffffff;dataValueFontColor=#FFFF00;rcDprop=regexDataDetailPanelValues;cursor=pointer;regexField=;';
+        fns.push(sb.createVertexTemplateEntry(sRegexDetail, 160, 28, '0.00', '正则数据详情', null, null, '正则数据详情（正则搜索点位）', mxUtils.staticImg('/rcscada/menu/ic_menu_data_detail.svg'), ''));
 
         // 信息栏
         var sInfo = 'text;html=1;strokeColor=none;fillColor=#1e4b9e;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontColor=#ffffff;fontSize=12;spacingLeft=10;opacity=100;ctrlPanel=1;connectable=0;erchenchiType=infoBar;';

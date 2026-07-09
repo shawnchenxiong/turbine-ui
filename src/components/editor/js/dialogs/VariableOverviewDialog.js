@@ -335,6 +335,7 @@ VariableOverviewDialog.prototype.scanBindings = function () {
         if (key === 'pulseControlValues') return '脉冲控制';
         if (key === 'buttonControlValues') return '按钮控制';
         if (key === 'dataDetailPanelValues') return '数据面板';
+        if (key === 'regexDataDetailPanelValues') return '正则数据详情';
         if (key === 'configurablePanelValues') return '可配置面板';
         if (key === 'singleClickEvent') return '单击事件';
         if (key === 'doubleClickEvent') return '双击事件';

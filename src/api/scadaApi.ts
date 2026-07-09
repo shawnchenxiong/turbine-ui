@@ -47,7 +47,8 @@ export const downloadScadaFile = (path: string) => {
     return scadaHttp.get(path, { responseType: 'text' });
 };
 
-export const updateScadaSort = (data: Record<string, number>) => {
+export const updateScadaSort = (data: Record<string, { sort: number; menuState: number; display: number; period: number }>) => {
     return scadaHttp.post('/configuration/device/updateSort', data);
 };
+
 

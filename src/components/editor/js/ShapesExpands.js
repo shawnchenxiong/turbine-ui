@@ -102,6 +102,8 @@ import mxRc_gaugeCarChart from "./expands/mxRc_gaugeCarChart";
 import mxRc_blazeSpecialEffects from "./expands/mxRc_blazeSpecialEffects";
 // 趋势图组件 - 用于显示时序数据库历史数据
 import mxRc_trendChart from "./expands/mxRc_trendChart";
+// 卡片切换趋势图组件
+import mxRc_cardTrendChart from "./expands/mxRc_cardTrendChart";
 // 演示趋势图组件 - 通过MQTT topic订阅实时数据
 import mxRc_demoTrendChart from "./expands/mxRc_demoTrendChart";
 // 脉冲控制组件 - 用于点击触发脉冲信号控制
@@ -208,6 +210,8 @@ mxCellRenderer.registerShape(mxRc_dvBorderBox.prototype.cst.SHAPE_NAME, mxRc_dvB
 mxCellRenderer.registerShape(mxRc_dvDecoration.prototype.cst.SHAPE_NAME, mxRc_dvDecoration);
 // 注册趋势图组件
 mxCellRenderer.registerShape(mxRc_trendChart.prototype.cst.SHAPE_NAME, mxRc_trendChart);
+// 注册卡片切换趋势图组件
+mxCellRenderer.registerShape(mxRc_cardTrendChart.prototype.cst.SHAPE_NAME, mxRc_cardTrendChart);
 // 注册演示趋势图组件
 mxCellRenderer.registerShape(mxRc_demoTrendChart.prototype.cst.SHAPE_NAME, mxRc_demoTrendChart);
 // 注册脉冲控制组件

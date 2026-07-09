@@ -1844,7 +1844,7 @@ Graph.prototype.getLabel = function (cell) {
     let style = this.getCellStyle(cell);
 
     // 二沉池: 数据显示 / 数据详情 组件专用标签渲染逻辑
-    if (style['erchenchiType'] === 'dataDisplay' || style['erchenchiType'] === 'dataDetailDisplay') {
+    if (style['erchenchiType'] === 'dataDisplay' || style['erchenchiType'] === 'dataDetailDisplay' || style['erchenchiType'] === 'regexDataDetailDisplay') {
         // 资深全栈架构师设计：在数据显示与数据详情组件的 Label 渲染逻辑中输出调试日志，并打印完整的 cell.value XML 结构以彻底查清为什么值会丢失，符合 Google 编程规范并带有详细的中文注释
         const debugTitle = (style['dataTitle'] !== undefined && style['dataTitle'] !== null) ? style['dataTitle'] : '参数名称';
         var xmlStr = '';

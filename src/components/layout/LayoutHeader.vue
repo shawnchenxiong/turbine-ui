@@ -411,7 +411,7 @@ import ScadaSortDialog from '@/components/common/ScadaSortDialog.vue'
 import TagsView from '@/components/layout/TagsView.vue'
 import { getMessageStatistics } from '@/api/common/messageCenterApi'
 import { getScadaList } from '@/api/scadaApi'
-import { attachGroup, buildFlatProcessChildren, buildFlatEnergyChildren, readCurrentPhase, writeCurrentPhase, readScadaCategoryMap, type ScadaPhase } from './scadaGrouping'
+import { attachGroup, buildFlatProcessChildren, buildFlatEnergyChildren, readCurrentPhase, writeCurrentPhase, type ScadaPhase } from './scadaGrouping'
 import { getReportOptions } from '@/api/reportApi'
 import { pvMenuList, esMenuList } from './menu'
 import { getAllMonitorList, transformToMenuItems, type ProcessMenuItem } from '@/api/monitorApi'
@@ -517,17 +517,18 @@ const handlePhaseCommand = (cmd: string | number) => {
 
 // 获取服务器组态列表（一期 SCADA 菜单）
 const scadaMenus = ref<any[]>([])
+const allScadaItems = ref<any[]>([])
 const fetchScadaList = async () => {
   isScadaLoading.value = true
   try {
     const res = await getScadaList()
     if (res.data && (res.data.code === 0 || res.data.code === 200 || res.data.success)) {
       const list = res.data.data || res.data.result || []
-      // 从本地存储读取屏蔽的组态 ID 列表
-      const shieldedIds = JSON.parse(localStorage.getItem('scada_shielded_ids') || '[]') as string[]
-      // 过滤掉已被屏蔽的组态，并按本地存储挂载一期/二期分组（默认二期）
-      const visible = list.filter((item: any) => !shieldedIds.includes(String(item.id)))
-      scadaMenus.value = attachGroup(visible)
+      // 挂载分组/分类属性并完成内部排序
+      const attached = attachGroup(list)
+      allScadaItems.value = attached
+      // 过滤出非屏蔽项目赋给下拉菜单
+      scadaMenus.value = attached.filter((item: any) => !item.isShielded)
     }
   } catch (error) {
     console.error('获取组态列表失败:', error)
@@ -743,8 +744,8 @@ const updateMenuState = () => {
   const scadaMatch = currentPath.match(/\/(?:pv|es)\/monitor\/scada\/([^/?#]+)/)
   if (scadaMatch) {
     const scadaId = scadaMatch[1]
-    const categoryMap = readScadaCategoryMap()
-    const scadaCategory = categoryMap[scadaId] || 'process'
+    const scadaItem = allScadaItems.value.find((item: any) => String(item.id) === scadaId)
+    const scadaCategory = scadaItem ? scadaItem.category : 'process'
     if (scadaCategory === 'energy') {
       activeMenu.value = systemStore.isPVSystem ? 'pv-energy-analysis' : 'es-energy-analysis'
       activeSecondMenu.value = `scada-${scadaId}`
@@ -1025,8 +1026,8 @@ const logout = async () => {
   }
 }
 
-// 监听路由变化
-watch(() => route.path, () => {
+// 监听路由变化以及组态数据加载状态，确保路由高亮联动响应
+watch([() => route.path, () => allScadaItems.value], () => {
   updateMenuState()
 }, { immediate: true })
 

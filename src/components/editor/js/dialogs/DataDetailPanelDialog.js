@@ -54,7 +54,10 @@ DataDetailPanelDialog.prototype._getVirvarValue = function (virvarId) {
 // ============================================================
 DataDetailPanelDialog.prototype._parseConfig = function () {
     const style = this.graph.getCellStyle(this.cell);
-    const raw = mxUtils.getValue(style, 'dataDetailPanelValues', '');
+    let raw = mxUtils.getValue(style, 'dataDetailPanelValues', '');
+    if (!raw) {
+        raw = mxUtils.getValue(style, 'regexDataDetailPanelValues', '');
+    }
     if (!raw) return null;
     try {
         return JSON.parse(decodeURIComponent(raw));
@@ -358,7 +361,9 @@ DataDetailPanelDialog.prototype.show = function () {
 
     // ⑩ 报警参数行构造函数
     // ① 报警配置列表（名称、属性键、是否可写）
-    var enableCommand = mxUtils.getValue(style, 'ddpEnableCommand', '0') == '1';
+    var erchenchiType = mxUtils.getValue(style, 'erchenchiType', '');
+    var isRegexDisplay = (erchenchiType === 'regexDataDetailDisplay');
+    var enableCommand = !isRegexDisplay && (mxUtils.getValue(style, 'ddpEnableCommand', '0') == '1' || mxUtils.getValue(style, 'rddEnableCommand', '0') == '1');
     var alarmRows = [
         { label: '高高报警', virvarId: cfg.hhVirvarId, writable: enableCommand || cfg.hhWritable },
         { label: '高报警',   virvarId: cfg.hVirvarId,  writable: enableCommand || cfg.hWritable  },

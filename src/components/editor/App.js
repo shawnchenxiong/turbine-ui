@@ -12,6 +12,7 @@ import CustomHttpHeartbeat from './js/utils/CustomHttpHeartbeat';
 import HttpData from './js/utils/HttpData';
 import echarts from './js/expands/echarts-common.js';
 import { mxClient, mxEvent, mxEventObject, mxResources, mxUtils, mxPoint, mxCellHighlight } from './core/mxgraph';
+import { evaluateFlowConditions } from './js/utils/flowMultivarEval.js';
 
 import { mxBasePath, rcMqttConfig, wsApiUrl } from './constant';
 import request from "@/components/editor/js/utils/request.js";
@@ -20,6 +21,7 @@ import ErchenchiControlDialog from './js/dialogs/ErchenchiControlDialog';
 import CustomControlDialog from './js/dialogs/CustomControlDialog';
 import ControlPanelDisplayDialog from './js/dialogs/ControlPanelDisplayDialog';
 import DataDetailPanelDialog from './js/dialogs/DataDetailPanelDialog';
+import RegexDataDetailPanelDialog from './js/dialogs/RegexDataDetailPanelDialog';
 import ConfigurablePanelDialog from './js/dialogs/ConfigurablePanelDialog';
 import ScadaDisplayDialog from './js/dialogs/ScadaDisplayDialog';
 import { StaticPointPropMap } from './js/panels/datas/StaticPropMap';
@@ -1851,6 +1853,12 @@ App.prototype.firePreviewMouseEvent = function (type, oneCell, contextGraph, imp
     // erchenchiType=dataDetailDisplay 标识该组件具有详情弹窗行为
     const erchenchiType = mxUtils.getValue(cellStyle, 'erchenchiType');
     if (erchenchiType === 'dataDetailDisplay' && type === 'click') {
+        new DataDetailPanelDialog(this, oneCell, graph).show();
+        return;
+    }
+
+    // ── 正则数据详情显示组件（点击弹出运行回显与下发面板）──────────────────────────
+    if (erchenchiType === 'regexDataDetailDisplay' && type === 'click') {
         new DataDetailPanelDialog(this, oneCell, graph).show();
         return;
     }
@@ -4896,11 +4904,12 @@ App.prototype.doDeviceDatas = function (message) {
             if (!graph.getModel().isRoot(oneCell)) {
                 this.mappingCellDprop(graph, oneCell);
 
-                // 向趋势图组件推送实时数据
+                // 向趋势图/卡片趋势图组件推送实时数据
                 try {
                     var cellState = graph.getView().getState(oneCell);
                     if (cellState && cellState.shape && cellState.shape.cst &&
-                        cellState.shape.cst.SHAPE_NAME === 'mxgraph.rc.mxRc_trendChart') {
+                        (cellState.shape.cst.SHAPE_NAME === 'mxgraph.rc.mxRc_trendChart' ||
+                         cellState.shape.cst.SHAPE_NAME === 'mxgraph.rc.mxRc_cardTrendChart')) {
                         cellState.shape.appendRealtimePoint(message);
                     }
                 } catch (trendErr) {
@@ -5284,6 +5293,10 @@ App.prototype._doMappingCellDprop = function (graph, oneCell) {
                                 // 确保在控制台过滤为 Warnings 时，现场集成人员能免展开直接看清没有命中任何条件的原因，同时定位各变量对应的具体点位和寄存器地址。
                                 var keysSample = Object.keys(this.virvarValueMap || {}).slice(0, 20);
                             }
+                        } else if (rcDpropValue.dpropKey === 'flowStateValues' && rcDpropValue.logicMode) {
+                            // 流动条多变量逻辑公式模式：求值 → 写 style:pipSpeed
+                            var flowSpeed = this.evaluateMultiVarFlowConditions(rcDpropValue, this.virvarValueMap);
+                            this.setDpropValueKeyData(graph, oneCell, cellStyle, rcDpropValue, flowSpeed);
                         } else {
                             // 原有单变量逻辑
                             let mappedVal = mxUtils.getConditionValue(rcDpropValue.cons, outputValue);
@@ -5486,6 +5499,15 @@ App.prototype.evaluateFormula = function (rcDpropValue, virvarValueMap) {
  * @param {Object} virvarValueMap - 当前所有虚拟变量的值映射表
  * @returns {Object|null} 匹配到的条件对象，未匹配返回 null
  */
+/**
+ * 流动条多变量逻辑公式求值（薄包装，复用纯函数模块，隔离公式编译缓存）。
+ * @returns {number} pipSpeed 0..3
+ */
+App.prototype.evaluateMultiVarFlowConditions = function (rcDpropValue, virvarValueMap) {
+    if (!this._flowFormulaFnCache) this._flowFormulaFnCache = {};
+    return evaluateFlowConditions(rcDpropValue, virvarValueMap, this._flowFormulaFnCache);
+};
+
 App.prototype.evaluateMultiVarConditions = function (conditions, virvarValueMap) {
     try {
         var normalize = function (val) {
@@ -6430,6 +6452,23 @@ EditorUi.prototype.getHasUsedPointJson = function () {
                         } else {
                             // 未注册/遗留点位：复用控制面板「生点位」兜底，至少凭 dwkey 让后端订阅
                             panelPointsMap[tk] = { id: tk, pointKey: tk, deviceId: null, name: tk };
+                        }
+                    }
+                }
+
+                // cardTrendChart 绑定的点位可能存于 cardTab1Sns ~ cardTab12Sns 中，也需要扫描订阅
+                for (let cIdx = 1; cIdx <= 12; cIdx++) {
+                    let cardSnsStr = mxUtils.getValue(cellStyle, `cardTab${cIdx}Sns`, '');
+                    if (cardSnsStr) {
+                        let cardKeys = String(cardSnsStr).split(',').map(function (s) { return s.trim(); }).filter(function (s) { return s; });
+                        for (let tIdx = 0; tIdx < cardKeys.length; tIdx++) {
+                            let tk = cardKeys[tIdx];
+                            let vId = virvarByPointKey[tk];
+                            if (mxUtils.isNotNullOrUndefined(vId)) {
+                                usedIds[`${vId}`] = true;
+                            } else {
+                                panelPointsMap[tk] = { id: tk, pointKey: tk, deviceId: null, name: tk };
+                            }
                         }
                     }
                 }
