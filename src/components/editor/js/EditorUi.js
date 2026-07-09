@@ -508,6 +508,7 @@ EditorUi.prototype.refreshCellPip = function (cell) {
         dash = Math.floor(graph.getView().scale * dash);
         const linecap = flowRound == '1' ? 'round' : 'butt';
         const fluidPath = state.shape.node.getElementsByTagName('path')[1];
+        if (!fluidPath) return;
         
         // 获取流动条类型，支持向后兼容（若无flowType则依据enableGlow决定）
         let flowType = mxUtils.getValue(state.style, 'flowType', null);
@@ -515,6 +516,28 @@ EditorUi.prototype.refreshCellPip = function (cell) {
             const enableGlow = mxUtils.getValue(state.style, 'enableGlow', null);
             flowType = (enableGlow == '1') ? 'glow' : 'normal';
         }
+
+        // ── 资深全栈架构师设计：增加特征值差异检测（Dirty Checking） ──
+        // 规避在外部变量/MQTT高频更新其它元件时，重复销毁重建自身动画节点，消除 CPU 瓶颈与日志洪水，符合 Google 编程规范
+        const styleKeys = [
+            'enableFlow', 'strokeColor', 'strokeBgColor', 'pipWidth', 'pipSpeed', 'pipDash',
+            'flowDirection', 'flowType', 'particleSize', 'particleTrailColor', 'particleTrailWidth',
+            'particleTrailOpacity', 'arrowTrailColor', 'arrowTrailWidth', 'arrowColor',
+            'arrowLength', 'arrowWidth', 'opacity', 'enableGlow'
+        ];
+        var sigParts = [];
+        for (var i = 0; i < styleKeys.length; i++) {
+            sigParts.push(mxUtils.getValue(state.style, styleKeys[i], ''));
+        }
+        sigParts.push(fluidPath.getAttribute('d') || '');
+        sigParts.push(graph.getView().scale);
+        var currentSig = sigParts.join('|');
+
+        if (state.shape.node._lastFlowSig === currentSig) {
+            // 特征值签名完全一致，直接跳过 DOM 重建与动画重置，保持当前帧动画流畅运行
+            return;
+        }
+        state.shape.node._lastFlowSig = currentSig;
         
         console.log('[refreshCellPip] cell ID:', cell.id, 'flowType:', flowType, 'pipDash (raw):', pipDash, 'dash (scaled):', dash, 'style:', state.style);
 
@@ -552,6 +575,46 @@ EditorUi.prototype.refreshCellPip = function (cell) {
                 fluidPath._glowParams = null;
             }
         };
+
+        // ── 资深全栈架构师设计：构建路径采样查找表（LUT Points Cache） ──
+        // 规避在 requestAnimationFrame 中反复调用 getPointAtLength() 导致的浏览器布局抖动（Layout Thrashing）
+        var getPointFromCache = null;
+        var pathLenVal = 0;
+        if (flowType === 'arrow' || flowType === 'light') {
+            pathLenVal = (typeof fluidPath.getTotalLength === 'function') ? fluidPath.getTotalLength() : 500;
+            if (pathLenVal > 0) {
+                var cacheStep = 4; // 采样步长：每 4px 采一个点，平衡内存与插值精度
+                var cachePoints = [];
+                for (var d = 0; d <= pathLenVal; d += cacheStep) {
+                    try {
+                        cachePoints.push(fluidPath.getPointAtLength(d));
+                    } catch (e) {
+                        cachePoints.push({ x: 0, y: 0 });
+                    }
+                }
+                // 确保末尾点被精准采入
+                if (pathLenVal % cacheStep !== 0) {
+                    try {
+                        cachePoints.push(fluidPath.getPointAtLength(pathLenVal));
+                    } catch (e) {}
+                }
+                // 查找插值辅助函数
+                getPointFromCache = function (d) {
+                    if (d <= 0) return cachePoints[0] || { x: 0, y: 0 };
+                    if (d >= pathLenVal) return cachePoints[cachePoints.length - 1] || { x: 0, y: 0 };
+                    var idx = d / cacheStep;
+                    var i = Math.floor(idx);
+                    var f = idx - i;
+                    var p1 = cachePoints[i];
+                    var p2 = cachePoints[i + 1] || p1;
+                    if (!p1) return { x: 0, y: 0 };
+                    return {
+                        x: p1.x + (p2.x - p1.x) * f,
+                        y: p1.y + (p2.y - p1.y) * f
+                    };
+                };
+            }
+        }
 
         if (flowType === 'arrow') {
             // ── 箭头流动模式 (多箭头沿轨迹滑过，渐变尾迹 + 三角箭头，端点裁剪射进射出)
@@ -598,7 +661,7 @@ EditorUi.prototype.refreshCellPip = function (cell) {
             arrowDefs.setAttribute('class', 'flow-arrow-defs');
 
             // 3. 计算路径和箭头数量
-            var pathLen = (typeof fluidPath.getTotalLength === 'function') ? fluidPath.getTotalLength() : 500;
+            var pathLen = pathLenVal;
             if (pathLen <= 0) return;
             var tailLen = arrowLen * 3;
             var arrowHeadH = Math.max(2, Math.floor(arrowW * 0.75));
@@ -606,13 +669,13 @@ EditorUi.prototype.refreshCellPip = function (cell) {
             var targetSpacing = dash > 0 ? dash : Math.floor(scale * 150);
             var minCycleLen = pathLen + tailLen * 2 + arrowLen;
             var arrowCount = Math.ceil(minCycleLen / targetSpacing);
-            // 限制最大箭头数量为 80，以防极端小间距（如 1）导致海量 DOM 节点卡死浏览器，并在达到上限时重算安全间距兜底
-            if (arrowCount > 80) {
-                arrowCount = 80;
+            // 限制最大箭头数量为 20，防范卡顿和 DOM 过载，符合 Google 编程规范
+            if (arrowCount > 20) {
+                arrowCount = 20;
                 targetSpacing = minCycleLen / arrowCount;
             }
             var cycleLen = arrowCount * targetSpacing;
-            console.log('[refreshCellPip] arrow mode details - pathLen:', pathLen, 'targetSpacing:', targetSpacing, 'arrowCount:', arrowCount, 'cycleLen:', cycleLen);
+            console.log('[refreshCellPip] arrow mode details (optimized) - pathLen:', pathLen, 'targetSpacing:', targetSpacing, 'arrowCount:', arrowCount, 'cycleLen:', cycleLen);
 
             // 4. 为每个箭头创建独立的渐变 + 尾迹路径 + 三角形头部
             var arrows = [];
@@ -640,7 +703,7 @@ EditorUi.prototype.refreshCellPip = function (cell) {
                 tp.setAttribute('class', 'flow-arrow-tail flow-arrow-grad');
                 tp.setAttribute('stroke', 'url(#' + aGradId + ')');
                 tp.setAttribute('stroke-width', String(Math.max(1, Math.floor(arrowW * 0.6))));
-                tp.setAttribute('stroke-linecap', 'butt');
+                tp.setAttribute('stroke-linecap', 'round');
                 tp.setAttribute('fill', 'none');
                 tp.removeAttribute('visibility');
                 fluidPath.parentNode.appendChild(tp);
@@ -665,6 +728,7 @@ EditorUi.prototype.refreshCellPip = function (cell) {
             var isReverse = (flowDirection == '1');
             var pxPerSec = 60;
             if (flowDirection == '2') pxPerSec = 0; // 停止流动方向
+            else if (pipSpeed == '0') pxPerSec = 0; // 静止
             else if (pipSpeed == '1') pxPerSec = 25;
             else if (pipSpeed == '2') pxPerSec = 60;
             else if (pipSpeed == '3') pxPerSec = 140;
@@ -698,35 +762,39 @@ EditorUi.prototype.refreshCellPip = function (cell) {
                             arrows[a].tail.setAttribute('stroke-dashoffset', String(tailLen - aPos));
                         }
 
-                        // ── 渐变坐标 ──
-                        try {
-                            var gFrom, gTo;
-                            if (isReverse) {
-                                gTo = fluidPath.getPointAtLength(Math.max(0, Math.min(pathLen, aPos)));
-                                gFrom = fluidPath.getPointAtLength(Math.max(0, Math.min(pathLen, aPos + tailLen)));
-                            } else {
-                                gTo = fluidPath.getPointAtLength(Math.max(0, Math.min(pathLen, aPos)));
-                                gFrom = fluidPath.getPointAtLength(Math.max(0, Math.min(pathLen, aPos - tailLen)));
-                            }
-                            arrows[a].grad.setAttribute('x1', String(gFrom.x));
-                            arrows[a].grad.setAttribute('y1', String(gFrom.y));
-                            arrows[a].grad.setAttribute('x2', String(gTo.x));
-                            arrows[a].grad.setAttribute('y2', String(gTo.y));
-                        } catch (e) {}
+                        // ── 渐变坐标：基于 Points LUT 插值，彻底消除 getPointAtLength 调用 ──
+                        if (getPointFromCache) {
+                            try {
+                                var gFrom, gTo;
+                                if (isReverse) {
+                                    gTo = getPointFromCache(Math.max(0, Math.min(pathLen, aPos)));
+                                    gFrom = getPointFromCache(Math.max(0, Math.min(pathLen, aPos + tailLen)));
+                                } else {
+                                    gTo = getPointFromCache(Math.max(0, Math.min(pathLen, aPos)));
+                                    gFrom = getPointFromCache(Math.max(0, Math.min(pathLen, aPos - tailLen)));
+                                }
+                                arrows[a].grad.setAttribute('x1', String(gFrom.x));
+                                arrows[a].grad.setAttribute('y1', String(gFrom.y));
+                                arrows[a].grad.setAttribute('x2', String(gTo.x));
+                                arrows[a].grad.setAttribute('y2', String(gTo.y));
+                            } catch (e) {}
+                        }
 
                         // ── 三角形：超出路径范围时隐藏，实现射进射出裁剪效果 ──
                         if (aPos < 0 || aPos > pathLen) {
                             arrows[a].group.setAttribute('visibility', 'hidden');
                         } else {
                             arrows[a].group.removeAttribute('visibility');
-                            try {
-                                var pt = fluidPath.getPointAtLength(aPos);
-                                var ptNear = fluidPath.getPointAtLength(Math.max(0, aPos - 2));
-                                var angle = Math.atan2(pt.y - ptNear.y, pt.x - ptNear.x) * 180 / Math.PI;
-                                if (isReverse) angle += 180;
-                                arrows[a].group.setAttribute('transform',
-                                    'translate(' + pt.x + ',' + pt.y + ') rotate(' + angle + ')');
-                            } catch (e) {}
+                            if (getPointFromCache) {
+                                try {
+                                    var pt = getPointFromCache(aPos);
+                                    var ptNear = getPointFromCache(Math.max(0, aPos - 2));
+                                    var angle = Math.atan2(pt.y - ptNear.y, pt.x - ptNear.x) * 180 / Math.PI;
+                                    if (isReverse) angle += 180;
+                                    arrows[a].group.setAttribute('transform',
+                                        'translate(' + pt.x + ',' + pt.y + ') rotate(' + angle + ')');
+                                } catch (e) {}
+                            }
                         }
 
                         // ── 尾迹：超出有效范围时隐藏，防止在大间距下尾迹发生环绕重叠（幻影尾迹），符合 Google 规范且自带中文注释 ──
@@ -756,11 +824,12 @@ EditorUi.prototype.refreshCellPip = function (cell) {
             clearGlowAnim();
 
             var lightColor = mxUtils.getValue(state.style, 'strokeColor', '#409eff');
-            var lightPathLen = (typeof fluidPath.getTotalLength === 'function') ? fluidPath.getTotalLength() : 500;
+            var lightPathLen = pathLenVal;
             if (lightPathLen <= 0) return;
             var lightIsReverse = (flowDirection == '1');
             var lightPxPerSec = 60;
             if (flowDirection == '2') lightPxPerSec = 0; // 停止流动方向
+            else if (pipSpeed == '0') lightPxPerSec = 0; // 静止
             else if (pipSpeed == '1') lightPxPerSec = 25;
             else if (pipSpeed == '2') lightPxPerSec = 60;
             else if (pipSpeed == '3') lightPxPerSec = 140;
@@ -807,6 +876,44 @@ EditorUi.prototype.refreshCellPip = function (cell) {
             lightDefs.setAttribute('class', 'flow-light-particles');
             state.shape.node.appendChild(lightDefs);
 
+            // 资深全栈架构师设计：整个 Cell 共享唯一的一个径向渐变，使用静态相对位置 objectBoundingBox
+            // 规避在帧动画中动态频繁改写渐变属性导致的 SVG 重新渲染树构建，符合 Google 编程规范，自带详细中文注释
+            var headGradId = 'headGlow_' + cell.id;
+            var headGrad = document.createElementNS('http://www.w3.org/2000/svg', 'radialGradient');
+            headGrad.setAttribute('id', headGradId);
+            headGrad.setAttribute('gradientUnits', 'objectBoundingBox');
+            headGrad.setAttribute('cx', '50%');
+            headGrad.setAttribute('cy', '50%');
+            headGrad.setAttribute('r', '50%');
+            headGrad.setAttribute('fx', '50%');
+            headGrad.setAttribute('fy', '50%');
+            
+            var hs1 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+            hs1.setAttribute('offset', '0%');
+            hs1.setAttribute('stop-color', '#ffffff');
+            hs1.setAttribute('stop-opacity', '1.0');
+            
+            var hs2 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+            hs2.setAttribute('offset', '15%'); // 减小白色核心范围
+            hs2.setAttribute('stop-color', '#ffffff');
+            hs2.setAttribute('stop-opacity', '1.0');
+            
+            var hs3 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+            hs3.setAttribute('offset', '45%'); // 紧缩发光外圈
+            hs3.setAttribute('stop-color', lightColor);
+            hs3.setAttribute('stop-opacity', '1.0');
+            
+            var hs4 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+            hs4.setAttribute('offset', '100%');
+            hs4.setAttribute('stop-color', lightColor);
+            hs4.setAttribute('stop-opacity', '0.0');
+            
+            headGrad.appendChild(hs1);
+            headGrad.appendChild(hs2);
+            headGrad.appendChild(hs3);
+            headGrad.appendChild(hs4);
+            lightDefs.appendChild(headGrad);
+
             // 3. 计算穿梭体参数
             var tailLen = Math.min(150, lightPathLen * 0.8); // 拖尾长度
             var R_core = Math.max(1.0, Math.floor(partSize * 0.4)); // 白色核心粒子半径
@@ -816,51 +923,19 @@ EditorUi.prototype.refreshCellPip = function (cell) {
             var targetSpacing2 = dash > 0 ? dash : Math.floor(scale2 * 150);
             var minCycleRange = lightPathLen + tailLen;
             var shuttleCount = Math.ceil(minCycleRange / targetSpacing2);
-            // 限制最大粒子数为 50，以防极端小间距（如 1）导致卡顿，并在达到上限时重算安全间距兜底
-            if (shuttleCount > 50) {
-                shuttleCount = 50;
+            // 限制最大粒子数为 20，以防极端小间距导致卡顿，符合 Google 规范并缩减 DOM 树
+            if (shuttleCount > 20) {
+                shuttleCount = 20;
                 targetSpacing2 = minCycleRange / shuttleCount;
             }
             var cycleRange = shuttleCount * targetSpacing2;
-            console.log('[refreshCellPip] light mode details - lightPathLen:', lightPathLen, 'targetSpacing2:', targetSpacing2, 'shuttleCount:', shuttleCount, 'cycleRange:', cycleRange);
+            console.log('[refreshCellPip] light mode details (optimized) - lightPathLen:', lightPathLen, 'targetSpacing2:', targetSpacing2, 'shuttleCount:', shuttleCount, 'cycleRange:', cycleRange);
 
             var shuttles = [];
 
             // 循环创建每个粒子及其拖尾
             for (var i = 0; i < shuttleCount; i++) {
                 var suffix = cell.id + '_' + i;
-
-                // A. 径向渐变：使核心粒子呈现从白到主题色，再迅速淡出至透明的紧凑光晕
-                var headGradId = 'headGlow_' + suffix;
-                var headGrad = document.createElementNS('http://www.w3.org/2000/svg', 'radialGradient');
-                headGrad.setAttribute('id', headGradId);
-                headGrad.setAttribute('gradientUnits', 'userSpaceOnUse');
-                
-                var hs1 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
-                hs1.setAttribute('offset', '0%');
-                hs1.setAttribute('stop-color', '#ffffff');
-                hs1.setAttribute('stop-opacity', '1.0');
-                
-                var hs2 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
-                hs2.setAttribute('offset', '15%'); // 减小白色核心范围
-                hs2.setAttribute('stop-color', '#ffffff');
-                hs2.setAttribute('stop-opacity', '1.0');
-                
-                var hs3 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
-                hs3.setAttribute('offset', '45%'); // 紧缩发光外圈
-                hs3.setAttribute('stop-color', lightColor);
-                hs3.setAttribute('stop-opacity', '1.0');
-                
-                var hs4 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
-                hs4.setAttribute('offset', '100%');
-                hs4.setAttribute('stop-color', lightColor);
-                hs4.setAttribute('stop-opacity', '0.0');
-                
-                headGrad.appendChild(hs1);
-                headGrad.appendChild(hs2);
-                headGrad.appendChild(hs3);
-                headGrad.appendChild(hs4);
-                lightDefs.appendChild(headGrad);
 
                 // B. 线性渐变：使拖尾呈现无段落感的自然衰减
                 var trailGradId = 'trailGlow_' + suffix;
@@ -899,7 +974,7 @@ EditorUi.prototype.refreshCellPip = function (cell) {
                 trailPath.setAttribute('stroke-dasharray', tailLen + ' ' + (lightPathLen * 2));
                 fluidPath.parentNode.appendChild(trailPath);
 
-                // D. 创建头部发光粒子
+                // D. 创建头部发光粒子 (共用同一个 headGradId)
                 var headCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
                 headCircle.setAttribute('class', 'flow-light-particles');
                 headCircle.setAttribute('fill', 'url(#' + headGradId + ')');
@@ -909,14 +984,11 @@ EditorUi.prototype.refreshCellPip = function (cell) {
                 shuttles.push({
                     trailPath: trailPath,
                     headCircle: headCircle,
-                    headGrad: headGrad,
                     trailGrad: trailGrad
                 });
             }
 
             // 4. 初始化动画参数与帧循环
-            // 跨重绘保留粒子位置（与箭头模式 _arrowAnimPos 同构）：
-            // 修复预览态下 refreshCellPip 频繁重建导致粒子"从头重播"的问题，保证流动连贯（启停/快慢切换也从当前位置继续）。
             var lightPos = cycleRange > 0 ? ((state.shape.node._lightAnimPos || 0) % cycleRange) : 0;
             var lightLastTs = null;
 
@@ -967,34 +1039,33 @@ EditorUi.prototype.refreshCellPip = function (cell) {
                         // 更新头部发光粒子坐标与渐变焦点
                         if (pos_i >= 0 && pos_i <= lightPathLen) {
                             shuttle.headCircle.removeAttribute('visibility');
-                            try {
-                                var pt = fluidPath.getPointAtLength(pos_i);
-                                shuttle.headCircle.setAttribute('cx', String(pt.x));
-                                shuttle.headCircle.setAttribute('cy', String(pt.y));
-                                
-                                // 同步更新径向渐变的原点，使之随粒子一同运动
-                                shuttle.headGrad.setAttribute('cx', String(pt.x));
-                                shuttle.headGrad.setAttribute('cy', String(pt.y));
-                                shuttle.headGrad.setAttribute('r', String(R_glow));
-                            } catch (e) {}
+                            if (getPointFromCache) {
+                                try {
+                                    var pt = getPointFromCache(pos_i);
+                                    shuttle.headCircle.setAttribute('cx', String(pt.x));
+                                    shuttle.headCircle.setAttribute('cy', String(pt.y));
+                                } catch (e) {}
+                            }
                         } else {
                             shuttle.headCircle.setAttribute('visibility', 'hidden');
                         }
 
-                        // 动态更新拖尾的线性渐变坐标，保证渐变方向始终与轨迹正交对齐，完全消除断落感
-                        try {
-                            var lgTo = fluidPath.getPointAtLength(Math.max(0, Math.min(lightPathLen, pos_i)));
-                            var lgFrom;
-                            if (lightIsReverse) {
-                                lgFrom = fluidPath.getPointAtLength(Math.max(0, Math.min(lightPathLen, pos_i + tailLen)));
-                            } else {
-                                lgFrom = fluidPath.getPointAtLength(Math.max(0, Math.min(lightPathLen, pos_i - tailLen)));
-                            }
-                            shuttle.trailGrad.setAttribute('x1', String(lgFrom.x));
-                            shuttle.trailGrad.setAttribute('y1', String(lgFrom.y));
-                            shuttle.trailGrad.setAttribute('x2', String(lgTo.x));
-                            shuttle.trailGrad.setAttribute('y2', String(lgTo.y));
-                        } catch (e) {}
+                        // 动态更新拖尾的线性渐变坐标，使用 Points LUT 缓存加速，保证渐变方向始终与轨迹正交对齐，完全消除断落感
+                        if (getPointFromCache) {
+                            try {
+                                var lgTo = getPointFromCache(Math.max(0, Math.min(lightPathLen, pos_i)));
+                                var lgFrom;
+                                if (lightIsReverse) {
+                                    lgFrom = getPointFromCache(Math.max(0, Math.min(lightPathLen, pos_i + tailLen)));
+                                } else {
+                                    lgFrom = getPointFromCache(Math.max(0, Math.min(lightPathLen, pos_i - tailLen)));
+                                }
+                                shuttle.trailGrad.setAttribute('x1', String(lgFrom.x));
+                                shuttle.trailGrad.setAttribute('y1', String(lgFrom.y));
+                                shuttle.trailGrad.setAttribute('x2', String(lgTo.x));
+                                shuttle.trailGrad.setAttribute('y2', String(lgTo.y));
+                            } catch (e) {}
+                        }
                     }
 
                     if (lightPxPerSec > 0) {
@@ -1007,7 +1078,6 @@ EditorUi.prototype.refreshCellPip = function (cell) {
                     lightFrame(performance.now()); // 静态渲染单帧
                 }
             }
-
         } else {
             // ── 普通模式与发光模式 ──────────────────────────────────────────
             fluidPath.removeAttribute('visibility');

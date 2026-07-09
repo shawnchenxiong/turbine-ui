@@ -2959,6 +2959,130 @@ export const StaticStylePropMap = {
         defVal: '0',
         config: { trueLabel: '开启', falseLabel: '关闭' },
     },
+    // ============================================
+    // 卡片切换趋势图属性
+    // ============================================
+    'cardTrendChartHeader': {
+        name: '卡片趋势图数据配置',
+        type: 'header',
+    },
+    'cardTabCount': {
+        name: '卡片数量',
+        type: 'cardCountStepper',
+        key: 'cardTabCount',
+        defVal: '3',
+        config: {
+            options: [
+                { key: '1', title: '1' },
+                { key: '2', title: '2' },
+                { key: '3', title: '3' },
+                { key: '4', title: '4' },
+                { key: '5', title: '5' },
+                { key: '6', title: '6' },
+                { key: '7', title: '7' },
+                { key: '8', title: '8' },
+                { key: '9', title: '9' },
+                { key: '10', title: '10' },
+                { key: '11', title: '11' },
+                { key: '12', title: '12' }
+            ]
+        }
+    },
+    // ============================================
+    // 卡片 1 配置
+    // ============================================
+    'cardTab1Header': { name: '=== 卡片 1 配置 ===', type: 'header' },
+    'cardTab1Label': { name: '卡片1-标签头', type: 'input', key: 'cardTab1Label', defVal: '实时流量', config: { type: 'text', placeholder: '如：实时流量' } },
+    'cardTab1Unit': { name: '卡片1-单位', type: 'input', key: 'cardTab1Unit', defVal: 'm³/h', config: { type: 'text', placeholder: '如：m³/h' } },
+    'cardTab1Sns': { name: '卡片1-监控变量', type: 'varselect', key: 'cardTab1Sns', defVal: '', config: { placeholder: '点击选择监控变量' } },
+
+    // ============================================
+    // 卡片 2 配置
+    // ============================================
+    'cardTab2Header': { name: '=== 卡片 2 配置 ===', type: 'header' },
+    'cardTab2Label': { name: '卡片2-标签头', type: 'input', key: 'cardTab2Label', defVal: 'NH3-N', config: { type: 'text', placeholder: '如：NH3-N' } },
+    'cardTab2Unit': { name: '卡片2-单位', type: 'input', key: 'cardTab2Unit', defVal: 'mg/L', config: { type: 'text', placeholder: '如：mg/L' } },
+    'cardTab2Sns': { name: '卡片2-监控变量', type: 'varselect', key: 'cardTab2Sns', defVal: '', config: { placeholder: '点击选择监控变量' } },
+
+    // ============================================
+    // 卡片 3 配置
+    // ============================================
+    'cardTab3Header': { name: '=== 卡片 3 配置 ===', type: 'header' },
+    'cardTab3Label': { name: '卡片3-标签头', type: 'input', key: 'cardTab3Label', defVal: 'TN', config: { type: 'text', placeholder: '如：TN' } },
+    'cardTab3Unit': { name: '卡片3-单位', type: 'input', key: 'cardTab3Unit', defVal: 'mg/L', config: { type: 'text', placeholder: '如：mg/L' } },
+    'cardTab3Sns': { name: '卡片3-监控变量', type: 'varselect', key: 'cardTab3Sns', defVal: '', config: { placeholder: '点击选择监控变量' } },
+
+    // ============================================
+    // 卡片 4 配置
+    // ============================================
+    'cardTab4Header': { name: '=== 卡片 4 配置 ===', type: 'header' },
+    'cardTab4Label': { name: '卡片4-标签头', type: 'input', key: 'cardTab4Label', defVal: 'COD', config: { type: 'text', placeholder: '如：COD' } },
+    'cardTab4Unit': { name: '卡片4-单位', type: 'input', key: 'cardTab4Unit', defVal: 'mg/L', config: { type: 'text', placeholder: '如：mg/L' } },
+    'cardTab4Sns': { name: '卡片4-监控变量', type: 'varselect', key: 'cardTab4Sns', defVal: '', config: { placeholder: '点击选择监控变量' } },
+
+    // ============================================
+    // 卡片 5 配置
+    // ============================================
+    'cardTab5Header': { name: '=== 卡片 5 配置 ===', type: 'header' },
+    'cardTab5Label': { name: '卡片5-标签头', type: 'input', key: 'cardTab5Label', defVal: 'TP', config: { type: 'text', placeholder: '如：TP' } },
+    'cardTab5Unit': { name: '卡片5-单位', type: 'input', key: 'cardTab5Unit', defVal: 'mg/L', config: { type: 'text', placeholder: '如：mg/L' } },
+    'cardTab5Sns': { name: '卡片5-监控变量', type: 'varselect', key: 'cardTab5Sns', defVal: '', config: { placeholder: '点击选择监控变量' } },
+
+    // ============================================
+    // 卡片 6 配置
+    // ============================================
+    'cardTab6Header': { name: '=== 卡片 6 配置 ===', type: 'header' },
+    'cardTab6Label': { name: '卡片6-标签头', type: 'input', key: 'cardTab6Label', defVal: 'SS', config: { type: 'text', placeholder: '如：SS' } },
+    'cardTab6Unit': { name: '卡片6-单位', type: 'input', key: 'cardTab6Unit', defVal: 'mg/L', config: { type: 'text', placeholder: '如：mg/L' } },
+    'cardTab6Sns': { name: '卡片6-监控变量', type: 'varselect', key: 'cardTab6Sns', defVal: '', config: { placeholder: '点击选择监控变量' } },
+
+    // ============================================
+    // 卡片 7 配置
+    // ============================================
+    'cardTab7Header': { name: '=== 卡片 7 配置 ===', type: 'header' },
+    'cardTab7Label': { name: '卡片7-标签头', type: 'input', key: 'cardTab7Label', defVal: '卡片7', config: { type: 'text', placeholder: '如：卡片7' } },
+    'cardTab7Unit': { name: '卡片7-单位', type: 'input', key: 'cardTab7Unit', defVal: 'mg/L', config: { type: 'text', placeholder: '如：mg/L' } },
+    'cardTab7Sns': { name: '卡片7-监控变量', type: 'varselect', key: 'cardTab7Sns', defVal: '', config: { placeholder: '点击选择监控变量' } },
+
+    // ============================================
+    // 卡片 8 配置
+    // ============================================
+    'cardTab8Header': { name: '=== 卡片 8 配置 ===', type: 'header' },
+    'cardTab8Label': { name: '卡片8-标签头', type: 'input', key: 'cardTab8Label', defVal: '卡片8', config: { type: 'text', placeholder: '如：卡片8' } },
+    'cardTab8Unit': { name: '卡片8-单位', type: 'input', key: 'cardTab8Unit', defVal: 'mg/L', config: { type: 'text', placeholder: '如：mg/L' } },
+    'cardTab8Sns': { name: '卡片8-监控变量', type: 'varselect', key: 'cardTab8Sns', defVal: '', config: { placeholder: '点击选择监控变量' } },
+
+    // ============================================
+    // 卡片 9 配置
+    // ============================================
+    'cardTab9Header': { name: '=== 卡片 9 配置 ===', type: 'header' },
+    'cardTab9Label': { name: '卡片9-标签头', type: 'input', key: 'cardTab9Label', defVal: '卡片9', config: { type: 'text', placeholder: '如：卡片9' } },
+    'cardTab9Unit': { name: '卡片9-单位', type: 'input', key: 'cardTab9Unit', defVal: 'mg/L', config: { type: 'text', placeholder: '如：mg/L' } },
+    'cardTab9Sns': { name: '卡片9-监控变量', type: 'varselect', key: 'cardTab9Sns', defVal: '', config: { placeholder: '点击选择监控变量' } },
+
+    // ============================================
+    // 卡片 10 配置
+    // ============================================
+    'cardTab10Header': { name: '=== 卡片 10 配置 ===', type: 'header' },
+    'cardTab10Label': { name: '卡片10-标签头', type: 'input', key: 'cardTab10Label', defVal: '卡片10', config: { type: 'text', placeholder: '如：卡片10' } },
+    'cardTab10Unit': { name: '卡片10-单位', type: 'input', key: 'cardTab10Unit', defVal: 'mg/L', config: { type: 'text', placeholder: '如：mg/L' } },
+    'cardTab10Sns': { name: '卡片10-监控变量', type: 'varselect', key: 'cardTab10Sns', defVal: '', config: { placeholder: '点击选择监控变量' } },
+
+    // ============================================
+    // 卡片 11 配置
+    // ============================================
+    'cardTab11Header': { name: '=== 卡片 11 配置 ===', type: 'header' },
+    'cardTab11Label': { name: '卡片11-标签头', type: 'input', key: 'cardTab11Label', defVal: '卡片11', config: { type: 'text', placeholder: '如：卡片11' } },
+    'cardTab11Unit': { name: '卡片11-单位', type: 'input', key: 'cardTab11Unit', defVal: 'mg/L', config: { type: 'text', placeholder: '如：mg/L' } },
+    'cardTab11Sns': { name: '卡片11-监控变量', type: 'varselect', key: 'cardTab11Sns', defVal: '', config: { placeholder: '点击选择监控变量' } },
+
+    // ============================================
+    // 卡片 12 配置
+    // ============================================
+    'cardTab12Header': { name: '=== 卡片 12 配置 ===', type: 'header' },
+    'cardTab12Label': { name: '卡片12-标签头', type: 'input', key: 'cardTab12Label', defVal: '卡片12', config: { type: 'text', placeholder: '如：卡片12' } },
+    'cardTab12Unit': { name: '卡片12-单位', type: 'input', key: 'cardTab12Unit', defVal: 'mg/L', config: { type: 'text', placeholder: '如：mg/L' } },
+    'cardTab12Sns': { name: '卡片12-监控变量', type: 'varselect', key: 'cardTab12Sns', defVal: '', config: { placeholder: '点击选择监控变量' } },
     'trendStyleHeader': {
         name: '外观设置',
         type: 'header',

@@ -68,8 +68,12 @@ mxRc_trendChart.prototype.foreground = function (c, x, y, w, h) {
         let divId = 'trend_chart_' + this.state.cell.id;
         cell.setAttribute('divId', divId);
 
+        const graph = this.state.view.graph;
+        const isPreview = graph.isChromeless;
+
         // 图表已初始化且尺寸未变时，跳过 DOM 替换，避免销毁重建 ECharts
-        if (this._chartReady && this._pendingDivId === divId
+        // 在编辑模式下，由于可能更新样式属性，我们不能跳过，以保证属性修改即时刷新
+        if (isPreview && this._chartReady && this._pendingDivId === divId
             && this._chartWidth === w && this._chartHeight === h
             && document.getElementById(divId)) {
             return;
@@ -100,16 +104,14 @@ mxRc_trendChart.prototype.foreground = function (c, x, y, w, h) {
         this._pendingW = w;
         this._pendingH = h;
 
-        // 首次初始化：通过防抖定时器
-        if (!this._chartReady) {
-            if (this._initTimer) {
-                clearTimeout(this._initTimer);
-            }
-            this._initTimer = setTimeout(() => {
-                this._initTimer = null;
-                this.initChart(divId, w, h);
-            }, 100);
+        // 重新初始化：通过防抖定时器（在DOM替换或样式更新时都需要重新挂载ECharts）
+        if (this._initTimer) {
+            clearTimeout(this._initTimer);
         }
+        this._initTimer = setTimeout(() => {
+            this._initTimer = null;
+            this.initChart(divId, w, h);
+        }, 100);
     }
 };
 
@@ -667,6 +669,8 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
 
     // 获取样式配置
     const chartStyle = mxUtils.getValue(this.style, 'trendChartStyle', 'dark');
+    const isPieChart = ['pie', 'doughnut', 'half_doughnut', 'nightingale'].includes(chartStyle);
+    const isHorizontal = chartStyle === 'horizontal_bar';
 
     // 根据样式自适应颜色
     let defaultText = '#aaaaaa';
@@ -714,17 +718,103 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
     // 转换为百分比，确保在不同容器尺寸下都能正确显示
     const gridTopPercent = Math.round((gridTopPx / chartH) * 100) + '%';
 
-    // 调试信息：输出配置状态
-    console.log('[TrendChart] 显示配置:', {
-        rawShowTitle,
-        rawShowLegend,
-        showTitle,
-        showLegend,
-        title,
-        seriesCount: series ? series.length : 0,
-        chartHeight: chartH,
-        gridTopPercent
-    });
+    // ============================================
+    // 转换系列数据：处理饼图与横向直方图
+    // ============================================
+    let finalSeries = series;
+    let legendData = [];
+
+    if (isPieChart) {
+        const pieData = [];
+        (series || []).forEach(item => {
+            let val = 0;
+            if (item.data && item.data.length > 0) {
+                const lastPoint = item.data[item.data.length - 1];
+                if (Array.isArray(lastPoint)) {
+                    val = lastPoint[1] !== null && lastPoint[1] !== undefined ? parseFloat(lastPoint[1]) : 0;
+                } else if (typeof lastPoint === 'object' && lastPoint !== null) {
+                    val = lastPoint.value !== undefined ? parseFloat(lastPoint.value) : 0;
+                } else {
+                    val = parseFloat(lastPoint) || 0;
+                }
+            }
+            const color = item.itemStyle && item.itemStyle.color ? item.itemStyle.color : undefined;
+            const dataItem = {
+                name: item.name,
+                value: isNaN(val) ? 0 : val
+            };
+            if (color) {
+                dataItem.itemStyle = { color: color };
+            }
+            pieData.push(dataItem);
+        });
+
+        let pieSeriesItem = {
+            name: title || '数据分布',
+            type: 'pie',
+            data: pieData,
+            emphasis: {
+                itemStyle: {
+                    shadowBlur: 10,
+                    shadowOffsetX: 0,
+                    shadowColor: 'rgba(0, 0, 0, 0.5)'
+                }
+            }
+        };
+
+        if (chartStyle === 'pie') {
+            pieSeriesItem.radius = '60%';
+            pieSeriesItem.center = ['50%', '55%'];
+        } else if (chartStyle === 'doughnut') {
+            pieSeriesItem.radius = ['40%', '70%'];
+            pieSeriesItem.center = ['50%', '55%'];
+            pieSeriesItem.avoidLabelOverlap = true;
+            pieSeriesItem.label = { show: true, position: 'outside', color: textColor };
+        } else if (chartStyle === 'half_doughnut') {
+            pieSeriesItem.radius = ['40%', '70%'];
+            pieSeriesItem.center = ['50%', '80%'];
+            pieSeriesItem.startAngle = 180;
+            const sum = pieData.reduce((acc, d) => acc + d.value, 0);
+            pieData.push({
+                value: sum || 1,
+                name: '',
+                itemStyle: {
+                    color: 'transparent',
+                    decal: { symbol: 'none' }
+                },
+                label: { show: false },
+                labelLine: { show: false }
+            });
+        } else if (chartStyle === 'nightingale') {
+            pieSeriesItem.radius = ['20%', '70%'];
+            pieSeriesItem.center = ['50%', '55%'];
+            pieSeriesItem.roseType = 'area';
+            pieSeriesItem.itemStyle = {
+                borderRadius: 5
+            };
+        }
+
+        finalSeries = [pieSeriesItem];
+
+        const activeSlices = chartStyle === 'half_doughnut' ? pieData.slice(0, -1) : pieData;
+        legendData = activeSlices.map(function (d) { return d.name; });
+    } else {
+        if (isHorizontal && useTimeAxis) {
+            finalSeries = (series || []).map(s => {
+                const newS = Object.assign({}, s);
+                if (s.data && s.data.length > 0) {
+                    newS.data = s.data.map(p => {
+                        if (Array.isArray(p) && p.length >= 2) {
+                            return [p[1], p[0]]; // Swap [ts, val] -> [val, ts]
+                        }
+                        return p;
+                    });
+                }
+                return newS;
+            });
+        }
+        legendData = (series || []).map(function (s) { return s.name; });
+    }
 
     // 根据时间跨度计算合适的时间格式
     const ONE_DAY = 24 * 60 * 60 * 1000;
@@ -754,6 +844,69 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
     const legendTop = showTitle ? '8%' : '3%';
     const titleTop = '2%';
 
+    // 坐标轴配置
+    const hasCategoryBoundaryGap = ['bar', 'multi_bar', 'stacked_bar', 'horizontal_bar'].includes(chartStyle);
+    let xAxisCfg, yAxisCfg;
+
+    if (isPieChart) {
+        xAxisCfg = { show: false };
+        yAxisCfg = { show: false };
+    } else if (isHorizontal) {
+        xAxisCfg = {
+            type: 'value',
+            axisLine: { lineStyle: { color: gridColor } },
+            axisLabel: { color: textColor, fontSize: 10 },
+            splitLine: { show: true, lineStyle: { color: gridColor, type: 'dashed' } }
+        };
+        yAxisCfg = useTimeAxis ? {
+            type: 'time',
+            min: xAxisMin,
+            max: xAxisMax,
+            boundaryGap: hasCategoryBoundaryGap,
+            axisLine: { lineStyle: { color: gridColor } },
+            axisLabel: {
+                color: textColor,
+                fontSize: 10,
+                formatter: axisLabelFormatter
+            },
+            splitLine: { show: true, lineStyle: { color: gridColor, type: 'dashed' } }
+        } : {
+            type: 'category',
+            boundaryGap: hasCategoryBoundaryGap,
+            data: xAxisData,
+            axisLine: { lineStyle: { color: gridColor } },
+            axisLabel: { color: textColor, fontSize: 10 },
+            splitLine: { show: true, lineStyle: { color: gridColor, type: 'dashed' } }
+        };
+    } else {
+        xAxisCfg = useTimeAxis ? {
+            type: 'time',
+            min: xAxisMin,
+            max: xAxisMax,
+            boundaryGap: hasCategoryBoundaryGap,
+            axisLine: { lineStyle: { color: gridColor } },
+            axisLabel: {
+                color: textColor,
+                fontSize: 10,
+                formatter: axisLabelFormatter
+            },
+            splitLine: { show: true, lineStyle: { color: gridColor, type: 'dashed' } }
+        } : {
+            type: 'category',
+            boundaryGap: hasCategoryBoundaryGap,
+            data: xAxisData,
+            axisLine: { lineStyle: { color: gridColor } },
+            axisLabel: { color: textColor, fontSize: 10 },
+            splitLine: { show: true, lineStyle: { color: gridColor, type: 'dashed' } }
+        };
+        yAxisCfg = {
+            type: 'value',
+            axisLine: { lineStyle: { color: gridColor } },
+            axisLabel: { color: textColor, fontSize: 10 },
+            splitLine: { show: true, lineStyle: { color: gridColor, type: 'dashed' } }
+        };
+    }
+
     return {
         // 关闭动画，避免实时数据更新时的闪烁/重绘
         animation: false,
@@ -772,7 +925,7 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
         },
         tooltip: {
             show: showTooltip,
-            trigger: 'axis',
+            trigger: isPieChart ? 'item' : 'axis',
             confine: true,
             enterable: false,
             backgroundColor: chartStyle === 'dark' ? 'rgba(40, 42, 54, 0.95)' : 'rgba(255, 255, 255, 0.95)',
@@ -795,14 +948,40 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
             },
             formatter: function (params) {
                 try {
-                    if (!params || params.length === 0) return '';
+                    if (!params) return '';
+                    var pList = Array.isArray(params) ? params : [params];
+                    if (pList.length === 0) return '';
+
+                    if (isPieChart) {
+                        var p = pList[0];
+                        if (chartStyle === 'half_doughnut' && p.dataIndex === finalSeries[0].data.length - 1) {
+                            return '';
+                        }
+                        var val = p.value;
+                        var displayValue = (val === null || val === undefined) ? '-' : (typeof val === 'number' ? val.toFixed(2) : val);
+                        var color = p.color || '#5470c6';
+                        var name = p.name || '';
+                        var percent = p.percent !== undefined ? p.percent.toFixed(1) + '%' : '';
+
+                        var html = '<div style="padding:5px;">';
+                        html += '<div style="font-size:12px;color:#bd93f9;border-bottom:1px solid #555;padding-bottom:5px;margin-bottom:5px;font-weight:bold;">' + (p.seriesName || '数据占比') + '</div>';
+                        html += '<div style="display:flex;justify-content:space-between;align-items:center;min-width:120px;margin-top:4px;">';
+                        html += '<div style="display:flex;align-items:center;">';
+                        html += '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + color + ';margin-right:6px;"></span>';
+                        html += '<span style="color:#fff;">' + name + '</span>';
+                        html += '</div>';
+                        html += '<span style="font-weight:bold;color:#ff79c6;margin-left:12px;">' + displayValue + (percent ? ' (' + percent + ')' : '') + '</span>';
+                        html += '</div>';
+                        html += '</div>';
+                        return html;
+                    }
 
                     // 从数据中获取时间戳（time轴模式下params[0].value是[timestamp, value]数组）
                     var timestamp;
-                    if (useTimeAxis && params[0].value && Array.isArray(params[0].value)) {
-                        timestamp = params[0].value[0];
-                    } else if (params[0].axisValue !== undefined) {
-                        timestamp = params[0].axisValue;
+                    if (useTimeAxis && pList[0].value && Array.isArray(pList[0].value)) {
+                        timestamp = isHorizontal ? pList[0].value[1] : pList[0].value[0];
+                    } else if (pList[0].axisValue !== undefined) {
+                        timestamp = pList[0].axisValue;
                     }
 
                     // 格式化时间显示
@@ -816,17 +995,20 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
                             String(d.getMinutes()).padStart(2, '0') + ':' +
                             String(d.getSeconds()).padStart(2, '0');
                     } else {
-                        headerTime = params[0].axisValueLabel || timestamp || '';
+                        headerTime = pList[0].axisValueLabel || timestamp || '';
                     }
 
                     // 构建HTML
                     var html = '<div style="padding:5px;">';
                     html += '<div style="font-size:12px;color:#bd93f9;border-bottom:1px solid #555;padding-bottom:5px;margin-bottom:5px;font-weight:bold;">' + headerTime + '</div>';
 
-                    for (var i = 0; i < params.length; i++) {
-                        var item = params[i];
+                    for (var i = 0; i < pList.length; i++) {
+                        var item = pList[i];
                         // time轴模式下，value是[timestamp, value]数组
-                        var val = Array.isArray(item.value) ? item.value[1] : item.value;
+                        var val = item.value;
+                        if (Array.isArray(item.value)) {
+                            val = isHorizontal ? item.value[0] : item.value[1];
+                        }
                         var displayValue = (val === null || val === undefined) ? '-' : (typeof val === 'number' ? val.toFixed(2) : val);
                         var color = item.color || '#5470c6';
                         var seriesName = item.seriesName || '';
@@ -857,7 +1039,7 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
             itemWidth: 14,
             itemHeight: 8,
             itemGap: 8,
-            data: (series || []).map(function (s) { return s.name; }),
+            data: legendData,
             textStyle: {
                 color: textColor,
                 fontSize: 11
@@ -866,7 +1048,13 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
             borderRadius: 4,
             padding: [4, 8]
         },
-        grid: {
+        grid: isPieChart ? {
+            left: '10%',
+            right: '10%',
+            bottom: '10%',
+            top: gridTopPercent,
+            containLabel: true
+        } : {
             left: '3%',
             right: '4%',
             bottom: showDataZoom ? '15%' : '10%',
@@ -874,70 +1062,10 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
             top: gridTopPercent,
             containLabel: true
         },
-        xAxis: useTimeAxis ? {
-            type: 'time',
-            min: xAxisMin,
-            max: xAxisMax,
-            boundaryGap: false,
-            axisLine: {
-                lineStyle: {
-                    color: gridColor
-                }
-            },
-            axisLabel: {
-                color: textColor,
-                fontSize: 10,
-                formatter: axisLabelFormatter
-            },
-            splitLine: {
-                show: true,
-                lineStyle: {
-                    color: gridColor,
-                    type: 'dashed'
-                }
-            }
-        } : {
-            type: 'category',
-            boundaryGap: false,
-            data: xAxisData,
-            axisLine: {
-                lineStyle: {
-                    color: gridColor
-                }
-            },
-            axisLabel: {
-                color: textColor,
-                fontSize: 10
-            },
-            splitLine: {
-                show: true,
-                lineStyle: {
-                    color: gridColor,
-                    type: 'dashed'
-                }
-            }
-        },
-        yAxis: {
-            type: 'value',
-            axisLine: {
-                lineStyle: {
-                    color: gridColor
-                }
-            },
-            axisLabel: {
-                color: textColor,
-                fontSize: 10
-            },
-            splitLine: {
-                show: true,
-                lineStyle: {
-                    color: gridColor,
-                    type: 'dashed'
-                }
-            }
-        },
-        series: series,
-        dataZoom: showDataZoom || enablePlayback ? [
+        xAxis: xAxisCfg,
+        yAxis: yAxisCfg,
+        series: finalSeries,
+        dataZoom: isPieChart ? [] : (showDataZoom || enablePlayback ? [
             {
                 type: 'slider',
                 xAxisIndex: 0,
@@ -960,8 +1088,8 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
                 yAxisIndex: 0,
                 filterMode: 'empty'
             }
-        ] : [],
-        toolbox: enablePlayback ? {
+        ] : []),
+        toolbox: isPieChart ? { show: false } : (enablePlayback ? {
             show: true,
             feature: {
                 dataZoom: { yAxisIndex: 'none' },
@@ -976,7 +1104,7 @@ mxRc_trendChart.prototype.buildChartOption = function (config) {
                 restore: {}
             },
             iconStyle: { borderColor: textColor }
-        }
+        })
     };
 };
 
@@ -1423,7 +1551,14 @@ mxRc_trendChart.prototype.buildSeriesItem = function (seriesName, data, color, c
         itemStyle: { color: color }
     };
 
-    if (chartStyle === 'bar') {
+    if (chartStyle === 'bar' || chartStyle === 'multi_bar') {
+        seriesItem.type = 'bar';
+        seriesItem.barMaxWidth = 20;
+    } else if (chartStyle === 'stacked_bar') {
+        seriesItem.type = 'bar';
+        seriesItem.stack = 'Total';
+        seriesItem.barMaxWidth = 20;
+    } else if (chartStyle === 'horizontal_bar') {
         seriesItem.type = 'bar';
         seriesItem.barMaxWidth = 20;
     } else if (chartStyle === 'scatter') {
@@ -1437,29 +1572,28 @@ mxRc_trendChart.prototype.buildSeriesItem = function (seriesName, data, color, c
     } else {
         seriesItem.type = 'line';
         const interpolationMode = mxUtils.getValue(this.style, 'trendInterpolationMode', 'linear');
-        if (interpolationMode === 'step') {
+        
+        if (chartStyle === 'smooth_line' || chartStyle === 'gradient_stacked_area' || chartStyle === 'bump_line') {
+            seriesItem.smooth = true;
+        } else if (interpolationMode === 'step') {
             seriesItem.step = 'end';
             seriesItem.smooth = false;
-            seriesItem.connectNulls = true;
         } else if (interpolationMode === 'smooth') {
-            delete seriesItem.step;
             seriesItem.smooth = true;
-            seriesItem.connectNulls = true;
-        } else if (interpolationMode === 'none') {
-            delete seriesItem.step;
+        } else {
             seriesItem.smooth = false;
-            seriesItem.connectNulls = false;
-        } else { // linear
-            delete seriesItem.step;
-            seriesItem.smooth = false;
-            seriesItem.connectNulls = true;
         }
-        seriesItem.lineStyle = { width: lineWidth, color: color, type: lineStyleType };
-        seriesItem.showSymbol = data.length < 100;
-        seriesItem.symbolSize = 5;
 
-        if (chartStyle === 'stacked_area') {
+        seriesItem.connectNulls = interpolationMode !== 'none';
+
+        if (chartStyle === 'bump_line') {
+            seriesItem.symbolSize = 12;
+            seriesItem.lineStyle = { width: 4, color: color, type: lineStyleType };
+            seriesItem.emphasis = { focus: 'series' };
+        } else if (chartStyle === 'gradient_stacked_area') {
             seriesItem.stack = 'Total';
+            seriesItem.lineStyle = { width: 0 };
+            seriesItem.showSymbol = false;
             seriesItem.areaStyle = {
                 opacity: 0.8,
                 color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
@@ -1468,8 +1602,32 @@ mxRc_trendChart.prototype.buildSeriesItem = function (seriesName, data, color, c
                 ])
             };
             seriesItem.emphasis = { focus: 'series' };
+        } else if (chartStyle === 'stacked_area') {
+            seriesItem.stack = 'Total';
+            seriesItem.lineStyle = { width: lineWidth, color: color, type: lineStyleType };
+            seriesItem.areaStyle = {
+                opacity: 0.5,
+                color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                    { offset: 0, color: color },
+                    { offset: 1, color: this.hexToRgba(color, 0.1) }
+                ])
+            };
+            seriesItem.emphasis = { focus: 'series' };
+        } else if (chartStyle === 'parallel_line') {
+            seriesItem.stack = 'Total';
+            seriesItem.lineStyle = { width: lineWidth, color: color, type: lineStyleType };
+            seriesItem.areaStyle = null;
+        } else if (chartStyle === 'area') {
+            seriesItem.lineStyle = { width: lineWidth, color: color, type: lineStyleType };
+            seriesItem.areaStyle = {
+                opacity: 0.3,
+                color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                    { offset: 0, color: color },
+                    { offset: 1, color: this.hexToRgba(color, 0.05) }
+                ])
+            };
         } else if (chartStyle === 'dark') {
-            // 深色模式保留原有逻辑
+            seriesItem.lineStyle = { width: lineWidth, color: color, type: lineStyleType };
             seriesItem.areaStyle = this.getAreaStyleConfig() ? {
                 opacity: 0.3,
                 color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
@@ -1478,8 +1636,13 @@ mxRc_trendChart.prototype.buildSeriesItem = function (seriesName, data, color, c
                 ])
             } : null;
         } else {
-            // 透明折线图：无 areaStyle
+            seriesItem.lineStyle = { width: lineWidth, color: color, type: lineStyleType };
             seriesItem.areaStyle = null;
+        }
+
+        if (chartStyle !== 'gradient_stacked_area') {
+            seriesItem.showSymbol = data.length < 100;
+            seriesItem.symbolSize = 5;
         }
     }
     return seriesItem;

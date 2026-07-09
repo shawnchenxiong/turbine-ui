@@ -54,6 +54,14 @@ function TrendChartConfigDialog(editorUi, config = {}) {
     this.deviceNameList = [];
     this.loading = false;
 
+    // ============ 选项卡状态 ============
+    this.currentTab = 'all'; // 'all' 或 'selected'
+    this._tabPageMemory = { all: 1, selected: 1 };
+    this._deviceMonitorsCache = {};
+    this._cachedDeviceId = null;
+    this._cachedAllMonitors = null;
+    this._hasSelectedTabNavigated = false;
+
     // ============ 左侧表格列配置（列宽可拖拽）============
     // 非 flex 列固定 px 宽度可拖拽；末列 dwkey 为 flex:1 自动填充剩余空间。
     this.columnConfig = [
@@ -80,6 +88,7 @@ TrendChartConfigDialog.prototype.init = function () {
         .cv-col-resize::after{content:'';position:absolute;top:20%;left:50%;transform:translateX(-50%);width:2px;height:60%;background:transparent;border-radius:1px;transition:background .15s;}
         .cv-col-resize:hover::after{background:#1890ff;}
         .cv-col-resize:active::after{background:#096dd9;}
+        .cv-tab-item{font-size:14px;padding:8px 4px;cursor:pointer;user-select:none;transition:all 0.2s;}
     </style>
     <div class="rcui-layer rcui-layer-dialog" style="display:flex;flex-direction:column;height:100%;overflow:hidden;background:#fff;border-radius:4px;">
         <div class="rcui-layer-title" style="font-size:15px;font-weight:600;padding:15px 20px;border-bottom:1px solid #ebeef5;display:flex;justify-content:space-between;align-items:center;flex-shrink:0;">
@@ -90,12 +99,19 @@ TrendChartConfigDialog.prototype.init = function () {
         <div style="display:flex;flex:1;min-height:0;padding:15px 20px 0;gap:16px;">
             <!-- ====== 左侧：查询 + 表格 + 分页 ====== -->
             <div style="display:flex;flex-direction:column;flex:1;min-width:0;">
+                <!-- ====== 选项卡菜单 ====== -->
+                <div class="cv-tabs" style="display:flex;border-bottom:1px solid #ebeef5;margin-bottom:12px;gap:24px;flex-shrink:0;">
+                    <div class="cv-tab-item" data-tab="all" style="font-weight:600;color:#1890ff;border-bottom:2px solid #1890ff;">选择监控变量</div>
+                    <div class="cv-tab-item" data-tab="selected" style="font-weight:500;color:#606266;border-bottom:2px solid transparent;">已绑定变量</div>
+                </div>
                 <!-- 查询工具栏 -->
                 <div class="cv-toolbar" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-                    <label style="font-size:12px;color:#606266;">设备</label>
-                    <select class="cv-device-select" style="height:30px;min-width:160px;max-width:200px;border:1px solid #dcdfe6;border-radius:4px;padding:0 8px;font-size:12px;color:#606266;background:#fff;outline:none;">
-                        <option value="">加载中...</option>
-                    </select>
+                    <div class="cv-device-wrapper" style="display:flex;align-items:center;gap:4px;">
+                        <label style="font-size:12px;color:#606266;">设备</label>
+                        <select class="cv-device-select" style="height:30px;min-width:160px;max-width:200px;border:1px solid #dcdfe6;border-radius:4px;padding:0 8px;font-size:12px;color:#606266;background:#fff;outline:none;">
+                            <option value="">加载中...</option>
+                        </select>
+                    </div>
                     <select class="cv-search-field-select" style="height:30px;min-width:100px;border:1px solid #dcdfe6;border-radius:4px;padding:0 8px;font-size:12px;color:#606266;background:#fff;outline:none;">
                         <option value="keyword">综合搜索</option>
                         <option value="name">节点名称</option>
@@ -340,13 +356,68 @@ TrendChartConfigDialog.prototype._showLoading = function (show) {
 
 TrendChartConfigDialog.prototype._loadMonitorList = function () {
     var self = this;
-    if (!api || !api.getMonitorList) {
-        console.warn('api.getMonitorList not found');
-        return;
-    }
 
     this._showLoading(true);
     this._syncQueryFromInputs();
+
+    if (this.currentTab === 'selected') {
+        const boundList = this._getBoundVariables();
+        
+        // 收集需要加载的设备 ID
+        const deviceIds = [];
+        boundList.forEach(v => {
+            if (v.deviceId && deviceIds.indexOf(String(v.deviceId)) === -1) {
+                deviceIds.push(String(v.deviceId));
+            }
+        });
+
+        // 检查哪些设备在缓存中没有
+        if (!this._deviceMonitorsCache) {
+            this._deviceMonitorsCache = {};
+        }
+        const pendingDeviceIds = deviceIds.filter(id => !this._deviceMonitorsCache[id]);
+
+        if (pendingDeviceIds.length === 0) {
+            this._renderSelectedTabWithCache(boundList);
+        } else {
+            const promises = pendingDeviceIds.map(id => {
+                if (!api || !api.getMonitorList) return Promise.resolve();
+                return api.getMonitorList({
+                    deviceId: id,
+                    page: 0,
+                    pageSize: 100000
+                }).then(res => {
+                    let records = [];
+                    if (res.result && res.result.records) {
+                        records = res.result.records;
+                    } else if (res.data && res.data.records) {
+                        records = res.data.records;
+                    } else if (Array.isArray(res.result)) {
+                        records = res.result;
+                    } else if (Array.isArray(res.data)) {
+                        records = res.data;
+                    }
+                    this._deviceMonitorsCache[id] = records;
+                }).catch(err => {
+                    console.error('[已绑定变量页] 加载设备点位失败, deviceId:', id, err);
+                });
+            });
+
+            Promise.all(promises).then(mxUtils.bind(this, function () {
+                this._renderSelectedTabWithCache(boundList);
+            })).catch(mxUtils.bind(this, function (err) {
+                console.error('[已绑定变量页] 加载缓存失败:', err);
+                this._renderSelectedTabWithCache(boundList);
+            }));
+        }
+        return;
+    }
+
+    if (!api || !api.getMonitorList) {
+        console.warn('api.getMonitorList not found');
+        this._showLoading(false);
+        return;
+    }
 
     const deviceId = this.queryParams.deviceId;
     const params = {
@@ -602,6 +673,48 @@ TrendChartConfigDialog.prototype._bindEvents = function (div) {
     mxEvent.addListener(cancelBtn, 'click', mxUtils.bind(this, this.close));
     mxEvent.addListener(saveBtn, 'click', mxUtils.bind(this, this.confirm));
 
+    // 选项卡切换事件
+    const tabs = div.querySelectorAll('.cv-tab-item');
+    const deviceWrapper = div.querySelector('.cv-device-wrapper');
+    const activeTabStyle = 'font-weight:600;color:#1890ff;border-bottom:2px solid #1890ff;';
+    const inactiveTabStyle = 'font-weight:500;color:#606266;border-bottom:2px solid transparent;';
+
+    tabs.forEach(tab => {
+        mxEvent.addListener(tab, 'click', function () {
+            const activeTab = tab.getAttribute('data-tab');
+            if (self.currentTab === activeTab) return;
+
+            // 保存离开时当前选项卡的页码
+            self._tabPageMemory[self.currentTab] = self.queryParams.page;
+
+            self.currentTab = activeTab;
+            
+            // 切换 tab 样式
+            tabs.forEach(t => {
+                if (t.getAttribute('data-tab') === activeTab) {
+                    t.style.cssText = activeTabStyle;
+                } else {
+                    t.style.cssText = inactiveTabStyle;
+                }
+            });
+            
+            // 显示/隐藏设备选择
+            if (activeTab === 'selected') {
+                if (deviceWrapper) deviceWrapper.style.display = 'none';
+            } else {
+                if (deviceWrapper) deviceWrapper.style.display = 'flex';
+            }
+
+            // 恢复或重置状态
+            self.queryParams.page = self._tabPageMemory[activeTab] || 1;
+            self.searchValueInput.value = '';
+            self.queryParams.searchValue = '';
+            
+            // 重新加载点位
+            self._loadMonitorList();
+        });
+    });
+
     // 2. 查询和重置
     let queryBtn = div.querySelector('.cv-query-btn');
     let resetBtn = div.querySelector('.cv-reset-btn');
@@ -853,4 +966,258 @@ TrendChartConfigDialog.prototype.confirm = function () {
         this.onConfirm(selectedKeys, newCfg, selectedVirvars);
     }
     this.close();
+};
+
+// =============================================
+// 获取已绑定的所有变量
+// =============================================
+TrendChartConfigDialog.prototype._getBoundVariables = function () {
+    const usedJson = (this.editorUi && this.editorUi.GLOBAL_CONFIG && this.editorUi.GLOBAL_CONFIG.device) ? this.editorUi.GLOBAL_CONFIG.device.hasUsedPointJson : '';
+    const virvarJsonStr = (this.editorUi && this.editorUi.GLOBAL_CONFIG && this.editorUi.GLOBAL_CONFIG.device) ? this.editorUi.GLOBAL_CONFIG.device.virvarJson : '';
+    
+    let list = [];
+    if (usedJson) {
+        try {
+            list = JSON.parse(usedJson);
+        } catch (e) {
+            console.error('[已选择分页] 解析 hasUsedPointJson 失败:', e);
+        }
+    }
+    if (!Array.isArray(list)) list = [];
+
+    let virvarList = [];
+    if (virvarJsonStr) {
+        try {
+            virvarList = JSON.parse(virvarJsonStr);
+        } catch (e) {
+            console.error('[已选择分页] 解析 virvarJson 失败:', e);
+        }
+    }
+    if (!Array.isArray(virvarList)) virvarList = [];
+
+    // 合并 list (已绑定到画板组件的变量) 和 virvarList (在配置虚拟变量界面中添加的所有变量)
+    const mergedMap = {};
+    const getUniqueKey = (v) => {
+        return String(v.id || v.pointId || '');
+    };
+
+    // 先添加已配置的所有变量
+    virvarList.forEach(v => {
+        if (v) {
+            const key = getUniqueKey(v);
+            if (key) {
+                mergedMap[key] = v;
+            }
+        }
+    });
+
+    // 再合并已绑定的变量
+    list.forEach(v => {
+        if (v) {
+            const key = getUniqueKey(v);
+            if (key) {
+                if (mergedMap[key]) {
+                    mergedMap[key] = { ...mergedMap[key], ...v };
+                } else {
+                    mergedMap[key] = v;
+                }
+            }
+        }
+    });
+
+    const mergedList = Object.keys(mergedMap).map(k => mergedMap[k]);
+
+    const tempRcVarList = (this.editorUi.GLOBAL_CONFIG && this.editorUi.GLOBAL_CONFIG.templete && this.editorUi.GLOBAL_CONFIG.templete.rcVariableList) || [];
+
+    // 将变量对象适配为 monitor 点位结构以复用表格与过滤检索逻辑
+    return mergedList.map(v => {
+        let orig = tempRcVarList.find(p => {
+            return String(p.pointId || p.id) === String(v.pointId || v.id);
+        });
+        if (!orig) {
+            const vDwkey = v.dwkey || (v.points && v.points[0]) || '';
+            const _isUUID = function (s) { return typeof s === 'string' && /^[0-9a-f]{20,}$/i.test(s); };
+            if (!_isUUID(vDwkey) && vDwkey) {
+                orig = tempRcVarList.find(p => p.dwkey === vDwkey);
+            }
+        }
+
+        const targetId = v.pointId || v.id || (orig && (orig.pointId || orig.id));
+        const currentDevId = this.editorUi && this.editorUi.GLOBAL_CONFIG && (this.editorUi.GLOBAL_CONFIG.deviceId || (this.editorUi.GLOBAL_CONFIG.device && (this.editorUi.GLOBAL_CONFIG.device.id || this.editorUi.GLOBAL_CONFIG.device.deviceId)));
+        const targetDeviceId = v.sxDeviceId || v.deviceId || (orig && (orig.sxDeviceId || orig.deviceId)) || currentDevId;
+        const targetName = v.name || (orig && orig.name) || '';
+        
+        const rawDataType = v.dataType || v.identifier || v.logicName || (orig && (orig.dataType || orig.identifier || orig.logicName)) || '-';
+        const targetAddress = v.address != null && v.address !== '' ? v.address : ((orig && orig.address) != null ? orig.address : '');
+        const targetLatestValue = v.latestValue != null && v.latestValue !== '' ? v.latestValue : ((orig && orig.latestValue) != null ? orig.latestValue : '-');
+        const targetReadAndWrite = v.readAndWrite != null && v.readAndWrite !== '' ? v.readAndWrite : ((orig && orig.readAndWrite) != null ? orig.readAndWrite : 0);
+        const targetRemark = v.remark != null && v.remark !== '' ? v.remark : ((orig && orig.remark) != null ? orig.remark : '');
+        const targetUnit = v.unit != null && v.unit !== '' ? v.unit : ((orig && orig.unit) != null ? orig.unit : '');
+        const targetRegexSn = v.regexSn != null && v.regexSn !== '' ? v.regexSn : ((orig && orig.regexSn) != null ? orig.regexSn : '');
+        const targetRegexFunction = v.regexFunction != null && v.regexFunction !== '' ? v.regexFunction : ((orig && orig.regexFunction) != null ? orig.regexFunction : '');
+        
+        const _isUUID = function (s) { return typeof s === 'string' && /^[0-9a-f]{20,}$/i.test(s); };
+        const vDwkey = v.dwkey || (v.points && v.points[0]) || '';
+        const origDwkey = (orig && orig.dwkey) || '';
+        const targetDwkey = (!_isUUID(origDwkey) && origDwkey) || (!_isUUID(vDwkey) && vDwkey) || vDwkey || '';
+
+        return {
+            id: targetId,
+            deviceId: targetDeviceId,
+            name: targetName,
+            dataType: rawDataType,
+            identifier: rawDataType,
+            logicName: rawDataType,
+            address: targetAddress,
+            latestValue: targetLatestValue,
+            readAndWrite: targetReadAndWrite,
+            remark: targetRemark,
+            unit: targetUnit,
+            regexSn: targetRegexSn,
+            regexFunction: targetRegexFunction,
+            dwkey: targetDwkey,
+            _varId: v.id
+        };
+    });
+};
+
+// =============================================
+// 加载已绑定变量缓存并补充点位信息
+// =============================================
+TrendChartConfigDialog.prototype._renderSelectedTabWithCache = function (boundList) {
+    const self = this;
+    const currentDevId = this.editorUi && this.editorUi.GLOBAL_CONFIG && (this.editorUi.GLOBAL_CONFIG.deviceId || (this.editorUi.GLOBAL_CONFIG.device && (this.editorUi.GLOBAL_CONFIG.device.id || this.editorUi.GLOBAL_CONFIG.device.deviceId)));
+
+    const enrichedList = boundList.map(v => {
+        let devCache = this._deviceMonitorsCache && this._deviceMonitorsCache[String(v.deviceId)];
+        if ((!devCache || devCache.length === 0) && currentDevId) {
+            devCache = this._deviceMonitorsCache && this._deviceMonitorsCache[String(currentDevId)];
+        }
+        let monitor = null;
+        if (devCache) {
+            const _isDatabaseId = function (s) {
+                return typeof s === 'string' && s.length >= 15;
+            };
+            const targetPointId = v.pointId || v.id;
+            if (targetPointId && _isDatabaseId(String(targetPointId))) {
+                monitor = devCache.find(m => String(m.id) === String(targetPointId));
+            }
+            if (!monitor) {
+                const vDwkey = v.dwkey || (v.points && v.points[0]) || '';
+                if (vDwkey) {
+                    monitor = devCache.find(m => {
+                        const pk = m.pointKey || m.dwkey || m.key || m.dataKey || '';
+                        return pk && pk !== '-' && pk === vDwkey;
+                    });
+                }
+            }
+            if (!monitor && v.name) {
+                const cleanName = (name) => {
+                    if (!name) return '';
+                    return name.replace(/\s*[\(（][^\)）]+[\)）]\s*$/, '').trim();
+                };
+                const cvName = cleanName(v.name);
+                if (cvName) {
+                    monitor = devCache.find(m => {
+                        if (!m || !m.name) return false;
+                        const mClean = cleanName(m.name);
+                        return mClean && mClean === cvName;
+                    });
+                }
+            }
+        }
+
+        if (monitor) {
+            const rawDataType = monitor.dataType || monitor.identifier || monitor.logicName || '-';
+            return {
+                ...v,
+                dataType: rawDataType,
+                identifier: rawDataType,
+                logicName: rawDataType,
+                address: monitor.address != null ? monitor.address : v.address,
+                latestValue: monitor.latestValue != null ? monitor.latestValue : v.latestValue,
+                readAndWrite: monitor.readAndWrite != null ? monitor.readAndWrite : v.readAndWrite,
+                remark: monitor.remark != null ? monitor.remark : v.remark,
+                unit: monitor.unit != null ? monitor.unit : v.unit,
+                regexSn: monitor.regexSn != null ? monitor.regexSn : v.regexSn,
+                regexFunction: monitor.regexFunction != null ? monitor.regexFunction : v.regexFunction,
+                deviceId: monitor.deviceId || v.deviceId,
+                sxDeviceId: monitor.deviceId || v.sxDeviceId,
+                pointId: monitor.id || v.pointId
+            };
+        }
+        return v;
+    });
+
+    this._cachedDeviceId = 'selected_tab_cache';
+    this._cachedAllMonitors = enrichedList;
+
+    this._filterAndRenderLocalData();
+};
+
+// =============================================
+// 本地过滤与渲染
+// =============================================
+TrendChartConfigDialog.prototype._filterAndRenderLocalData = function () {
+    this._showLoading(false);
+    const allData = this._cachedAllMonitors || [];
+    const searchValue = (this.queryParams.searchValue || '').trim().toLowerCase();
+    const searchField = this.queryParams.searchField || 'keyword';
+
+    let filtered = allData;
+    if (searchValue) {
+        filtered = allData.filter(function (item) {
+            const idVal = (item.id != null ? item.id + '' : '').toLowerCase();
+            const nameVal = (item.name || '').toLowerCase();
+            const addressVal = (item.address != null ? item.address + '' : '').toLowerCase();
+            const remarkVal = (item.remark || '').toLowerCase();
+            const regexSnVal = (item.regexSn || '').toLowerCase();
+            const regexFunctionVal = (item.regexFunction || '').toLowerCase();
+            const logicNameVal = (item.identifier || item.logicName || '').toLowerCase();
+
+            switch (searchField) {
+                case 'id':
+                    return idVal.indexOf(searchValue) !== -1;
+                case 'name':
+                    return nameVal.indexOf(searchValue) !== -1;
+                case 'address':
+                    return addressVal.indexOf(searchValue) !== -1;
+                case 'remark':
+                    return remarkVal.indexOf(searchValue) !== -1;
+                case 'regexSn':
+                    return regexSnVal.indexOf(searchValue) !== -1;
+                case 'regexFunction':
+                    return regexFunctionVal.indexOf(searchValue) !== -1;
+                case 'keyword':
+                default:
+                    return idVal.indexOf(searchValue) !== -1 ||
+                           nameVal.indexOf(searchValue) !== -1 ||
+                           logicNameVal.indexOf(searchValue) !== -1 ||
+                           addressVal.indexOf(searchValue) !== -1 ||
+                           remarkVal.indexOf(searchValue) !== -1 ||
+                           regexSnVal.indexOf(searchValue) !== -1 ||
+                           regexFunctionVal.indexOf(searchValue) !== -1;
+            }
+        });
+    }
+
+    const total = filtered.length;
+    const pageSize = this.queryParams.pageSize || 10;
+    const maxPage = Math.ceil(total / pageSize) || 1;
+    
+    if (this.queryParams.page > maxPage) {
+        this.queryParams.page = maxPage;
+    }
+    if (this.queryParams.page < 1) {
+        this.queryParams.page = 1;
+    }
+
+    const startIndex = (this.queryParams.page - 1) * pageSize;
+    const endIndex = startIndex + pageSize;
+    
+    this.monitorList = filtered.slice(startIndex, endIndex);
+    this.total = total;
+
+    this._renderTable();
+    this._renderPagination();
 };

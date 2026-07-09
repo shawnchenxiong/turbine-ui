@@ -659,6 +659,8 @@ mxRc_cardTrendChart.prototype.refreshChart = async function (forceFetch) {
 
                 const parsedPoints = this.parseRawResponse(response, sns);
                 this.updateTabBuffer(this._activeTabIndex, parsedPoints, startTime);
+                // 标记脏数据，让平滑滚动循环在下一帧全量重建当前卡片系列
+                this._bufferDirty = true;
             } catch (err) {
                 console.error('[CardTrendChart] 实时刷新拉取 API 历史底噪失败:', err);
             }
@@ -714,7 +716,7 @@ mxRc_cardTrendChart.prototype.appendRealtimePoint = function (message) {
                         sn: s.sn
                     }], timeConfig.startTime);
 
-                    // 只有当前激活 of Tab 收到更新时才触发前端重绘
+                    // 只有当前激活的 Tab 收到更新时才触发前端重绘
                     if (tabIdx === this._activeTabIndex) {
                         hasUpdate = true;
                     }
@@ -726,51 +728,85 @@ mxRc_cardTrendChart.prototype.appendRealtimePoint = function (message) {
     if (!hasUpdate) return;
     if (!this.chartInstance) return;
 
-    // 节流渲染：限制最快每 1000ms 触发一次 ECharts 重画，降低主线程 CPU 负担
-    if (!this._renderThrottleTimer) {
-        this._renderThrottleTimer = setTimeout(() => {
-            this._renderThrottleTimer = null;
-            if (!this.chartInstance) return;
-
-            const currentTab = this._tabs[this._activeTabIndex];
-            if (!currentTab) return;
-            const unit = currentTab.unit || '';
-            const sns = currentTab.sns;
-
-            const timeConfig = this.getTimeRangeConfig();
-            if (!this._tabDataBuffers) {
-                this._tabDataBuffers = {};
-            }
-            const currentBuffer = this._tabDataBuffers[this._activeTabIndex] || [];
-            const rawData = currentBuffer.filter(pt => {
-                return pt.timestamp >= timeConfig.startTime && pt.timestamp <= timeConfig.endTime;
-            });
-
-            this.parseAndRenderApiData(rawData, sns, unit, timeConfig.startTime, timeConfig.endTime);
-        }, 1000);
-    }
+    // 仅置脏：真正的绘制交由平滑滚动动画循环 (startAutoScroll) 每帧推进时间轴时统一处理，
+    // 避免按 MQTT 数据包离散跳动，实现折线平滑左移
+    this._bufferDirty = true;
 };
 
 /**
- * 启动自动滚动定时器
+ * 启动平滑滚动动画循环 (requestAnimationFrame)
+ * 每帧按真实时间增量推进 X 轴时间窗右端，折线随窗口平滑左移，
+ * 而非按 MQTT 数据包离散跳动。数据绘制与时间轴推进解耦：
+ *  - 新数据到达仅置脏 (_bufferDirty)，由本循环在下一帧全量重建系列；
+ *  - 无新数据的帧只做轻量的 xAxis min/max 平移，性能开销极低。
  */
 mxRc_cardTrendChart.prototype.startAutoScroll = function (divId) {
     this.stopAutoScroll();
 
-    // 每一秒触发一次刷新，只当前台更新 X 轴最值时无任何网络开销，性能优越
-    this._autoScrollTimer = setInterval(async () => {
+    // 计算当前时间窗跨度（实时模式由预设档位决定）
+    const timeConfig = this.getTimeRangeConfig();
+    this._windowDuration = Math.max(1000, timeConfig.endTime - timeConfig.startTime);
+
+    // 平滑滚动游标，初始化为当前壁钟时间
+    this._scrollEndTime = Date.now();
+    this._scrollStartTime = this._scrollEndTime - this._windowDuration;
+    this._lastFrameTime = this._scrollEndTime;
+    this._bufferDirty = true; // 首帧全量绘制一次
+
+    // 目标帧间隔 (~33ms ≈ 30fps)：兼顾平滑度与多图表大屏的 CPU 开销
+    const MIN_FRAME_INTERVAL = 33;
+
+    const frame = () => {
         if (!this.chartInstance) {
             this.stopAutoScroll();
             return;
         }
-        await this.refreshChart(false);
-    }, 1000);
+        const now = Date.now();
+        if (now - this._lastFrameTime >= MIN_FRAME_INTERVAL) {
+            this._lastFrameTime = now;
+            // 按真实时间增量推进窗口右端，保证与壁钟同步、平滑左移
+            this._scrollEndTime = now;
+            this._scrollStartTime = this._scrollEndTime - this._windowDuration;
+            this._renderSmoothFrame();
+        }
+        this._rafId = requestAnimationFrame(frame);
+    };
+    this._rafId = requestAnimationFrame(frame);
 };
 
 /**
- * 停止自动滚动
+ * 单帧平滑渲染：有新数据时全量重建系列+轴；否则仅平移时间轴
+ */
+mxRc_cardTrendChart.prototype._renderSmoothFrame = function () {
+    if (!this.chartInstance) return;
+    const startTime = this._scrollStartTime;
+    const endTime = this._scrollEndTime;
+
+    if (this._bufferDirty) {
+        // 数据有变化：全量重建系列并重置时间轴
+        this._bufferDirty = false;
+        const currentTab = this._tabs[this._activeTabIndex];
+        if (!currentTab) return;
+        const unit = currentTab.unit || '';
+        const sns = currentTab.sns;
+        if (!this._tabDataBuffers) this._tabDataBuffers = {};
+        const currentBuffer = this._tabDataBuffers[this._activeTabIndex] || [];
+        const rawData = currentBuffer.filter(pt => pt.timestamp >= startTime && pt.timestamp <= endTime);
+        this.parseAndRenderApiData(rawData, sns, unit, startTime, endTime);
+    } else {
+        // 无新数据：仅平移时间轴 (轻量)，已有系列按绝对时间戳随窗口平滑左移
+        this.chartInstance.setOption({ xAxis: { min: startTime, max: endTime } });
+    }
+};
+
+/**
+ * 停止自动滚动 (取消动画帧与历史定时器)
  */
 mxRc_cardTrendChart.prototype.stopAutoScroll = function () {
+    if (this._rafId) {
+        cancelAnimationFrame(this._rafId);
+        this._rafId = null;
+    }
     if (this._autoScrollTimer) {
         clearInterval(this._autoScrollTimer);
         this._autoScrollTimer = null;
@@ -930,9 +966,11 @@ mxRc_cardTrendChart.prototype.buildChartOption = function (config) {
         }
     }
 
-    // 读取外观配置开关
-    const showLegend = mxUtils.getValue(this.style, 'trendShowLegend', '1') === '1';
-    const showTooltip = mxUtils.getValue(this.style, 'trendShowTooltip', '1') === '1';
+    // 读取外观配置开关 (兼容字符、数值与布尔值，防止配置面板修改后失效)
+    const rawShowLegend = mxUtils.getValue(this.style, 'trendShowLegend', '1');
+    const showLegend = rawShowLegend === '1' || rawShowLegend === 1 || rawShowLegend === true;
+    const rawShowTooltip = mxUtils.getValue(this.style, 'trendShowTooltip', '1');
+    const showTooltip = rawShowTooltip === '1' || rawShowTooltip === 1 || rawShowTooltip === true;
 
     // 格式化时间轴标签，根据当前时间差动态呈现 分:秒、时:分 或 月-日
     const axisLabelFormatter = (value) => {
@@ -969,11 +1007,12 @@ mxRc_cardTrendChart.prototype.buildChartOption = function (config) {
         },
         legend: {
             show: showLegend,
-            top: 8, // 稍微向下偏移一点，防止和顶部标题选项卡区域贴太近产生遮挡
+            top: 12, // 稍微向下偏移一点，防止和顶部标题选项卡区域贴太近产生遮挡
             right: 15,
             textStyle: { color: '#ffffff', fontSize: 12 },
             itemWidth: 16,
-            itemHeight: 8
+            itemHeight: 8,
+            data: (series || []).map(s => s.name)
         },
         grid: {
             top: 40,
