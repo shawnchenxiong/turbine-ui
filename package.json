@@ -16,6 +16,7 @@
     "build:whtd": "vite build --mode whtd",
     "build:zx": "vite build --mode zx",
     "build:hwh": "vite build --mode hwh",
+    "build:lh": "vite build --mode lh",
     "build:check": "vue-tsc && vite build --mode production",
     "preview": "vite preview",
     "lint": "eslint . --ext .vue,.js,.jsx,.cjs,.mjs,.ts,.tsx,.cts,.mts --fix --ignore-path .gitignore",
