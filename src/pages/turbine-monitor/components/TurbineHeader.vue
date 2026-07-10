@@ -471,7 +471,11 @@ const updateMenuState = () => {
 const handleMenuClick = (menu: any) => {
   activeMenu.value = menu.id
   if (menu.path && !menu.children) {
-    router.push(menu.path)
+    if (route.path === menu.path) {
+      window.location.reload()
+    } else {
+      router.push(menu.path)
+    }
   }
 }
 
@@ -481,7 +485,12 @@ const handleCommand = (command: string | undefined) => {
   if (command === 'logout') {
     logout()
   } else {
-    router.push(command)
+    if (route.path === command) {
+      // 已经在当前路由页面，强制重新加载以提供刷新反馈
+      window.location.reload()
+    } else {
+      router.push(command)
+    }
   }
 }
 

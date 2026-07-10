@@ -190,7 +190,7 @@ const toggle = async (index: number) => {
     const revertTimer = setTimeout(() => {
       const pending = pendingControls.get(index)
       if (pending) reject(`DO${index} 控制命令超时未得到设备响应，状态已恢复`)
-    }, 2000)
+    }, 3000)
 
     pendingTimers.push(revertTimer)
     const currentPending = pendingControls.get(index)
