@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <!-- 背景 -->
+  <rect width="80" height="80" fill="#EBF3FF" rx="8"/>
+  <!-- 主卡片 -->
+  <rect x="8" y="10" width="64" height="36" rx="5" fill="#1e4b9e" stroke="#409EFF" stroke-width="2.5"/>
+  <!-- 标题条 -->
+  <rect x="8" y="10" width="64" height="14" rx="5" fill="#1a3d80"/>
+  <rect x="8" y="18" width="64" height="6" fill="#1a3d80"/>
+  <!-- 标题行文字模拟 -->
+  <rect x="16" y="14" width="28" height="3" rx="1.5" fill="#FFFFFF" opacity="0.7"/>
+  <!-- 展开箭头（右上角下三角） -->
+  <polygon points="62,12 70,12 66,20" fill="#409EFF"/>
+  <!-- 数值区（黄色块） -->
+  <rect x="18" y="31" width="8" height="10" rx="2" fill="#FFFF00" opacity="0.9"/>
+  <rect x="30" y="31" width="8" height="10" rx="2" fill="#FFFF00" opacity="0.9"/>
+  <circle cx="42" cy="39" r="2" fill="#FFFF00" opacity="0.9"/>
+  <rect x="46" y="31" width="8" height="10" rx="2" fill="#FFFF00" opacity="0.9"/>
+  <!-- 展开的下拉面板 -->
+  <rect x="14" y="48" width="52" height="22" rx="4" fill="#FFFFFF" stroke="#409EFF" stroke-width="1.5" stroke-dasharray="3,2"/>
+  <!-- 展开内容行 -->
+  <rect x="18" y="52" width="32" height="2.5" rx="1.5" fill="#1e4b9e" opacity="0.7"/>
+  <rect x="18" y="57" width="24" height="2.5" rx="1.5" fill="#1e4b9e" opacity="0.5"/>
+  <rect x="18" y="62" width="28" height="2.5" rx="1.5" fill="#1e4b9e" opacity="0.4"/>
+  <!-- 展开图标（右侧箭头指向下方） -->
+  <polyline points="56,54 60,58 56,62" fill="none" stroke="#409EFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

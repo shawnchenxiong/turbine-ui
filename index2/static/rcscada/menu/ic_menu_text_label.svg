@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <!-- 深色背景（还原控制面板效果） -->
+  <rect width="80" height="80" fill="#0A1A3C" rx="8"/>
+  <!-- 白色标签区 - 两行文字横线 -->
+  <rect x="10" y="24" width="44" height="5" rx="2.5" fill="#FFFFFF"/>
+  <rect x="10" y="34" width="30" height="4" rx="2" fill="#FFFFFF" opacity="0.6"/>
+  <!-- 下划线装饰 -->
+  <rect x="10" y="41" width="50" height="1.5" rx="1" fill="#FFFFFF" opacity="0.2"/>
+  <!-- 右侧 "Aa" 图形标识 - 用大小圆弧模拟字母 -->
+  <!-- 大 "A" 形状（三角形轮廓） -->
+  <polyline points="56,58 62,42 68,58" fill="none" stroke="#409EFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="58" y1="52" x2="66" y2="52" stroke="#409EFF" stroke-width="2" stroke-linecap="round"/>
+  <!-- 小 "a" 圆形（右下角小圆） -->
+  <circle cx="72" cy="55" r="4" fill="none" stroke="#409EFF" stroke-width="2"/>
+  <line x1="76" y1="51" x2="76" y2="59" stroke="#409EFF" stroke-width="2" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- 截流设施图标 - 菱形主体 + 分流管道 + 流向箭头 -->
+  <!-- 颜色方案: 深蓝半透明主体(#061a2e) + 金黄色强调(#ffaa00) -->
+
+  <defs>
+    <!-- 金黄外发光滤镜 -->
+    <filter id="ic-glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- 菱形背景渐变 -->
+    <linearGradient id="ic-body-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1a3a00" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#061a2e" stop-opacity="0.9"/>
+    </linearGradient>
+  </defs>
+
+  <g filter="url(#ic-glow)">
+    <!-- 菱形主体 -->
+    <polygon points="32,6 58,32 32,58 6,32"
+             fill="url(#ic-body-grad)" stroke="#ffaa00" stroke-width="2"/>
+
+    <!-- 主进水管道 - 左侧 -->
+    <rect x="2" y="29" width="14" height="6" rx="1.5"
+          fill="#061a2e" fill-opacity="0.8" stroke="#ffaa00" stroke-width="1.2" stroke-opacity="0.7"/>
+
+    <!-- 分流出水管道 - 右侧上 -->
+    <rect x="48" y="24" width="14" height="5" rx="1.5"
+          fill="#061a2e" fill-opacity="0.8" stroke="#ffaa00" stroke-width="1.2" stroke-opacity="0.7"/>
+
+    <!-- 分流出水管道 - 右侧下 -->
+    <rect x="48" y="35" width="14" height="5" rx="1.5"
+          fill="#061a2e" fill-opacity="0.8" stroke="#ffaa00" stroke-width="1.2" stroke-opacity="0.7"/>
+
+    <!-- 截流闸板线（水平分割） -->
+    <line x1="18" y1="32" x2="46" y2="32" stroke="#ffaa00" stroke-width="2" stroke-dasharray="4,2" stroke-opacity="0.8"/>
+
+    <!-- 分流节点圆心 -->
+    <circle cx="32" cy="32" r="6" fill="#061a2e" fill-opacity="0.9" stroke="#ffaa00" stroke-width="2"/>
+    <circle cx="32" cy="32" r="2.5" fill="#ffaa00" fill-opacity="0.8"/>
+
+    <!-- 左侧流向箭头 -->
+    <polyline points="20,32 16,29 16,35 20,32" fill="#ffaa00" fill-opacity="0.7" stroke="none"/>
+
+    <!-- 右上流向箭头 -->
+    <polyline points="44,26.5 48,24.5 48,28.5 44,26.5" fill="#ffaa00" fill-opacity="0.7" stroke="none"/>
+
+    <!-- 右下流向箭头 -->
+    <polyline points="44,37.5 48,35.5 48,39.5 44,37.5" fill="#ffaa00" fill-opacity="0.7" stroke="none"/>
+
+    <!-- 上方装饰弧 -->
+    <path d="M 22,22 Q 32,14 42,22" fill="none" stroke="#ffaa00" stroke-width="1" stroke-opacity="0.4"/>
+
+    <!-- 下方装饰弧 -->
+    <path d="M 22,42 Q 32,50 42,42" fill="none" stroke="#ffaa00" stroke-width="1" stroke-opacity="0.4"/>
+  </g>
+</svg>

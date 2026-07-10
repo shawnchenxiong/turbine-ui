@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- 闸门井图标 - 矩形闸门 + 升降机构 -->
+  <!-- 颜色方案: 深蓝半透明主体(#0a2a4a) + 绿色强调(#00ff88) -->
+
+  <defs>
+    <!-- 绿色外发光滤镜 -->
+    <filter id="gw-glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- 闸门主体渐变 -->
+    <linearGradient id="gw-body-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0d3560" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#0a2a4a" stop-opacity="0.9"/>
+    </linearGradient>
+  </defs>
+
+  <g filter="url(#gw-glow)">
+    <!-- 闸门框架 - 外部矩形 -->
+    <rect x="10" y="16" width="44" height="40" rx="2"
+          fill="url(#gw-body-grad)" stroke="#00ff88" stroke-width="2"/>
+
+    <!-- 闸门提升杆 - 中心竖杆 -->
+    <line x1="32" y1="4" x2="32" y2="20" stroke="#00ff88" stroke-width="2.5" stroke-linecap="round"/>
+
+    <!-- 提升机构 - 顶部横梁 -->
+    <line x1="22" y1="8" x2="42" y2="8" stroke="#00ff88" stroke-width="2" stroke-linecap="round"/>
+
+    <!-- 提升机构 - 左支撑 -->
+    <line x1="22" y1="8" x2="22" y2="16" stroke="#00ff88" stroke-width="1.5" stroke-linecap="round"/>
+
+    <!-- 提升机构 - 右支撑 -->
+    <line x1="42" y1="8" x2="42" y2="16" stroke="#00ff88" stroke-width="1.5" stroke-linecap="round"/>
+
+    <!-- 闸板本体 - 可升降的门板 -->
+    <rect x="14" y="26" width="36" height="16" rx="1"
+          fill="#0a2a4a" fill-opacity="0.7" stroke="#00ff88" stroke-width="1.8"/>
+
+    <!-- 闸板横向加强筋 -->
+    <line x1="14" y1="30" x2="50" y2="30" stroke="#00ff88" stroke-width="0.8" stroke-opacity="0.5"/>
+    <line x1="14" y1="34" x2="50" y2="34" stroke="#00ff88" stroke-width="0.8" stroke-opacity="0.5"/>
+    <line x1="14" y1="38" x2="50" y2="38" stroke="#00ff88" stroke-width="0.8" stroke-opacity="0.5"/>
+
+    <!-- 闸板中心提升点 -->
+    <circle cx="32" cy="34" r="3" fill="none" stroke="#00ff88" stroke-width="1.2"/>
+    <circle cx="32" cy="34" r="1" fill="#00ff88" fill-opacity="0.7"/>
+
+    <!-- 提升方向指示箭头（向上） -->
+    <polyline points="28,14 32,10 36,14" fill="none" stroke="#00ff88" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.7"/>
+
+    <!-- 管道连接 - 左侧 -->
+    <rect x="2" y="30" width="10" height="8" rx="1.5"
+          fill="#0a2a4a" fill-opacity="0.7" stroke="#00ff88" stroke-width="1" stroke-opacity="0.5"/>
+
+    <!-- 管道连接 - 右侧 -->
+    <rect x="52" y="30" width="10" height="8" rx="1.5"
+          fill="#0a2a4a" fill-opacity="0.7" stroke="#00ff88" stroke-width="1" stroke-opacity="0.5"/>
+
+    <!-- 底部基座 -->
+    <rect x="8" y="54" width="48" height="5" rx="1"
+          fill="#0a2a4a" fill-opacity="0.6" stroke="#00ff88" stroke-width="0.8" stroke-opacity="0.4"/>
+  </g>
+</svg>

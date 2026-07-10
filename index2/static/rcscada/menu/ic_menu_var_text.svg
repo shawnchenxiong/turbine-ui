@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <!-- 背景 -->
+  <rect width="80" height="80" fill="#FFFAF0" rx="8"/>
+  <!-- 输出框（实线边框，区别于状态文字的虚线） -->
+  <rect x="8" y="22" width="64" height="30" rx="4" fill="#FFFFFF" stroke="#000000" stroke-width="2"/>
+  <!-- 数值输出（三块粗矩形模拟大数字） -->
+  <rect x="14" y="30" width="10" height="14" rx="2" fill="#333333" opacity="0.8"/>
+  <rect x="28" y="30" width="10" height="14" rx="2" fill="#333333" opacity="0.8"/>
+  <circle cx="43" cy="40" r="3" fill="#333333" opacity="0.8"/>
+  <rect x="48" y="30" width="10" height="14" rx="2" fill="#333333" opacity="0.8"/>
+  <!-- 左上角链接符号（输出绑定） -->
+  <circle cx="14" cy="13" r="5" fill="none" stroke="#409EFF" stroke-width="2.5"/>
+  <circle cx="24" cy="13" r="5" fill="none" stroke="#409EFF" stroke-width="2.5"/>
+  <rect x="17" y="10" width="7" height="6" fill="#FFFAF0"/>
+  <!-- 右上角输出箭头 -->
+  <polyline points="55,16 65,16 65,8" fill="none" stroke="#409EFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="61,8 65,8 65,12" fill="#409EFF"/>
+</svg>

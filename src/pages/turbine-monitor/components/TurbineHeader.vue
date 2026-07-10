@@ -8,6 +8,7 @@
           <!-- PC端Logo系统切换下拉菜单 -->
           <div v-if="!isMobile" class="logo-dropdown-wrapper">
             <el-dropdown
+              :teleported="false"
               trigger="hover"
               class="logo-system-dropdown"
               popper-class="new-dropdown-popper"
@@ -50,6 +51,7 @@
           <!-- 移动端Logo系统切换下拉菜单 -->
           <div v-if="isMobile" class="mobile-logo-dropdown-wrapper">
             <el-dropdown
+              :teleported="false"
               trigger="click"
               class="mobile-logo-system-dropdown"
               popper-class="new-dropdown-popper"
@@ -117,6 +119,7 @@
             <div class="new-menu-list">
               <div v-for="menu in menuList" :key="menu.id" class="new-menu cp">
                 <el-dropdown
+                  :teleported="false"
                   trigger="hover"
                   class="menu-el-dropdown"
                   popper-class="new-dropdown-popper"
@@ -141,6 +144,7 @@
                           :key="child.id"
                           :command="child.path"
                           :class="{ 'is-active': isActivePath(child.path) }"
+                          @click="handleCommand(child.path)"
                         >
                           <div class="el-dropdown-item-inner">
                             <span class="menu-name" :title="child.name">{{ child.name }}</span>
@@ -193,7 +197,7 @@
 
           <!-- 用户下拉菜单 -->
           <div class="opt-item-div logout">
-            <el-dropdown class="logout-drop" @command="handleCommand">
+            <el-dropdown :teleported="false" class="logout-drop" @command="handleCommand">
               <div class="avatar-wrapper el-dropdown-selfdefine">
                 <el-avatar size="small" class="el-avatar" :src="userInfo?.avatar">
                   {{ userDisplayName }}
@@ -471,7 +475,11 @@ const updateMenuState = () => {
 const handleMenuClick = (menu: any) => {
   activeMenu.value = menu.id
   if (menu.path && !menu.children) {
-    router.push(menu.path)
+    if (route.path === menu.path) {
+      window.location.reload()
+    } else {
+      router.push(menu.path)
+    }
   }
 }
 
@@ -481,7 +489,12 @@ const handleCommand = (command: string | undefined) => {
   if (command === 'logout') {
     logout()
   } else {
-    router.push(command)
+    if (route.path === command) {
+      // 已经在当前路由页面，强制重新加载以提供刷新反馈
+      window.location.reload()
+    } else {
+      router.push(command)
+    }
   }
 }
 

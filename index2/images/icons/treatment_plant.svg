@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- 污水处理厂图标 - 工厂建筑 + 烟囱 -->
+  <!-- 颜色方案: 深蓝半透明主体(#0a2a4a) + 青色发光轮廓(#00d4ff) -->
+
+  <defs>
+    <!-- 青色外发光滤镜，用于边缘发光效果 -->
+    <filter id="tp-glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- 建筑主体渐变填充 -->
+    <linearGradient id="tp-body-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0a2a4a" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#061a2e" stop-opacity="0.85"/>
+    </linearGradient>
+
+    <!-- 烟囱渐变填充 -->
+    <linearGradient id="tp-chimney-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0d3560" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#0a2a4a" stop-opacity="0.85"/>
+    </linearGradient>
+  </defs>
+
+  <g filter="url(#tp-glow)">
+    <!-- 左侧烟囱 -->
+    <rect x="22" y="18" width="10" height="42" rx="1"
+          fill="url(#tp-chimney-grad)" stroke="#00d4ff" stroke-width="1.5"/>
+    <!-- 左侧烟囱烟气指示线 -->
+    <line x1="27" y1="18" x2="24" y2="10" stroke="#00d4ff" stroke-width="1" stroke-opacity="0.5" stroke-linecap="round"/>
+    <line x1="27" y1="18" x2="30" y2="8" stroke="#00d4ff" stroke-width="1" stroke-opacity="0.4" stroke-linecap="round"/>
+
+    <!-- 中间烟囱（较高） -->
+    <rect x="38" y="12" width="10" height="48" rx="1"
+          fill="url(#tp-chimney-grad)" stroke="#00d4ff" stroke-width="1.5"/>
+    <!-- 中间烟囱烟气指示线 -->
+    <line x1="43" y1="12" x2="40" y2="4" stroke="#00d4ff" stroke-width="1" stroke-opacity="0.5" stroke-linecap="round"/>
+
+    <!-- 右侧烟囱（较短） -->
+    <rect x="54" y="28" width="10" height="32" rx="1"
+          fill="url(#tp-chimney-grad)" stroke="#00d4ff" stroke-width="1.5"/>
+
+    <!-- 主厂房建筑主体 -->
+    <rect x="14" y="58" width="100" height="48" rx="3"
+          fill="url(#tp-body-grad)" stroke="#00d4ff" stroke-width="2"/>
+
+    <!-- 厂房屋顶斜面 -->
+    <polygon points="14,58 64,40 114,58"
+             fill="#0a2a4a" fill-opacity="0.9" stroke="#00d4ff" stroke-width="1.5" stroke-linejoin="round"/>
+
+    <!-- 厂房窗户 - 第一排 -->
+    <rect x="24" y="68" width="12" height="10" rx="1"
+          fill="none" stroke="#00d4ff" stroke-width="1" stroke-opacity="0.7"/>
+    <rect x="44" y="68" width="12" height="10" rx="1"
+          fill="none" stroke="#00d4ff" stroke-width="1" stroke-opacity="0.7"/>
+    <rect x="72" y="68" width="12" height="10" rx="1"
+          fill="none" stroke="#00d4ff" stroke-width="1" stroke-opacity="0.7"/>
+    <rect x="92" y="68" width="12" height="10" rx="1"
+          fill="none" stroke="#00d4ff" stroke-width="1" stroke-opacity="0.7"/>
+
+    <!-- 厂房大门 -->
+    <rect x="52" y="84" width="24" height="22" rx="2"
+          fill="#061a2e" fill-opacity="0.6" stroke="#00d4ff" stroke-width="1.5"/>
+    <!-- 大门中线 -->
+    <line x1="64" y1="84" x2="64" y2="106" stroke="#00d4ff" stroke-width="1" stroke-opacity="0.5"/>
+
+    <!-- 底部管道装饰线 -->
+    <line x1="8" y1="110" x2="120" y2="110" stroke="#00d4ff" stroke-width="1.5" stroke-opacity="0.4" stroke-dasharray="4,3"/>
+
+    <!-- 处理池符号 - 右侧附属结构 -->
+    <circle cx="100" cy="92" r="6" fill="none" stroke="#00d4ff" stroke-width="1" stroke-opacity="0.6"/>
+    <circle cx="100" cy="92" r="2" fill="#00d4ff" fill-opacity="0.4"/>
+  </g>
+</svg>

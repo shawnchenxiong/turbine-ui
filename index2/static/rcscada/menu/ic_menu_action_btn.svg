@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <!-- 背景 -->
+  <rect width="80" height="80" fill="#FFF7E6" rx="8"/>
+  <!-- 操作按钮主体（圆角矩形） -->
+  <rect x="8" y="26" width="64" height="26" rx="7" fill="#007bff"/>
+  <!-- 高光层 -->
+  <rect x="8" y="26" width="64" height="12" rx="7" fill="#FFFFFF" opacity="0.18"/>
+  <!-- 按钮文字区（3条白色短线 模拟"BTN"） -->
+  <rect x="22" y="37" width="12" height="4" rx="2" fill="#FFFFFF" opacity="0.9"/>
+  <rect x="38" y="37" width="4" height="4" rx="2" fill="#FFFFFF" opacity="0.9"/>
+  <rect x="46" y="37" width="12" height="4" rx="2" fill="#FFFFFF" opacity="0.9"/>
+  <!-- 左侧点击手指（箭头+点） -->
+  <circle cx="14" cy="16" r="5" fill="none" stroke="#007bff" stroke-width="2"/>
+  <circle cx="22" cy="16" r="5" fill="none" stroke="#007bff" stroke-width="2"/>
+  <rect x="17" y="13" width="6" height="6" fill="#FFF7E6"/>
+  <line x1="18" y1="16" x2="21" y2="16" stroke="#007bff" stroke-width="1"/>
+  <!-- 右上角点击波纹 -->
+  <circle cx="65" cy="16" r="5" fill="none" stroke="#007bff" stroke-width="1.5" opacity="0.8"/>
+  <circle cx="65" cy="16" r="9" fill="none" stroke="#007bff" stroke-width="1" opacity="0.5"/>
+  <circle cx="65" cy="16" r="2" fill="#007bff"/>
+</svg>

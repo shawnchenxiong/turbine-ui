@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- 阀门井图标 - 圆形 + 阀门十字符号 -->
+  <!-- 颜色方案: 深蓝半透明主体(#0a2a4a) + 红色强调(#ff4444) -->
+
+  <defs>
+    <!-- 红色外发光滤镜 -->
+    <filter id="vw-glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- 径向渐变填充 - 深蓝底色 -->
+    <radialGradient id="vw-bg-grad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0d3560" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#0a2a4a" stop-opacity="0.9"/>
+    </radialGradient>
+  </defs>
+
+  <g filter="url(#vw-glow)">
+    <!-- 外圈 - 井体轮廓 -->
+    <circle cx="32" cy="32" r="26" fill="url(#vw-bg-grad)" stroke="#ff4444" stroke-width="2"/>
+
+    <!-- 内圈 - 阀门壳体 -->
+    <circle cx="32" cy="32" r="16" fill="none" stroke="#ff4444" stroke-width="1.5" stroke-opacity="0.7"/>
+
+    <!-- 阀门十字符号 - 水平线 -->
+    <line x1="16" y1="32" x2="48" y2="32" stroke="#ff4444" stroke-width="2" stroke-linecap="round"/>
+
+    <!-- 阀门十字符号 - 垂直线 -->
+    <line x1="32" y1="16" x2="32" y2="48" stroke="#ff4444" stroke-width="2" stroke-linecap="round"/>
+
+    <!-- 阀门手轮 - 顶部T形把手 -->
+    <line x1="24" y1="10" x2="40" y2="10" stroke="#ff4444" stroke-width="2.5" stroke-linecap="round"/>
+    <line x1="32" y1="10" x2="32" y2="16" stroke="#ff4444" stroke-width="2" stroke-linecap="round"/>
+
+    <!-- 中心圆点 - 阀芯 -->
+    <circle cx="32" cy="32" r="4" fill="#ff4444" fill-opacity="0.5"/>
+    <circle cx="32" cy="32" r="2" fill="#ff4444" fill-opacity="0.8"/>
+
+    <!-- 管道连接 - 左侧 -->
+    <rect x="2" y="29" width="8" height="6" rx="1"
+          fill="#0a2a4a" fill-opacity="0.7" stroke="#ff4444" stroke-width="1" stroke-opacity="0.5"/>
+
+    <!-- 管道连接 - 右侧 -->
+    <rect x="54" y="29" width="8" height="6" rx="1"
+          fill="#0a2a4a" fill-opacity="0.7" stroke="#ff4444" stroke-width="1" stroke-opacity="0.5"/>
+  </g>
+</svg>

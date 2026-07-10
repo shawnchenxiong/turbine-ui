@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80">
+  <!-- 背景 -->
+  <rect width="80" height="80" fill="#FFF5E6" rx="8"/>
+  <!-- 滑轨背景 -->
+  <rect x="10" y="36" width="60" height="8" rx="4" fill="#505050"/>
+  <!-- 已填充部分（橙色） -->
+  <rect x="10" y="36" width="38" height="8" rx="4" fill="#FF8800"/>
+  <!-- 滑块圆钮 -->
+  <circle cx="48" cy="40" r="12" fill="#FF9900" stroke="#FFFFFF" stroke-width="2.5"/>
+  <!-- 滑块内反光点 -->
+  <circle cx="44" cy="36" r="3.5" fill="#FFFFFF" opacity="0.4"/>
+  <!-- 进度值气泡（气泡形） -->
+  <rect x="38" y="14" width="20" height="12" rx="4" fill="#FF8800"/>
+  <polygon points="45,26 48,32 51,26" fill="#FF8800"/>
+  <!-- 气泡内百分比（两条短横线代替"60%"） -->
+  <rect x="41" y="18" width="10" height="3" rx="1.5" fill="#FFFFFF" opacity="0.9"/>
+  <rect x="43" y="23" width="6" height="2" rx="1" fill="#FFFFFF" opacity="0.7"/>
+  <!-- 最小值刻度（左） -->
+  <line x1="10" y1="52" x2="10" y2="56" stroke="#505050" stroke-width="2" stroke-linecap="round"/>
+  <!-- 最大值刻度（右） -->
+  <line x1="70" y1="52" x2="70" y2="56" stroke="#505050" stroke-width="2" stroke-linecap="round"/>
+  <!-- 刻度线（中间3条） -->
+  <line x1="25" y1="52" x2="25" y2="54" stroke="#505050" stroke-width="1.5" stroke-linecap="round" opacity="0.6"/>
+  <line x1="40" y1="52" x2="40" y2="54" stroke="#505050" stroke-width="1.5" stroke-linecap="round" opacity="0.6"/>
+  <line x1="55" y1="52" x2="55" y2="54" stroke="#505050" stroke-width="1.5" stroke-linecap="round" opacity="0.6"/>
+</svg>

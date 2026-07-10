@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <!-- 调蓄池/储水罐图标 - 矩形水池 + 水位指示 -->
+  <!-- 颜色方案: 深蓝半透明主体(#0a2a4a) + 青色发光轮廓(#00d4ff) -->
+
+  <defs>
+    <!-- 青色外发光滤镜 -->
+    <filter id="st-glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- 罐体渐变填充 -->
+    <linearGradient id="st-body-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0a2a4a" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#061a2e" stop-opacity="0.9"/>
+    </linearGradient>
+
+    <!-- 水面渐变 - 模拟水位 -->
+    <linearGradient id="st-water-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#00d4ff" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#00d4ff" stop-opacity="0.08"/>
+    </linearGradient>
+  </defs>
+
+  <g filter="url(#st-glow)">
+    <!-- 储罐主体 - 圆角矩形 -->
+    <rect x="10" y="18" width="76" height="60" rx="4"
+          fill="url(#st-body-grad)" stroke="#00d4ff" stroke-width="2"/>
+
+    <!-- 罐体顶部盖板 - 椭圆弧线模拟3D效果 -->
+    <ellipse cx="48" cy="18" rx="38" ry="6"
+             fill="#0a2a4a" fill-opacity="0.9" stroke="#00d4ff" stroke-width="1.5"/>
+
+    <!-- 水位填充区域 -->
+    <rect x="12" y="42" width="72" height="34" rx="2"
+          fill="url(#st-water-grad)"/>
+
+    <!-- 水面波浪线 -->
+    <path d="M14,42 Q24,38 34,42 Q44,46 54,42 Q64,38 74,42 Q80,44 84,42"
+          fill="none" stroke="#00d4ff" stroke-width="1.2" stroke-opacity="0.6"/>
+
+    <!-- 水位刻度线 - 左侧 -->
+    <line x1="14" y1="32" x2="20" y2="32" stroke="#00d4ff" stroke-width="0.8" stroke-opacity="0.4"/>
+    <line x1="14" y1="42" x2="22" y2="42" stroke="#00d4ff" stroke-width="1" stroke-opacity="0.5"/>
+    <line x1="14" y1="52" x2="20" y2="52" stroke="#00d4ff" stroke-width="0.8" stroke-opacity="0.4"/>
+    <line x1="14" y1="62" x2="22" y2="62" stroke="#00d4ff" stroke-width="1" stroke-opacity="0.5"/>
+
+    <!-- 进水管道 - 左侧 -->
+    <rect x="2" y="36" width="12" height="8" rx="1.5"
+          fill="#0a2a4a" fill-opacity="0.7" stroke="#00d4ff" stroke-width="1.2"/>
+    <polyline points="4,40 7,38 7,42" fill="none" stroke="#00d4ff" stroke-width="0.8" stroke-opacity="0.6"/>
+
+    <!-- 出水管道 - 右侧 -->
+    <rect x="82" y="56" width="12" height="8" rx="1.5"
+          fill="#0a2a4a" fill-opacity="0.7" stroke="#00d4ff" stroke-width="1.2"/>
+    <polyline points="88,60 92,58 92,62" fill="none" stroke="#00d4ff" stroke-width="0.8" stroke-opacity="0.6"/>
+
+    <!-- 罐体加强箍 - 横向装饰线 -->
+    <line x1="10" y1="38" x2="86" y2="38" stroke="#00d4ff" stroke-width="0.6" stroke-opacity="0.3"/>
+    <line x1="10" y1="58" x2="86" y2="58" stroke="#00d4ff" stroke-width="0.6" stroke-opacity="0.3"/>
+
+    <!-- 溢流口 - 右上 -->
+    <path d="M82,26 L90,26 L90,32 L86,32" fill="none" stroke="#00d4ff" stroke-width="1" stroke-opacity="0.5"/>
+
+    <!-- 底部支撑腿 -->
+    <rect x="18" y="78" width="6" height="8" rx="1"
+          fill="#0a2a4a" fill-opacity="0.7" stroke="#00d4ff" stroke-width="0.8" stroke-opacity="0.5"/>
+    <rect x="72" y="78" width="6" height="8" rx="1"
+          fill="#0a2a4a" fill-opacity="0.7" stroke="#00d4ff" stroke-width="0.8" stroke-opacity="0.5"/>
+  </g>
+</svg>
