@@ -9,7 +9,7 @@
         </div>
         <div class="io-content">
           <div class="di-section">
-            <div class="indicator" :class="{ active: diStates[i-1] }"></div>
+            <div class="indicator" :class="{ active: realDiStates[i-1] }"></div>
             <div class="value">{{ diStates[i-1] ? '1' : '0' }}</div>
           </div>
           <div class="do-section">
@@ -34,7 +34,7 @@
         </div>
         <div class="io-content">
           <div class="di-section">
-            <div class="indicator" :class="{ active: diStates[i+3] }"></div>
+            <div class="indicator" :class="{ active: realDiStates[i+3] }"></div>
             <div class="value">{{ diStates[i+3] ? '1' : '0' }}</div>
           </div>
           <div class="do-section">
@@ -63,6 +63,7 @@ import { useTurbineStore } from '@/stores/turbine'
 const ioConfig = ref<IOPointConfig>(DEFAULT_IO_CONFIG)
 const store = useTurbineStore()
 const diStates = ref<boolean[]>(Array(8).fill(false))
+const realDiStates = ref<boolean[]>(Array(8).fill(false))
 const doStates = ref<boolean[]>(Array(8).fill(false))
 
 type PointRef = { kind: 'DI' | 'DO'; index: number }
@@ -122,6 +123,14 @@ const initRcMqtt = () => {
         const index = ref.index
         const pending = pendingControls.get(index)
         
+        // 1. 如果是 DI，真实状态永远实时更新（指示灯使用）
+        if (ref.kind === 'DI') {
+          throttleUpdate(`realDI${index}`, () => {
+            realDiStates.value[index] = newValue
+          })
+        }
+        
+        // 2. 更新乐观状态
         if (pending) {
           if (newValue === pending.newState) {
             if (pending.optimisticTimer) clearTimeout(pending.optimisticTimer)
@@ -136,6 +145,7 @@ const initRcMqtt = () => {
             pendingControls.delete(index)
           }
         } else {
+          // 非 pending 状态下，正常更新乐观状态数字和按钮
           const target = ref.kind === 'DI' ? diStates : doStates
           if (target.value[index] !== newValue) {
             throttleUpdate(`${ref.kind}${index}`, () => {
@@ -177,6 +187,7 @@ const toggle = async (index: number) => {
     }
     doStates.value[index] = originalDOState
     diStates.value[index] = originalDIState
+    realDiStates.value[index] = originalDIState
     store.updateCommandStatus(logId, 'failed')
     ElMessage.error(errorMsg)
     pendingControls.delete(index)
@@ -190,7 +201,7 @@ const toggle = async (index: number) => {
     const revertTimer = setTimeout(() => {
       const pending = pendingControls.get(index)
       if (pending) reject(`DO${index} 控制命令超时未得到设备响应，状态已恢复`)
-    }, 3000)
+    }, 10000)
 
     pendingTimers.push(revertTimer)
     const currentPending = pendingControls.get(index)
