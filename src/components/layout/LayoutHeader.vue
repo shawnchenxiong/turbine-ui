@@ -35,6 +35,12 @@
                         <span class="menu-name">二期</span>
                       </div>
                     </el-dropdown-item>
+                    <!-- 根据环境变量控制是否显示风力发电机监控平台 -->
+                    <el-dropdown-item v-if="showTurbine" command="turbine" :class="{ 'is-active': route.path === '/turbine-monitor' || route.path.startsWith('/turbine') }">
+                      <div class="el-dropdown-item-inner">
+                        <span class="menu-name">风力发电机监控平台</span>
+                      </div>
+                    </el-dropdown-item>
                   </div>
                   <div class="drop-menu-bottom"></div>
                 </el-dropdown-menu>
@@ -69,6 +75,12 @@
                     <el-dropdown-item command="2" :class="{ 'is-active': currentPhase === '2' }">
                       <div class="el-dropdown-item-inner">
                         <span class="menu-name">二期</span>
+                      </div>
+                    </el-dropdown-item>
+                    <!-- 根据环境变量控制是否显示风力发电机监控平台（移动端） -->
+                    <el-dropdown-item v-if="showTurbine" command="turbine" :class="{ 'is-active': route.path === '/turbine-monitor' || route.path.startsWith('/turbine') }">
+                      <div class="el-dropdown-item-inner">
+                        <span class="menu-name">风力发电机监控平台</span>
                       </div>
                     </el-dropdown-item>
                   </div>
@@ -504,6 +516,9 @@ const setMenuDropdownRef = (id: string, el: any) => {
 const isScadaLoading = ref(true)
 const isReportLoading = ref(true)
 
+// 是否显示风力发电机监控平台相关菜单和路由入口
+const showTurbine = import.meta.env.VITE_SHOW_TURBINE !== 'false'
+
 // 当前工艺流程展示期（一期/二期），持久化于 localStorage，默认二期
 const currentPhase = ref<ScadaPhase>(readCurrentPhase())
 const setCurrentPhase = (p: ScadaPhase) => {
@@ -512,6 +527,10 @@ const setCurrentPhase = (p: ScadaPhase) => {
 }
 // 左上角汉堡下拉命令处理：el-dropdown command 为 string/number，归一为 ScadaPhase
 const handlePhaseCommand = (cmd: string | number) => {
+  if (cmd === 'turbine') {
+    router.push('/turbine/monitor/process-overview')
+    return
+  }
   setCurrentPhase(String(cmd) as ScadaPhase)
 }
 

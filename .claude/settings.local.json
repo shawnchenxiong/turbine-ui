@@ -74,7 +74,19 @@
       "Bash(grep -oP '.{0,30}Cartographic.{0,30}' \"C:\\\\mywork\\\\hewenhu\\\\wastewater-vue-master\\\\dist/assets/index-D8n0sxsJ.js\")",
       "Bash(git fetch *)",
       "Bash(git merge *)",
-      "Bash(git stash *)"
+      "Bash(git stash *)",
+      "Bash(git *)",
+      "Bash(cp C:/mywork/rc-scada/rceditor-vue3/src/components/editor/js/expands/mxRc_iframe.js C:/mywork/hewenhu/wastewater-vue-master/src/components/editor/js/expands/mxRc_iframe.js)",
+      "Bash(cp C:/mywork/rc-scada/rceditor-vue3/src/components/editor/js/utils/regexStrictMatch.js C:/mywork/hewenhu/wastewater-vue-master/src/components/editor/js/utils/regexStrictMatch.js)",
+      "Bash(cp C:/mywork/rc-scada/rceditor-vue3/src/components/editor/js/utils/VirvarIdHeal.js C:/mywork/hewenhu/wastewater-vue-master/src/components/editor/js/utils/VirvarIdHeal.js)",
+      "Bash(cp C:/mywork/rc-scada/rceditor-vue3/public/static/rcscada/menu/ic_menu_iframe.svg C:/mywork/hewenhu/wastewater-vue-master/public/static/rcscada/menu/ic_menu_iframe.svg)",
+      "Bash(xargs echo \"hunks:\")",
+      "Bash(xargs echo \"remaining hunks:\")",
+      "Bash(xargs echo \"VITE_MOCK occurrences:\")",
+      "Bash(xargs echo \"old MOCK \\(should be 0\\):\")",
+      "Bash(ls src/pages/pv/analysis/energy-consumption/index.vue)",
+      "Bash(ls src/pages/es/analysis/energy-consumption/index.vue)",
+      "Bash(echo \"===EXIT: $?===\")"
     ]
   }
 }
