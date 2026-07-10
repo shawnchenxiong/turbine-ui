@@ -141,6 +141,7 @@
                           :key="child.id"
                           :command="child.path"
                           :class="{ 'is-active': isActivePath(child.path) }"
+                          @click="handleCommand(child.path)"
                         >
                           <div class="el-dropdown-item-inner">
                             <span class="menu-name" :title="child.name">{{ child.name }}</span>

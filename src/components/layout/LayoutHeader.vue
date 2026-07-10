@@ -147,6 +147,7 @@
                             v-if="!child.children"
                             :command="child.path"
                             :class="{ 'is-active': isActivePath(child.path) }"
+                            @click="handleCommand(child.path)"
                           >
                             <div class="el-dropdown-item-inner">
                               <span class="menu-name" :title="child.name">{{ child.name }}</span>
@@ -852,7 +853,11 @@ const handleMenuClick = (menu: any) => {
   // 如果有直接路径且没有子菜单，直接跳转
   if (menu.path && !menu.children) {
     closeOtherTopMenus(menu.id)
-    router.push(menu.path)
+    if (route.path === menu.path) {
+      window.location.reload()
+    } else {
+      router.push(menu.path)
+    }
   }
   // 如果有子菜单，不做路由跳转，仅高亮并由组件自身的 hover 触发下拉展示
 }
@@ -876,7 +881,11 @@ const handleTopMenuEnter = (menuId: string) => {
 const handleThirdMenuClick = (menuId: string) => {
   const targetItem = thirdMenuItems.value.find((item: any) => item.id === menuId)
   if (targetItem && targetItem.path) {
-    router.push(targetItem.path)
+    if (route.path === targetItem.path) {
+      window.location.reload()
+    } else {
+      router.push(targetItem.path)
+    }
   }
 }
 
@@ -900,7 +909,11 @@ const handleCommand = (command: string | undefined) => {
     scadaSortDialogRef.value?.open()
   } else {
     // command 可能带 query，直接 push
-    router.push(command)
+    if (route.path === command) {
+      window.location.reload()
+    } else {
+      router.push(command)
+    }
   }
 }
 
