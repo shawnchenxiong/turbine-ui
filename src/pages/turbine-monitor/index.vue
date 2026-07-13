@@ -46,6 +46,8 @@ const loadingProgress = ref(0)
 
 const {
   current: currentEquipment,
+  warningPart,
+  selectEquipment,
   openingAnimation,
   eqDecomposeAnimation,
   eqComposeAnimation,
@@ -72,6 +74,13 @@ provide('events', {
   showExternalShell,
   showInternalStructure,
 })
+
+// 提供当前告警部件给右侧部件菜单（联动高亮）
+provide('warningPart', warningPart)
+
+// 提供部件选中能力与当前选中部件给右侧部件菜单
+provide('selectEquipment', selectEquipment)
+provide('currentEquipment', currentEquipment)
 
 onMounted(() => {
   // 自动播放开场动画

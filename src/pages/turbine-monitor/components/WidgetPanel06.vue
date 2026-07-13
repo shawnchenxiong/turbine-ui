@@ -4,12 +4,16 @@
       <div class="item-list" ref="container">
         <div
           class="item"
-          v-for="{ name, status, time } in list"
-          :class="{ error: status === 0 }"
+          v-for="{ name, time } in list"
+          :class="{
+            error: warningPart === name,
+            active: currentEquipment === name,
+          }"
+          @click="handleSelect(name)"
         >
           <div class="item-circle"></div>
           <div class="item-name">{{ name }}</div>
-          <div class="item-type">{{ status ? '正常' : '部件异常' }}</div>
+          <div class="item-type">{{ warningPart === name ? '部件异常' : '正常' }}</div>
           <div class="item-time">{{ time }}</div>
         </div>
       </div>
@@ -18,20 +22,31 @@
 </template>
 <script setup lang="ts">
 import LayoutPanel from './TurbinePanel.vue'
-import { ref, onMounted, onBeforeUnmount } from 'vue'
-import { Random } from 'mockjs'
+import { ref, inject, onMounted, onBeforeUnmount } from 'vue'
 
-// 风发电机部件列表
+// 当前告警部件名称（由底部"设备告警"驱动，3D 模型高亮与右侧菜单联动）
+const warningPart = inject('warningPart', ref(''))
+// 当前选中部件名称（与 3D 模型 outline 高亮联动）
+const currentEquipment = inject('currentEquipment', ref(''))
+// 选中部件能力（高亮 3D 模型对应部件）
+const selectEquipment = inject<(name: string) => void>('selectEquipment', () => {})
+
+const handleSelect = (name: string) => {
+  // 再次点击当前已选中部件则取消选中
+  selectEquipment(currentEquipment.value === name ? '' : name)
+}
+
+// 风发电机部件列表（与 3D 模型 equipment 子节点名称保持一致）
 const equipments = [
-  '发动机',
-  '叶片',
-  '轮毂',
-  '主轴',
-  '发电机',
-  '塔架',
-  '变流器',
   '变桨系统',
+  '转子',
+  '主轴',
   '齿轮箱',
+  '发电机',
+  '偏航电机',
+  '油冷装置',
+  '风冷装置',
+  '控制柜',
 ]
 
 /**
@@ -41,14 +56,14 @@ const getRandomDate2026 = () => {
   const start = new Date('2026-01-01T00:00:00').getTime()
   const end = new Date('2026-12-31T23:59:59').getTime()
   const randomTime = new Date(start + Math.random() * (end - start))
-  
+
   const year = randomTime.getFullYear()
   const month = String(randomTime.getMonth() + 1).padStart(2, '0')
   const date = String(randomTime.getDate()).padStart(2, '0')
   const hours = String(randomTime.getHours()).padStart(2, '0')
   const minutes = String(randomTime.getMinutes()).padStart(2, '0')
   const seconds = String(randomTime.getSeconds()).padStart(2, '0')
-  
+
   return {
     timeStr: `${year}-${month}-${date} ${hours}:${minutes}:${seconds}`,
     timestamp: randomTime.getTime(),
@@ -56,14 +71,13 @@ const getRandomDate2026 = () => {
 }
 
 /**
- * 组装并生成故障历史数据，按时间倒序排列（最新事件排在最上方）
+ * 组装部件列表数据，按时间倒序排列（最新事件排在最上方）
  */
-const generateFaultList = () => {
+const generateList = () => {
   const data = equipments.map((eq) => {
     const { timeStr, timestamp } = getRandomDate2026()
     return {
       name: eq,
-      status: Random.pick([0, 1]), // 0: 部件异常, 1: 正常
       time: timeStr,
       timestamp,
     }
@@ -72,7 +86,7 @@ const generateFaultList = () => {
   return data.sort((a, b) => b.timestamp - a.timestamp)
 }
 
-const list = ref<any[]>(generateFaultList())
+const list = ref<any[]>(generateList())
 
 const container = ref()
 
@@ -133,10 +147,29 @@ onBeforeUnmount(() => {
     padding: 6px 8px;
     min-height: 38px;
     background: linear-gradient(90deg, #74fabd22, transparent);
-    &.error {
-      background: linear-gradient(90deg, #e38d7022, transparent);
+    cursor: pointer;
+    transition: background 0.2s;
+    &:hover {
+      background: linear-gradient(90deg, #5bc7fa33, transparent);
+    }
+    &.active {
+      background: linear-gradient(90deg, #5bc7fa44, transparent);
       .item-circle {
-        background-color: #e38d70;
+        background-color: #5bc7fa;
+        box-shadow: 0 0 8px #5bc7fa;
+      }
+      .item-name {
+        color: #5bc7fa;
+      }
+    }
+    &.error {
+      background: linear-gradient(90deg, #ff000044, transparent);
+      .item-circle {
+        background-color: #ff3b3b;
+        box-shadow: 0 0 8px #ff3b3b;
+      }
+      .item-type {
+        color: #ff3b3b;
       }
     }
     .item-circle {

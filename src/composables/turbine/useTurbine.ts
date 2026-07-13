@@ -86,7 +86,15 @@ export function useTurbine(
 
   const current = ref('')
 
+  // 当前告警部件名称（与右侧部件菜单联动）；空字符串表示无告警
+  const warningPart = ref('')
+
   const isAnimation = ref(false)
+
+  // 设备分解/组合动画进行中：此时跳过变桨系统/转子的同步旋转，避免与位置 TWEEN 冲突
+  let isEquiping = false
+  // 设备处于分解状态：部件已分离，不再跟随扇叶旋转
+  let isDecomposed = false
 
   const labelGroup = new THREE.Group()
 
@@ -112,6 +120,7 @@ export function useTurbine(
     boostrapThree()
     await loadModels() // 加载风机模型
     loadLights() // 加载灯光
+    setupRotorSpin() // 变桨系统/转子跟随扇叶旋转
 
     addModelPick(models.equipment, (intersects) => {
       if (intersects.length > 0) {
@@ -131,6 +140,18 @@ export function useTurbine(
         hexPass.value!.selectedObjects = []
       }
     })
+  }
+
+  // 通过部件名称选中并高亮 3D 模型对应部件（供右侧部件菜单调用）
+  // 传入空字符串则取消选中
+  const selectEquipment = (name: string) => {
+    current.value = name
+    if (!name) {
+      outlinePass.value!.selectedObjects = []
+      return
+    }
+    const mesh = models.equipment.children.find((m: any) => m.name === name)
+    outlinePass.value!.selectedObjects = mesh ? [mesh] : []
   }
   //加载机架和设备模型
   const loadModels = async () => {
@@ -177,6 +198,66 @@ export function useTurbine(
     })
   }
 
+  // 变桨系统/转子跟随扇叶旋转的状态
+  const spinParts: { obj: THREE.Object3D; basePos: THREE.Vector3; baseQuat: THREE.Quaternion }[] = []
+
+  // 设置变桨系统/转子跟随扇叶旋转
+  // 扇叶由 skeleton 模型自带动画驱动旋转，而变桨系统/转子位于 equipment 模型中、
+  // 两者无共同旋转父节点。每帧读取扇叶的实时世界旋转，绕轮毂中心同步应用到这两个部件。
+  // 采用绝对旋转（从基础变换 + 当前扇叶角度重算），避免累积漂移，且分解/组合后能立即恢复同步
+  const setupRotorSpin = () => {
+    const bladeNode = models.skeleton.getObjectByName('扇叶')
+    if (!bladeNode) return
+
+    // 轮毂中心（扇叶旋转轴穿过处）的世界坐标，转换到 equipment 局部坐标系
+    const hubWorld = new THREE.Vector3()
+    bladeNode.getWorldPosition(hubWorld)
+    const hubPivot = models.equipment.worldToLocal(hubWorld.clone())
+
+    // 需要跟随旋转的部件，记录模型加载时的基础位置/朝向
+    forEach(models.equipment.children, (mesh: any) => {
+      if (mesh.name === '变桨系统' || mesh.name === '转子') {
+        spinParts.push({
+          obj: mesh,
+          basePos: mesh.position.clone(),
+          baseQuat: mesh.quaternion.clone(),
+        })
+      }
+    })
+    if (spinParts.length === 0) return
+
+    const spinQuat = new THREE.Quaternion()
+    const tmpOffset = new THREE.Vector3()
+
+    renderMixins.set('rotate_rotor', () => {
+      // 分解/组合进行中或部件已分离：位置由分解/组合 TWEEN 控制，
+      // 但需将朝向重置回基础值（变桨系统等部件的基础旋转决定了其几何体贴合轮毂的位置）
+      if (isEquiping || isDecomposed) {
+        forEach(spinParts, ({ obj, baseQuat }) => {
+          obj.quaternion.copy(baseQuat)
+        })
+        return
+      }
+      // 扇叶基础朝向为单位四元数，其世界旋转即纯 Z 轴自转
+      bladeNode.getWorldQuaternion(spinQuat)
+      forEach(spinParts, ({ obj, basePos, baseQuat }) => {
+        // 绕轮毂中心旋转：position = pivot + spin * (basePos - pivot)
+        tmpOffset.copy(basePos).sub(hubPivot).applyQuaternion(spinQuat)
+        obj.position.copy(hubPivot).add(tmpOffset)
+        // 朝向：spin * base
+        obj.quaternion.copy(spinQuat).multiply(baseQuat)
+      })
+    })
+  }
+
+  // 将变桨系统/转子重置回基础位置/朝向（分解动画开始前调用，避免旋转偏移导致错位）
+  const resetSpinParts = () => {
+    forEach(spinParts, ({ obj, basePos, baseQuat }) => {
+      obj.position.copy(basePos)
+      obj.quaternion.copy(baseQuat)
+    })
+  }
+
   //开场动画
   const openingAnimation = () => {
     return new Promise((resolve) => {
@@ -216,6 +297,8 @@ export function useTurbine(
       //先确保白色外壳隐藏
       skeletons.color.visible = false
       isAnimation.value = true
+      isEquiping = true // 暂停变桨系统/转子同步旋转
+      resetSpinParts() // 重置旋转偏移，确保分解动画从基础位置平滑开始
 
       const skeletonAnimate = planeClippingAnimation({
         objects: [skeletons.wireframe],
@@ -265,6 +348,8 @@ export function useTurbine(
         },
         onComplete: () => {
           isAnimation.value = false
+          isEquiping = false
+          isDecomposed = true // 部件已分离，保持暂停旋转
           createEquipmentLabel()
           resolve(void 0)
         },
@@ -288,6 +373,7 @@ export function useTurbine(
   const eqComposeAnimation = () => {
     return new Promise((resolve) => {
       isAnimation.value = true
+      isEquiping = true // 暂停变桨系统/转子同步旋转
       removeEquipmentLabel()
 
       const cameraAnimate = transitionAnimation({
@@ -339,6 +425,8 @@ export function useTurbine(
         during: 1000 * 2,
         onComplete: () => {
           isAnimation.value = false
+          isEquiping = false
+          isDecomposed = false // 部件已归位，恢复跟随扇叶旋转
           resolve(void 0)
         },
       })
@@ -379,6 +467,8 @@ export function useTurbine(
     const handle = () => {
       const currentIndex = random(0, models.equipment.children.length - 1)
       const currentName = models.equipment.children[currentIndex].name
+      // 同步当前告警部件到右侧部件菜单
+      warningPart.value = currentName
       models.equipment.children.forEach((mesh: any, index: number) => {
         if (index === currentIndex) {
           mesh.material.emissive.setHex(0xff0000)
@@ -404,6 +494,8 @@ export function useTurbine(
   //结束模拟设备告警
   const stopWarning = () => {
     clearInterval(warningTimer.value)
+    // 清空告警部件，右侧部件菜单恢复全部正常
+    warningPart.value = ''
     models.equipment.children.forEach((mesh: any) => {
       mesh.material.emissive.setHex(mesh.hex)
     })
@@ -469,6 +561,8 @@ export function useTurbine(
     container,
     loading,
     current,
+    warningPart,
+    selectEquipment,
     openingAnimation,
     eqDecomposeAnimation,
     eqComposeAnimation,

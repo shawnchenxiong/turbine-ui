@@ -467,6 +467,8 @@ export function useThree() {
   ) => {
     const handler = (event: MouseEvent) => {
       const el = container.value as HTMLElement
+      // 忽略发生在 3D 容器之外的点击（如点击右侧部件菜单），避免误清空选中
+      if (!el || !el.contains(event.target as Node)) return
       const rect = el.getBoundingClientRect()
       const mouse = new THREE.Vector2(
         ((event.clientX - rect.left) / rect.width) * 2 - 1,

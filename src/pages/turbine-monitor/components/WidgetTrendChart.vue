@@ -73,7 +73,109 @@ let modalChartInstance: echarts.ECharts | null = null
 const CHART_TITLE = 'CMS振动及声发射'
 const MQTT_TOPIC = 'demo/scada/out'
 const TIME_WINDOW = 60000 // 缓存历史数据窗口为60秒，为局部放大提供足够的滑动空间
-const UPDATE_INTERVAL = 1000 // 1秒更新一次图表
+const UPDATE_INTERVAL = 1000 // 1秒更新一次曲线数据（series）
+const SMALL_WINDOW = 10000 // 小图表展示最近 10 秒
+
+// 时间轴均匀平移：用 requestAnimationFrame 按「真实时间」连续移动坐标轴，
+// 避免每收到一个 MQTT 包就离散跳跃，实现按时间均匀平移。
+let axisRafId: number | null = null
+let lastAxisTs = 0
+
+/**
+ * Tooltip 自定义 formatter：按「时间窗口」聚合同一时刻所有曲线的高频采样，
+ * 展示窗口内的统计量（当前/均值/峰值/谷值/样本数），既不丢失振动幅度细节，
+ * 又避免把上百个原始采样点全部铺开造成冗杂。
+ *
+ * 数据特性：每秒 5 包 × 每包 20 个采样 = 100 点/秒，点间隔约 10ms。
+ * 因此在 hover 时刻取 ±50ms（约 10 个采样）作为一个分析窗口。
+ */
+const TOOLTIP_HALF_WINDOW = 50 // hover 时刻前后各 50ms，共 100ms 窗口
+const fmt = (v: number) => (Number.isFinite(v) ? v.toFixed(6) : '--')
+const buildTooltipFormatter = () => {
+  return (params: any) => {
+    if (!Array.isArray(params) || params.length === 0) return ''
+    const hoverTs = typeof params[0].axisValue === 'number'
+      ? params[0].axisValue
+      : new Date(params[0].axisValue).getTime()
+
+    const winStart = hoverTs - TOOLTIP_HALF_WINDOW
+    const winEnd = hoverTs + TOOLTIP_HALF_WINDOW
+
+    const lines: string[] = []
+    let nearestTs: number | null = null
+
+    seriesOrder.forEach((topic) => {
+      const data = realtimeBuffer[topic]
+      if (!data || data.length === 0) return
+
+      // 二分定位窗口左端，向后扫描收集窗口内的点
+      let lo = 0
+      let hi = data.length - 1
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1
+        if (data[mid][0] < winStart) lo = mid + 1
+        else hi = mid
+      }
+
+      let sum = 0
+      let min = Infinity
+      let max = -Infinity
+      let count = 0
+      let cur = NaN // 离 hoverTs 最近的采样值
+      let curDelta = Infinity
+
+      for (let i = lo; i < data.length; i++) {
+        const [t, v] = data[i]
+        if (t > winEnd) break
+        if (t < winStart) continue
+        sum += v
+        if (v < min) min = v
+        if (v > max) max = v
+        count++
+        const d = Math.abs(t - hoverTs)
+        if (d < curDelta) {
+          curDelta = d
+          cur = v
+          if (nearestTs === null || d < Math.abs(nearestTs - hoverTs)) nearestTs = t
+        }
+      }
+      if (count === 0) return
+
+      const avg = sum / count
+      const parts = topic.split('/')
+      const name = parts[parts.length - 1]
+      const color = seriesColorMap[topic] || '#fff'
+      // 峰/谷/当前值直接展示原始数值（不省略精度）；均值保留 6 位小数
+      lines.push(
+        `<div style="margin-top:4px;padding-top:4px;border-top:1px solid rgba(98,114,164,0.25);">` +
+        `<div style="display:flex;align-items:center;gap:6px;">` +
+        `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${color};box-shadow:0 0 4px ${color};"></span>` +
+        `<span style="flex:1;font-weight:bold;">${name}</span>` +
+        `<span style="font-weight:bold;margin-left:10px;color:${color};">${cur}</span>` +
+        `</div>` +
+        `<div style="display:flex;gap:10px;margin-top:2px;margin-left:14px;font-size:10.5px;color:#a0aec0;">` +
+        `<span>均值 <b style="color:#e2e8f0;">${fmt(avg)}</b></span>` +
+        `<span>峰 <b style="color:#ff79c6;">${max}</b></span>` +
+        `<span>谷 <b style="color:#8be9fd;">${min}</b></span>` +
+        `<span>×${count}</span>` +
+        `</div>` +
+        `</div>`
+      )
+    })
+
+    if (lines.length === 0) return ''
+    const d = new Date(nearestTs ?? hoverTs)
+    const hh = d.getHours().toString().padStart(2, '0')
+    const mm = d.getMinutes().toString().padStart(2, '0')
+    const ss = d.getSeconds().toString().padStart(2, '0')
+    const ms = d.getMilliseconds().toString().padStart(3, '0')
+    const header =
+      `<div style="font-weight:bold;margin-bottom:2px;border-bottom:1px solid rgba(98,114,164,0.4);padding-bottom:3px;">${hh}:${mm}:${ss}.${ms}` +
+      `<span style="font-size:10px;font-weight:normal;color:#a0aec0;margin-left:6px;">±${TOOLTIP_HALF_WINDOW}ms 窗口</span>` +
+      `</div>`
+    return header + lines.join('')
+  }
+}
 
 // 初始化小图表
 const initChart = () => {
@@ -115,6 +217,7 @@ const initChart = () => {
           backgroundColor: '#6272a4',
         },
       },
+      formatter: buildTooltipFormatter(),
     },
     legend: {
       top: 40,
@@ -176,8 +279,11 @@ const initChart = () => {
   // 连接MQTT
   connectMQTT()
 
-  // 启动定时更新
+  // 启动定时更新曲线数据
   startUpdate()
+
+  // 启动时间轴均匀平移循环（按真实时间连续滚动坐标轴）
+  startAxisPan()
 }
 
 // 初始化弹窗大图表
@@ -220,6 +326,7 @@ const initModalChart = () => {
           backgroundColor: '#005f73',
         },
       },
+      formatter: buildTooltipFormatter(),
     },
     legend: {
       top: 40,
@@ -438,6 +545,53 @@ const handleMQTTMessage = (topic: string, message: string) => {
   }
 }
 
+/**
+ * 时间轴均匀平移循环
+ * 用 requestAnimationFrame 按真实流逝时间连续更新坐标轴 min/max，
+ * 与 MQTT 数据包到达频率解耦，实现「按时间均匀平移」。
+ * 节流到约 30fps，降低 setOption 开销。
+ */
+const startAxisPan = () => {
+  if (axisRafId !== null) return
+  lastAxisTs = 0
+  const loop = (ts: number) => {
+    axisRafId = window.requestAnimationFrame(loop)
+    // 节流：每帧间隔约 33ms（~30fps）
+    if (ts - lastAxisTs < 33) return
+    lastAxisTs = ts
+
+    // 始终以真实时间作为窗口右端，保证均匀平移
+    const now = Date.now()
+
+    // 小图表：连续平移最近 10 秒窗口
+    safeSetOption(
+      { xAxis: { min: now - SMALL_WINDOW, max: now } },
+      { notMerge: false, silent: true }
+    )
+
+    // 大屏弹窗：仅在实时模式且已暂停分析时不位移
+    if (
+      showModal.value &&
+      modalChartInstance &&
+      !modalChartInstance.isDisposed() &&
+      isLive.value
+    ) {
+      safeSetOptionModal(
+        { xAxis: { min: now - TIME_WINDOW, max: now } },
+        { notMerge: false, silent: true }
+      )
+    }
+  }
+  axisRafId = window.requestAnimationFrame(loop)
+}
+
+const stopAxisPan = () => {
+  if (axisRafId !== null) {
+    window.cancelAnimationFrame(axisRafId)
+    axisRafId = null
+  }
+}
+
 // 启动定时器
 const startUpdate = () => {
   updateTimer = window.setInterval(() => {
@@ -467,13 +621,11 @@ const safeSetOptionModal = (option: any, opts?: any) => {
   }
 }
 
-// 更新数据图表
+// 更新数据图表（仅负责更新曲线 series 数据；时间轴平移交由 startAxisPan 统一处理）
 const updateChart = () => {
   if (!chartInstance || !hasInitialOption || chartInstance.isDisposed()) return
 
   const now = Date.now()
-  const windowStart = now - 10000 // 小图表只展现最后 10 秒
-  const windowEnd = now
   const bufferStart = now - TIME_WINDOW // 清理 60 秒历史以外的老数据
 
   // 清理过期数据
@@ -481,20 +633,8 @@ const updateChart = () => {
     realtimeBuffer[topic] = realtimeBuffer[topic].filter((point) => point[0] >= bufferStart)
   })
 
-  // 如果无新数据，仅做时间轴滚动平移
-  if (!hasNewData) {
-    safeSetOption({
-      xAxis: { min: windowStart, max: windowEnd }
-    }, { notMerge: false, silent: true })
-
-    if (showModal.value && modalChartInstance && !modalChartInstance.isDisposed() && isLive.value) {
-      safeSetOptionModal({
-        xAxis: { min: now - TIME_WINDOW, max: now }
-      }, { notMerge: false, silent: true })
-    }
-    return
-  }
-
+  // 无新数据则不重渲染曲线（时间轴由 RAF 循环均匀平移）
+  if (!hasNewData) return
   hasNewData = false
 
   // 给新Topic分配曲线颜色
@@ -532,32 +672,19 @@ const updateChart = () => {
     }
   })
 
-  if (seriesData.length === 0) {
-    safeSetOption({
-      xAxis: { min: windowStart, max: windowEnd }
-    }, { notMerge: false, silent: true })
+  if (seriesData.length === 0) return
 
-    if (showModal.value && modalChartInstance && !modalChartInstance.isDisposed() && isLive.value) {
-      safeSetOptionModal({
-        xAxis: { min: now - TIME_WINDOW, max: now }
-      }, { notMerge: false, silent: true })
-    }
-    return
-  }
-
-  // 1. 更新主面板小图表
+  // 1. 更新主面板小图表（仅 series，不动坐标轴）
   safeSetOption({
     animation: false,
-    xAxis: { min: windowStart, max: windowEnd },
     series: seriesData
   }, { replaceMerge: ['series'], lazyUpdate: true, silent: true })
 
   // 2. 更新大屏弹窗分析图表
   if (showModal.value && modalChartInstance && !modalChartInstance.isDisposed()) {
     if (isLive.value) {
-      // 实时滚动模式
+      // 实时滚动模式：坐标轴由 RAF 循环平移，这里只喂曲线
       safeSetOptionModal({
-        xAxis: { min: now - TIME_WINDOW, max: now },
         series: seriesData
       }, { replaceMerge: ['series'], lazyUpdate: true, silent: true })
     } else {
@@ -585,6 +712,9 @@ const cleanup = () => {
     clearInterval(updateTimer)
     updateTimer = null
   }
+
+  // 停止时间轴均匀平移循环
+  stopAxisPan()
 
   if (mqttClient) {
     mqttClient.close()

@@ -247,8 +247,15 @@
     <!-- 消息中心弹窗 -->
     <MessageCenter v-model="messageCenterVisible" />
 
-    <!-- RKLLM Chat 浮动气泡按钮，常驻页面右下角 -->
-    <div class="rkllm-chat-bubble" title="RKLLM Chat" @click="chatVisible = !chatVisible">
+    <!-- RKLLM Chat 浮动气泡按钮，常驻页面，可拖拽移动位置 -->
+    <div
+      class="rkllm-chat-bubble"
+      :class="{ 'bubble-dragging': bubbleDragging }"
+      :style="bubbleStyle"
+      title="RKLLM Chat"
+      @click="onBubbleClick"
+      @mousedown="onBubbleMouseDown"
+    >
       <div class="bubble-pulse"></div>
       <div class="bubble-icon-container">
         <!-- 科技感对话图标 -->
@@ -266,7 +273,7 @@
       </div>
     </div>
 
-    <!-- RKLLM Chat 弹出窗口 -->
+    <!-- RKLLM Chat 弹出窗口（仅使用 iframe 自带的标题栏，不再叠加自定义标题栏） -->
     <div
       class="rkllm-chat-window"
       :class="{ 'chat-window-visible': chatVisible }"
@@ -275,16 +282,6 @@
       <!-- 左上角拖拽调整大小的手柄 -->
       <div class="chat-resize-handle-tl" @mousedown="startResize"></div>
 
-      <!-- 窗口页眉 -->
-      <div class="chat-window-header">
-        <div class="chat-header-left">
-          <span class="chat-header-dot"></span>
-          <span class="chat-header-title">RKLLM Chat</span>
-        </div>
-        <button class="chat-close-btn" title="关闭窗口" @click="chatVisible = false">
-          <el-icon><Close /></el-icon>
-        </button>
-      </div>
       <!-- 窗口主体，内嵌 http://192.168.100.181:8081/ -->
       <div class="chat-window-body">
         <iframe v-if="chatVisible" src="http://192.168.100.181:8081/" class="chat-iframe"></iframe>
@@ -357,6 +354,84 @@ const chatVisible = ref(false)
 const chatWidth = ref(400) // 默认宽度 400px
 const chatHeight = ref(600) // 默认高度 600px
 const isDragging = ref(false) // 拖拽状态，用于控制透明遮罩层展示
+
+// RKLLM Chat 气泡拖拽（可移动气泡位置）
+const BUBBLE_SIZE = 56
+// 气泡默认位置：右下角（right:24, bottom:24）
+const bubblePos = ref({ right: 24, bottom: 24 })
+const bubbleDragging = ref(false)
+// 临时记录 mousedown 时的初始坐标，用于判断是「点击」还是「拖拽」
+let bubbleDownX = 0
+let bubbleDownY = 0
+let bubbleDownRight = 0
+let bubbleDownBottom = 0
+let bubbleMoved = false
+
+// 气泡内联样式（使用 right/bottom 定位）
+const bubbleStyle = computed(() => ({
+  right: bubblePos.value.right + 'px',
+  bottom: bubblePos.value.bottom + 'px',
+}))
+
+/**
+ * 气泡点击：仅在未发生拖拽（点击）时切换聊天窗口
+ */
+const onBubbleClick = () => {
+  if (bubbleMoved) return // 拖拽过则不触发点击
+  chatVisible.value = !chatVisible.value
+}
+
+/**
+ * 气泡鼠标按下：开始拖拽
+ */
+const onBubbleMouseDown = (e: MouseEvent) => {
+  // 仅响应主键（左键）
+  if (e.button !== 0) return
+  e.preventDefault()
+  bubbleDragging.value = true
+  bubbleMoved = false
+  bubbleDownX = e.clientX
+  bubbleDownY = e.clientY
+  bubbleDownRight = bubblePos.value.right
+  bubbleDownBottom = bubblePos.value.bottom
+  document.addEventListener('mousemove', onBubbleMouseMove)
+  document.addEventListener('mouseup', onBubbleMouseUp)
+}
+
+/**
+ * 气泡拖拽移动：根据鼠标位移更新 right/bottom 定位
+ */
+const onBubbleMouseMove = (e: MouseEvent) => {
+  if (!bubbleDragging.value) return
+  const dx = e.clientX - bubbleDownX
+  const dy = e.clientY - bubbleDownY
+  // 超过 4px 才视为拖拽，避免微小抖动误判
+  if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+    bubbleMoved = true
+  }
+  // 鼠标向右移动 -> right 减小；鼠标向下移动 -> bottom 减小
+  let newRight = bubbleDownRight - dx
+  let newBottom = bubbleDownBottom - dy
+  // 限制在视口范围内
+  const maxX = window.innerWidth - BUBBLE_SIZE
+  const maxY = window.innerHeight - BUBBLE_SIZE
+  newRight = Math.max(0, Math.min(maxX, newRight))
+  newBottom = Math.max(0, Math.min(maxY, newBottom))
+  bubblePos.value = { right: newRight, bottom: newBottom }
+}
+
+/**
+ * 气泡鼠标释放：结束拖拽并持久化位置
+ */
+const onBubbleMouseUp = () => {
+  if (bubbleDragging.value) {
+    bubbleDragging.value = false
+    document.removeEventListener('mousemove', onBubbleMouseMove)
+    document.removeEventListener('mouseup', onBubbleMouseUp)
+    // 持久化气泡位置
+    localStorage.setItem('rkllm_bubble_pos', JSON.stringify(bubblePos.value))
+  }
+}
 
 // 拖拽过程中的位置变量
 let startX = 0
@@ -649,6 +724,21 @@ onMounted(() => {
       chatHeight.value = val
     }
   }
+
+  // 读取本地记忆的气泡位置
+  const savedBubblePos = localStorage.getItem('rkllm_bubble_pos')
+  if (savedBubblePos) {
+    try {
+      const parsed = JSON.parse(savedBubblePos)
+      const maxX = window.innerWidth - BUBBLE_SIZE
+      const maxY = window.innerHeight - BUBBLE_SIZE
+      const r = Math.max(0, Math.min(maxX, Number(parsed.right) || 0))
+      const b = Math.max(0, Math.min(maxY, Number(parsed.bottom) || 0))
+      bubblePos.value = { right: r, bottom: b }
+    } catch (e) {
+      // ignore
+    }
+  }
 })
 
 // 组件卸载时清理
@@ -661,6 +751,8 @@ onBeforeUnmount(() => {
   // 移除全局可能残留的拖拽事件监听器
   document.removeEventListener('mousemove', handleResize)
   document.removeEventListener('mouseup', stopResize)
+  document.removeEventListener('mousemove', onBubbleMouseMove)
+  document.removeEventListener('mouseup', onBubbleMouseUp)
 })
 </script>
 <style scoped lang="scss">
@@ -1828,7 +1920,7 @@ onBeforeUnmount(() => {
    RKLLM Chat 浮动气泡与窗口样式
    ========================================== */
 
-/* 浮动气泡按钮 */
+/* 浮动气泡按钮（可拖拽移动位置） */
 .rkllm-chat-bubble {
   position: fixed;
   right: 24px;
@@ -1843,15 +1935,31 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  /* 拖拽时禁用 hover 缩放动画，便于精确放置 */
+  user-select: none;
   z-index: 9999;
   transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
   backdrop-filter: blur(8px);
+  /* 右下角默认位置由 inline style（right/bottom）控制 */
 
   &:hover {
     transform: scale(1.1);
     border-color: #00d4ff;
     box-shadow: 0 0 25px rgba(0, 212, 255, 0.6);
     background: rgba(10, 25, 41, 0.95);
+    cursor: grab;
+  }
+
+  &:active {
+    cursor: grabbing;
+  }
+
+  /* 拖拽进行中：禁用缩放，避免抖动 */
+  &.bubble-dragging {
+    transform: none !important;
+    cursor: grabbing !important;
+    transition: none !important;
+    opacity: 0.9;
   }
 
   .bubble-icon-container {
@@ -1860,6 +1968,7 @@ onBeforeUnmount(() => {
     align-items: center;
     justify-content: center;
     transition: transform 0.3s ease;
+    pointer-events: none;
   }
 
   &:hover .bubble-icon-container {
@@ -1924,58 +2033,7 @@ onBeforeUnmount(() => {
   }
 }
 
-/* 窗口头部 */
-.chat-window-header {
-  height: 42px;
-  padding: 0 16px;
-  background: linear-gradient(90deg, rgba(0, 212, 255, 0.15) 0%, rgba(0, 212, 255, 0) 100%);
-  border-bottom: 1px solid rgba(0, 212, 255, 0.25);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.chat-header-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.chat-header-dot {
-  width: 6px;
-  height: 6px;
-  background: #00d4ff;
-  border-radius: 50%;
-  box-shadow: 0 0 8px #00d4ff;
-}
-
-.chat-header-title {
-  font-size: 14px;
-  color: #c2d6ff;
-  font-weight: bold;
-  letter-spacing: 1px;
-  text-shadow: 0 0 5px rgba(0, 212, 255, 0.5);
-}
-
-.chat-close-btn {
-  background: transparent;
-  border: none;
-  color: rgba(194, 214, 255, 0.7);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px;
-  border-radius: 4px;
-  transition: all 0.2s ease;
-
-  &:hover {
-    color: #fff;
-    background: rgba(255, 255, 255, 0.1);
-  }
-}
-
-/* 窗口主体 */
+/* 窗口主体（直接承载 iframe，iframe 自带标题栏） */
 .chat-window-body {
   flex: 1;
   width: 100%;
